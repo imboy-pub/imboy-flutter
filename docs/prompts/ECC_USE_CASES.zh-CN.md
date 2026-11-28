@@ -1173,7 +1173,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/build-and-release.md、docs/testing/execution.md、docs/reference/feature-status.md 和迁移 manifest。以当前代码、类型化迁移清单和可执行证据为准；不要沿用历史版本号、数据库 schema 版本或未经核实的迁移路径。
 
-优先检查以下真实入口：lib/service/app_upgrade_orchestrator.dart、app_upgrade_service.dart、app_downgrade_cleaner.dart、database_migration_orchestrator.dart、migration_manifest.dart、migration_script_planner.dart、upgrade_strategy.dart、version_comparator.dart、lib/page/single/upgrade_page.dart、lib/store/api/app_upgrade_log_api.dart。对应测试从 test/unit_test/service/app_upgrade_orchestrator_test.dart、app_upgrade_service_test.dart、database_migration_orchestrator_test.dart、default_app_downgrade_cleaner_test.dart、upgrade_edge_cases_test.dart 和 integration_test/sqlite_migration/ 开始。
+优先检查以下真实入口：lib/service/app_upgrade_orchestrator.dart、app_upgrade_service.dart、app_downgrade_cleaner.dart、database_migration_orchestrator.dart、migration_manifest.dart、migration_script_planner.dart、upgrade_strategy.dart、upgrade_timer_policy.dart、lib/page/single/upgrade_page.dart、lib/store/api/app_upgrade_log_api.dart。对应测试从 test/unit_test/service/app_upgrade_orchestrator_test.dart、app_upgrade_service_test.dart、database_migration_orchestrator_test.dart、default_app_downgrade_cleaner_test.dart、upgrade_edge_cases_test.dart 和 integration_test/sqlite_migration/ 开始。
 
 先绘制当前版本检查、下载/校验、升级编排、数据库迁移、失败重试、降级保护和日志上报的真实状态机。为缺失能力定义 capability contract：支持的平台、版本比较规则、迁移图与兼容边、原子性、进程中断恢复、账号数据隔离、失败回滚、用户提示和观测。迁移清单以 lib/service/migrations/manifest_all.dart 为唯一真源；assets/migrations/*.sql 与 embedded 常量是生成物，禁止直接编辑生成物代替修改真源。不得重写或删除已发布迁移，不得静默清空用户数据。
 
