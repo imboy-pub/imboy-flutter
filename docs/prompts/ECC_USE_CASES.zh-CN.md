@@ -1099,9 +1099,9 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
-当前代码/测试定位锚点：lib/modules/security_privacy/、lib/modules/ops_governance/、lib/modules/social_graph/、lib/service/account_local_data_service.dart、account_local_data_inventory.dart；integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核对举报、位置授权、导出/删除、账号切换与个人历史的真实边界。
+当前代码/测试定位锚点：lib/modules/security_privacy/、lib/modules/ops_governance/、lib/modules/social_graph/、lib/service/account_local_data_service.dart、account_local_data_inventory.dart；integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核对举报、位置授权、账号本地数据清理/删除、账号切换与个人历史的真实边界。
 
-个人数据与本地生命周期入口：lib/service/account_local_data_inventory.dart、account_local_data_service.dart、account_local_data_ownership.dart、account_local_files.dart、personal_history_key_service.dart、native_personal_history_sync.dart、web_personal_history_sync.dart；回归锚点包括 integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核验导出、删除、清理、加密历史和账号切换的真实支持范围；不得假定所有数据都能恢复、导出或服务端可见，也不得在未授权时触碰真实用户数据。
+个人数据与本地生命周期入口：lib/service/account_local_data_inventory.dart、account_local_data_service.dart、account_local_data_ownership.dart、account_local_files.dart、personal_history_key_service.dart、native_personal_history_sync.dart、web_personal_history_sync.dart；回归锚点包括 integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核验账号本地数据盘点/清理、临时导出文件归属、加密历史备份/恢复和账号切换的真实支持范围；不得假定所有数据都能恢复、导出或服务端可见，也不得在未授权时触碰真实用户数据。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -1121,9 +1121,9 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
-当前代码/测试定位锚点：lib/modules/security_privacy/、lib/modules/ops_governance/、lib/modules/social_graph/、lib/service/account_local_data_service.dart、account_local_data_inventory.dart；integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核对举报、位置授权、导出/删除、账号切换与个人历史的真实边界。
+当前代码/测试定位锚点：lib/modules/security_privacy/、lib/modules/ops_governance/、lib/modules/social_graph/、lib/service/account_local_data_service.dart、account_local_data_inventory.dart；integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核对举报、位置授权、账号本地数据清理/删除、账号切换与个人历史的真实边界。
 
-个人数据与本地生命周期入口：lib/service/account_local_data_inventory.dart、account_local_data_service.dart、account_local_data_ownership.dart、account_local_files.dart、personal_history_key_service.dart、native_personal_history_sync.dart、web_personal_history_sync.dart；回归锚点包括 integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核验导出、删除、清理、加密历史和账号切换的真实支持范围；不得假定所有数据都能恢复、导出或服务端可见，也不得在未授权时触碰真实用户数据。
+个人数据与本地生命周期入口：lib/service/account_local_data_inventory.dart、account_local_data_service.dart、account_local_data_ownership.dart、account_local_files.dart、personal_history_key_service.dart、native_personal_history_sync.dart、web_personal_history_sync.dart；回归锚点包括 integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核验账号本地数据盘点/清理、临时导出文件归属、加密历史备份/恢复和账号切换的真实支持范围；不得假定所有数据都能恢复、导出或服务端可见，也不得在未授权时触碰真实用户数据。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -1145,9 +1145,9 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
-当前代码/测试定位锚点：lib/modules/security_privacy/、lib/modules/ops_governance/、lib/modules/social_graph/、lib/service/account_local_data_service.dart、account_local_data_inventory.dart；integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核对举报、位置授权、导出/删除、账号切换与个人历史的真实边界。
+当前代码/测试定位锚点：lib/modules/security_privacy/、lib/modules/ops_governance/、lib/modules/social_graph/、lib/service/account_local_data_service.dart、account_local_data_inventory.dart；integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核对举报、位置授权、账号本地数据清理/删除、账号切换与个人历史的真实边界。
 
-个人数据与本地生命周期入口：lib/service/account_local_data_inventory.dart、account_local_data_service.dart、account_local_data_ownership.dart、account_local_files.dart、personal_history_key_service.dart、native_personal_history_sync.dart、web_personal_history_sync.dart；回归锚点包括 integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核验导出、删除、清理、加密历史和账号切换的真实支持范围；不得假定所有数据都能恢复、导出或服务端可见，也不得在未授权时触碰真实用户数据。
+个人数据与本地生命周期入口：lib/service/account_local_data_inventory.dart、account_local_data_service.dart、account_local_data_ownership.dart、account_local_files.dart、personal_history_key_service.dart、native_personal_history_sync.dart、web_personal_history_sync.dart；回归锚点包括 integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核验账号本地数据盘点/清理、临时导出文件归属、加密历史备份/恢复和账号切换的真实支持范围；不得假定所有数据都能恢复、导出或服务端可见，也不得在未授权时触碰真实用户数据。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
