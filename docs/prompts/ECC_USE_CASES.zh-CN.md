@@ -1086,14 +1086,14 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 **预计执行时间（单选一种模式）：A 新增功能 90 分钟 · B 优化现有功能 60 分钟 · C 测试现有功能 45 分钟**
 
-**场景：** 隐私设置、位置授权、举报与账号数据控制
+**场景：** 隐私设置、位置授权、举报与账号本地数据控制
 
 **A · 新增功能 · `product-capability` + `orch-add-feature` + `dart-flutter-patterns` + `tdd-workflow`**
 
 ```text
 $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
-业务场景：举报、位置与个人数据控制（隐私设置、位置授权、举报与账号数据控制）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
+业务场景：举报、位置与个人数据控制（隐私设置、位置授权、举报与账号本地数据控制）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
 任务：为该场景新增功能。
 
@@ -1115,7 +1115,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 ```text
 $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-loop
 
-业务场景：举报、位置与个人数据控制（隐私设置、位置授权、举报与账号数据控制）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
+业务场景：举报、位置与个人数据控制（隐私设置、位置授权、举报与账号本地数据控制）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
@@ -1139,7 +1139,7 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 ```text
 $test-collaboration $ai-regression-testing $verification-loop
 
-业务场景：举报、位置与个人数据控制（隐私设置、位置授权、举报与账号数据控制）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
+业务场景：举报、位置与个人数据控制（隐私设置、位置授权、举报与账号本地数据控制）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
