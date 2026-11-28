@@ -1031,7 +1031,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
-当前代码/测试定位锚点：lib/service/push_notification_service.dart、message_notifications.dart、notification_provider.dart、jpush_flutter_binding.dart；test/unit_test/service/push_token_lifecycle_test.dart、notification_service_test.dart、jpush_flutter_binding_test.dart、integration_test/deeplink_push_stack_probe_test.dart。核对设备 token 注册/撤销、通知 payload、DND 和深链路由。
+当前代码/测试定位锚点：lib/service/push_notification_service.dart、message_notifications.dart、notification_provider.dart、jpush_flutter_binding.dart；test/unit_test/service/push_token_lifecycle_test.dart、notification_service_test.dart、jpush_flutter_binding_test.dart、test/deeplink_push_stack_probe_test.dart。核对设备 token 注册/撤销、通知 payload、DND 和深链路由。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
