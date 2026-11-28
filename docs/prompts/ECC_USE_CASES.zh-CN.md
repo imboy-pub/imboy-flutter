@@ -10,12 +10,15 @@
 > - 默认不得 commit、push、合并、部署、执行生产写入或接触真实用户数据；需要时另行授权。
 > - 不得通过删除/弱化测试、扩大 skip、关闭门禁或伪造证据制造 PASS。
 > - 报告实际执行的命令、退出码、结果、未执行项和证据位置；未执行不得声称通过。
+> - 客户场景必须读取 docs/reference/feature-status.md、CLAUDE.md、DESIGN.md 和当前生成的功能 manifest；区分源码存在、编译选入、服务端运行时开关、真实设备验收四个层次。
+> - 当前一期音视频只选入已登录 App 用户的一对一 rtc；rtc_group 需独立编译选入且同时通过运行时开关，本次组合未选入；访客和 Web 坐席音视频不随之开放。
+> - SQLite 迁移唯一真源为 lib/service/migrations/manifest_all.dart；assets/migrations/*.sql 与 embedded 常量是生成物，不得直接编辑。
 >
-> **案例编号全局唯一**：ECC-001 至 ECC-121。四个仓库按职责分配，后端主仓提供统一索引。
+> **案例编号全局唯一**：ECC-001 至 ECC-125。四个仓库按职责分配，后端主仓提供统一索引。
 
 ## 本仓库范围
 
-本文件包含 Flutter 工程案例 13 个，以及 Flutter 客户场景复刻/功能迭代案例 14 个；合计 27 个（ECC-002、023–034、090–101、117–118）。
+本文件包含 Flutter 工程案例 13 个，以及 Flutter 客户场景复刻/功能迭代案例 15 个；合计 28 个（ECC-002、023–034、090–101、117–118、124）。
 
 > **时间估算说明**：时间为单个案例的一次 A/B/C 模式执行预算，包含仓库阅读、代码分析、必要实施及相关验证；不是保证完成时间。A/B/C 只能选择一种执行。30 分钟及以上建议安排 ZCODE 闲时任务。遇到缺少设备、数据库、凭据、外部服务或需求决策时，应报告 BLOCKED/NOT RUN，不能为了符合预算而跳过验证。复杂度按当前仓库结构与案例提示词范围估算，实际会随工作树状态、测试环境和缺陷数量变化。
 ## 案例清单
@@ -204,7 +207,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -222,7 +225,7 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -242,7 +245,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -266,7 +269,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -284,7 +287,7 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -304,7 +307,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -328,7 +331,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -346,7 +349,7 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -366,7 +369,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -390,7 +393,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -408,7 +411,7 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -428,7 +431,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -452,7 +455,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -470,7 +473,7 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -490,7 +493,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -514,7 +517,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -532,7 +535,7 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -552,7 +555,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -576,7 +579,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -594,7 +597,7 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -614,7 +617,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -623,7 +626,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
-#### ECC-097 · 客户 VoIP/视频会议客户端
+#### ECC-097 · 一对一音视频与群通话能力边界
 
 **预计执行时间（单选一种模式）：A 新增功能 150 分钟 · B 优化现有功能 105 分钟 · C 测试现有功能 75 分钟**
 
@@ -634,11 +637,13 @@ $test-collaboration $ai-regression-testing $verification-loop
 ```text
 $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
-业务场景：客户 VoIP/视频会议客户端（音视频客户端）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
+业务场景：客户一对一音视频与群通话能力边界（音视频客户端）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
+
+当前功能边界必须以 docs/reference/feature-status.md 和生成 manifest 为准：一期组合只开放已登录 App 用户的一对一 rtc；群通话需要独立编译选入 rtc_group 且同时启用父功能 rtc，本次组合未选入 rtc_group；访客和 Web 坐席音视频不随之开放。不得把群通话代码、路由或测试存在等同于当前已交付。核验好友/黑名单约束、聊天/联系人入口、呼叫状态机、权限关闭时拒接与清理、LiveKit 媒体链路和双端真实设备结果；缺设备或媒体环境时标 BLOCKED。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -652,11 +657,13 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 ```text
 $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-loop
 
-业务场景：客户 VoIP/视频会议客户端（音视频客户端）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
+业务场景：客户一对一音视频与群通话能力边界（音视频客户端）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
+
+当前功能边界必须以 docs/reference/feature-status.md 和生成 manifest 为准：一期组合只开放已登录 App 用户的一对一 rtc；群通话需要独立编译选入 rtc_group 且同时启用父功能 rtc，本次组合未选入 rtc_group；访客和 Web 坐席音视频不随之开放。不得把群通话代码、路由或测试存在等同于当前已交付。核验好友/黑名单约束、聊天/联系人入口、呼叫状态机、权限关闭时拒接与清理、LiveKit 媒体链路和双端真实设备结果；缺设备或媒体环境时标 BLOCKED。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -672,11 +679,13 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 ```text
 $test-collaboration $ai-regression-testing $verification-loop
 
-业务场景：客户 VoIP/视频会议客户端（音视频客户端）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
+业务场景：客户一对一音视频与群通话能力边界（音视频客户端）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
+
+当前功能边界必须以 docs/reference/feature-status.md 和生成 manifest 为准：一期组合只开放已登录 App 用户的一对一 rtc；群通话需要独立编译选入 rtc_group 且同时启用父功能 rtc，本次组合未选入 rtc_group；访客和 Web 坐席音视频不随之开放。不得把群通话代码、路由或测试存在等同于当前已交付。核验好友/黑名单约束、聊天/联系人入口、呼叫状态机、权限关闭时拒接与清理、LiveKit 媒体链路和双端真实设备结果；缺设备或媒体环境时标 BLOCKED。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -700,7 +709,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -718,7 +727,7 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -738,7 +747,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -762,7 +771,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -780,7 +789,7 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -800,7 +809,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -824,7 +833,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -842,7 +851,7 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -862,7 +871,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -886,7 +895,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -904,7 +913,7 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -924,7 +933,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -948,7 +957,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -966,7 +975,7 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -986,7 +995,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -999,18 +1008,20 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 **预计执行时间（单选一种模式）：A 新增功能 90 分钟 · B 优化现有功能 60 分钟 · C 测试现有功能 45 分钟**
 
-**场景：** 客户隐私设置、位置授权和举报入口
+**场景：** 隐私设置、位置授权、举报与账号数据控制
 
 **A · 新增功能 · `product-capability` + `orch-add-feature` + `dart-flutter-patterns` + `tdd-workflow`**
 
 ```text
 $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
-业务场景：举报、位置与个人数据控制（客户隐私设置、位置授权和举报入口）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
+业务场景：举报、位置与个人数据控制（隐私设置、位置授权、举报与账号数据控制）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
+
+个人数据与本地生命周期入口：lib/service/account_local_data_inventory.dart、account_local_data_service.dart、account_local_data_ownership.dart、account_export_download.dart、personal_history_key_service.dart、native_personal_history_sync.dart、web_personal_history_sync.dart；回归锚点包括 integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核验导出、删除、清理、加密历史和账号切换的真实支持范围；不得假定所有数据都能恢复、导出或服务端可见，也不得在未授权时触碰真实用户数据。
 
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
@@ -1024,11 +1035,13 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 ```text
 $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-loop
 
-业务场景：举报、位置与个人数据控制（客户隐私设置、位置授权和举报入口）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
+业务场景：举报、位置与个人数据控制（隐私设置、位置授权、举报与账号数据控制）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
+
+个人数据与本地生命周期入口：lib/service/account_local_data_inventory.dart、account_local_data_service.dart、account_local_data_ownership.dart、account_export_download.dart、personal_history_key_service.dart、native_personal_history_sync.dart、web_personal_history_sync.dart；回归锚点包括 integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核验导出、删除、清理、加密历史和账号切换的真实支持范围；不得假定所有数据都能恢复、导出或服务端可见，也不得在未授权时触碰真实用户数据。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -1044,11 +1057,13 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 ```text
 $test-collaboration $ai-regression-testing $verification-loop
 
-业务场景：举报、位置与个人数据控制（客户隐私设置、位置授权和举报入口）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
+业务场景：举报、位置与个人数据控制（隐私设置、位置授权、举报与账号数据控制）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、架构/产品文档、API/WS/数据契约、真实代码和测试。以代码与可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把文档/API 存在等同于功能已经端到端交付。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
+
+个人数据与本地生命周期入口：lib/service/account_local_data_inventory.dart、account_local_data_service.dart、account_local_data_ownership.dart、account_export_download.dart、personal_history_key_service.dart、native_personal_history_sync.dart、web_personal_history_sync.dart；回归锚点包括 integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核验导出、删除、清理、加密历史和账号切换的真实支持范围；不得假定所有数据都能恢复、导出或服务端可见，也不得在未授权时触碰真实用户数据。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -1056,6 +1071,69 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
+
+#### ECC-124 · 应用升级、降级与本地数据迁移
+
+**预计执行时间（单选一种模式）：A 新增功能 120 分钟 · B 优化现有功能 90 分钟 · C 测试现有功能 60 分钟**
+
+**场景：** 客户端版本升级、降级保护与本地数据连续性
+
+**A · 新增功能 · `product-capability` + `orch-add-feature` + `dart-flutter-patterns` + `tdd-workflow`**
+
+\`\`\`text
+$product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
+
+业务场景：应用升级、降级与本地数据迁移（版本检查、升级编排、失败恢复和数据连续性）。客户信息：[填写目标平台、版本策略、用户影响、业务约束和验收指标]。本次范围：[填写具体版本链路、迁移边或 UI 功能切片]。
+
+任务：为该场景新增功能。
+
+先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/build-and-release.md、docs/testing/execution.md、docs/reference/feature-status.md 和迁移 manifest。以当前代码、类型化迁移清单和可执行证据为准；不要沿用历史版本号、数据库 schema 版本或未经核实的迁移路径。
+
+优先检查以下真实入口：lib/service/app_upgrade_orchestrator.dart、app_upgrade_service.dart、app_downgrade_cleaner.dart、database_migration_orchestrator.dart、migration_manifest.dart、migration_script_planner.dart、upgrade_strategy.dart、version_comparator.dart、lib/page/single/upgrade_page.dart、lib/store/api/app_upgrade_log_api.dart。对应测试从 test/unit_test/service/app_upgrade_orchestrator_test.dart、app_upgrade_service_test.dart、database_migration_orchestrator_test.dart、default_app_downgrade_cleaner_test.dart、upgrade_edge_cases_test.dart 和 integration_test/sqlite_migration/ 开始。
+
+先绘制当前版本检查、下载/校验、升级编排、数据库迁移、失败重试、降级保护和日志上报的真实状态机。为缺失能力定义 capability contract：支持的平台、版本比较规则、迁移图与兼容边、原子性、进程中断恢复、账号数据隔离、失败回滚、用户提示和观测。迁移清单以 lib/service/migrations/manifest_all.dart 为唯一真源；assets/migrations/*.sql 与 embedded 常量是生成物，禁止直接编辑生成物代替修改真源。不得重写或删除已发布迁移，不得静默清空用户数据。
+
+区分本案例与 ECC-025（SQLite schema 迁移设计）及 ECC-034（多端构建发布验收）：本案例只处理 App 版本生命周期与本地数据安全衔接。先写失败测试，再实施最小差异；涉及不可逆迁移、降级数据丢失或平台保留区时先请求确认。
+
+运行相关定向测试、迁移门禁和契约检查。只修改批准范围，不 commit、不 push、不合并、不部署。
+\`\`\`
+
+**B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
+
+\`\`\`text
+$brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-loop
+
+业务场景：应用升级、降级与本地数据迁移（版本检查、升级编排、失败恢复和数据连续性）。本次范围：[填写具体版本链路、迁移边或 UI 功能切片]。
+
+任务：优化现有功能，重点用于新一代 AI 模型独立复审旧 AI 模型生成的升级/迁移代码。
+
+先核对当前 HEAD、工作区和 WIP，读取 CLAUDE.md、docs/build-and-release.md、docs/testing/execution.md、当前 migration manifest 与相关测试。建立改动前的版本比较、迁移图、数据保留、失败恢复和耗时基线；不要信任注释、旧模型自评或单一 happy-path 测试。
+
+按 brownfield-retrospective 的 slice-first 方法，将范围控制在约 15 个文件或 2000 行以内。重点审查升级/降级边是否完整、重复执行是否幂等、事务是否原子、进程被杀后能否安全重入、失败后是否保留原数据、SQLCipher/加密密钥是否连续、账号数据是否串用、Web 与原生存储差异、版本检查与服务端策略是否一致。检查迁移清单与生成 SQL 是否漂移，确认没有绕过迁移门禁、修改已发布迁移或通过删除数据让测试变绿。
+
+每项发现提供文件/行号、复现证据、影响、风险和最小修复方案。优先行为保持型优化；涉及迁移图、数据清理、降级兼容、不可逆操作或平台保留区时先请求确认。不得为了模型对比全仓重写，不创建 docs/retro 或重复报告。
+
+完成后运行受影响单测、迁移 manifest 检查、migration gate 和适用的 PR 测试分片；报告改动前后证据、实际命令/退出码和未验证平台。不 commit、不 push、不合并、不部署。
+\`\`\`
+
+**C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
+
+\`\`\`text
+$test-collaboration $ai-regression-testing $verification-loop
+
+业务场景：应用升级、降级与本地数据迁移（版本检查、升级编排、失败恢复和数据连续性）。本次范围：[填写具体版本链路、迁移边或 UI 功能切片]。
+
+任务：测试现有功能，独立验证旧 AI 模型生成的升级/迁移实现；本模式先不修改业务实现。
+
+先读取 CLAUDE.md、docs/build-and-release.md、docs/testing/execution.md、lib/service/migrations/manifest_all.dart 和现有 migration test inventory。建立“版本边/迁移不变量 → TEST-ID/测试文件 → 命令 → 证据”矩阵。
+
+至少检查：当前版本升级、跨多个版本升级、受支持降级、禁止降级边、重复执行、迁移中断/重启、事务失败回滚、SQLCipher 加密状态、账号隔离、Web/原生差异、升级日志上报失败、下载/校验失败和重试。优先复用 test/unit_test/service/app_upgrade_orchestrator_test.dart、app_upgrade_service_test.dart、database_migration_orchestrator_test.dart、default_app_downgrade_cleaner_test.dart、upgrade_edge_cases_test.dart、integration_test/sqlite_migration/sqlite_migration_device_acceptance_test.dart 与 integration_test/single/upgrade_failure_retry_realdevice_batch168_test.dart。
+
+只新增能区分真实缺陷的测试，不复制用例、不修改已发布迁移、不降低门禁、不扩大 skip。按 docs/testing/execution.md 执行定向测试和迁移门禁；需要真实设备但环境不可用时标 BLOCKED，不得以模拟测试代替实机结论。
+
+逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量、证据位置及未覆盖平台。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。
+\`\`\`
+
 
 ## 维护说明
 
