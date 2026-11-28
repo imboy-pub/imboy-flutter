@@ -685,7 +685,7 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
 
-当前代码/测试定位锚点：lib/page/live_room/、lib/page/chat/、lib/page/contact/、lib/service/rtc/（若当前分支存在则核对实际目录）；integration_test/rtc/、integration_test/rtc/rtc_negative_matrix_test.dart、rtc_relay_realdevice_test.dart。真实媒体链路必须双端真机验证；不得把模拟呼叫状态通过当作媒体验收。
+当前代码/测试定位锚点：lib/page/live_room/、lib/page/chat/、lib/page/contact/、当前 RTC service 与 provider 的真实目录；integration_test/rtc/、integration_test/rtc/rtc_negative_matrix_test.dart、rtc_relay_realdevice_test.dart。真实媒体链路必须双端真机验证；不得把模拟呼叫状态通过当作媒体验收。
 
 当前功能边界必须以 docs/reference/feature-status.md 和生成 manifest 为准：一期组合只开放已登录 App 用户的一对一 rtc；群通话需要独立编译选入 rtc_group 且同时启用父功能 rtc，本次组合未选入 rtc_group；访客和 Web 坐席音视频不随之开放。不得把群通话代码、路由或测试存在等同于当前已交付。核验好友/黑名单约束、聊天/联系人入口、呼叫状态机、权限关闭时拒接与清理、LiveKit 媒体链路和双端真实设备结果；缺设备或媒体环境时标 BLOCKED。
 
