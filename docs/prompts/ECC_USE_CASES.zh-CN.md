@@ -1080,7 +1080,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 **A · 新增功能 · `product-capability` + `orch-add-feature` + `dart-flutter-patterns` + `tdd-workflow`**
 
-\`\`\`text
+```text
 $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：应用升级、降级与本地数据迁移（版本检查、升级编排、失败恢复和数据连续性）。客户信息：[填写目标平台、版本策略、用户影响、业务约束和验收指标]。本次范围：[填写具体版本链路、迁移边或 UI 功能切片]。
@@ -1096,11 +1096,11 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 区分本案例与 ECC-025（SQLite schema 迁移设计）及 ECC-034（多端构建发布验收）：本案例只处理 App 版本生命周期与本地数据安全衔接。先写失败测试，再实施最小差异；涉及不可逆迁移、降级数据丢失或平台保留区时先请求确认。
 
 运行相关定向测试、迁移门禁和契约检查。只修改批准范围，不 commit、不 push、不合并、不部署。
-\`\`\`
+```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
 
-\`\`\`text
+```text
 $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-loop
 
 业务场景：应用升级、降级与本地数据迁移（版本检查、升级编排、失败恢复和数据连续性）。本次范围：[填写具体版本链路、迁移边或 UI 功能切片]。
@@ -1114,11 +1114,11 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 每项发现提供文件/行号、复现证据、影响、风险和最小修复方案。优先行为保持型优化；涉及迁移图、数据清理、降级兼容、不可逆操作或平台保留区时先请求确认。不得为了模型对比全仓重写，不创建 docs/retro 或重复报告。
 
 完成后运行受影响单测、迁移 manifest 检查、migration gate 和适用的 PR 测试分片；报告改动前后证据、实际命令/退出码和未验证平台。不 commit、不 push、不合并、不部署。
-\`\`\`
+```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
 
-\`\`\`text
+```text
 $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：应用升级、降级与本地数据迁移（版本检查、升级编排、失败恢复和数据连续性）。本次范围：[填写具体版本链路、迁移边或 UI 功能切片]。
@@ -1132,7 +1132,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 只新增能区分真实缺陷的测试，不复制用例、不修改已发布迁移、不降低门禁、不扩大 skip。按 docs/testing/execution.md 执行定向测试和迁移门禁；需要真实设备但环境不可用时标 BLOCKED，不得以模拟测试代替实机结论。
 
 逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量、证据位置及未覆盖平台。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。
-\`\`\`
+```
 
 
 ## 维护说明
