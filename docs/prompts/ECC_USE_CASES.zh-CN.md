@@ -11,11 +11,11 @@
 > - 不得通过删除/弱化测试、扩大 skip、关闭门禁或伪造证据制造 PASS。
 > - 报告实际执行的命令、退出码、结果、未执行项和证据位置；未执行不得声称通过。
 >
-> **案例编号全局唯一**：ECC-001 至 ECC-121。四个仓库按职责分配，后端主仓提供统一索引。
+> **案例编号全局唯一**：ECC-001 至 ECC-133。七个仓库按职责分配；四个产品仓与三个独立基础设施仓分层维护，后端主仓提供统一索引。
 
 ## 本仓库范围
 
-本文件包含 Flutter 工程案例 13 个，以及 Flutter 客户场景复刻/功能迭代案例 14 个；合计 27 个（ECC-002、023–034、090–101、117–118）。
+本文件包含 Flutter 工程案例 13 个，以及 Flutter 客户场景复刻/功能迭代案例 15 个；合计 28 个（ECC-002、023–034、090–101、117–118、124）。
 
 > **时间估算说明**：时间为单个案例的一次 A/B/C 模式执行预算，包含仓库阅读、代码分析、必要实施及相关验证；不是保证完成时间。A/B/C 只能选择一种执行。30 分钟及以上建议安排 ZCODE 闲时任务。遇到缺少设备、数据库、凭据、外部服务或需求决策时，应报告 BLOCKED/NOT RUN，不能为了符合预算而跳过验证。复杂度按当前仓库结构与案例提示词范围估算，实际会随工作树状态、测试环境和缺陷数量变化。
 ## 案例清单
@@ -1055,6 +1055,72 @@ $test-collaboration $ai-regression-testing $verification-loop
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
 逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
+```
+
+#### ECC-124 · 产品组合、远程功能开关与会话恢复治理
+
+**预计执行时间（单选一种模式）：A 新增功能 120 分钟 · B 优化现有功能 90 分钟 · C 测试现有功能 60 分钟**
+
+**场景：** 产品编译组合、远程 Feature Flag、Manifest 契约与账号级运行时恢复
+
+**A · 新增功能 · `product-capability` + `orch-add-feature` + `flutter-dart-code-review` + `tdd-workflow`**
+
+```text
+$product-capability $orch-add-feature $flutter-dart-code-review $tdd-workflow
+
+业务场景：产品组合、远程功能开关与会话恢复。客户信息：[填写产品 profile、目标平台、租户/账号范围、发布阶段和验收指标]。本次范围：[填写具体 feature key、路由、入口或恢复行为]。
+
+任务：为当前产品组合新增或扩展一个功能门禁/发布能力。
+
+先核对当前 HEAD、工作树、CLAUDE.md、docs/reference/feature-status.md、docs/testing/execution.md、后端 config/product-feature-manifest.json、产品 packaging-contract.md 与实际生成器。明确 Backend manifest、生成物和客户端运行时的所有权，不要把跨仓文件当作本仓可随意修改的输入。
+
+按真实实现区分四种状态：编译产品组合 compiledProductFeatures、客户端本地硬关闭、远程 feature snapshot、灰度 rollout flag。不得把 rollout flag 塞进编译组合；不得手改 generated_product_features.dart，必须通过权威 manifest 与生成器更新。远程缺失/未知值默认关闭，core 的既有例外与父子 feature 关系必须保持；rtc_group 必须独立编译选入且同时依赖 rtc，不能从一对一 rtc 推导群通话已开放。
+
+核对 FeatureScope 的 endpoint + uid + manifest hash 隔离、epoch/request 防旧响应覆盖、ScopedPreferenceWriter 持久化门、AppManifestService 的 hash/schema/compiled feature 完全匹配、RuntimeFeatureRecovery 的重试/取消和 E2EE 初始化顺序。新功能不得跨账号/服务端泄漏缓存，不得在 Manifest 不匹配时部分启用。
+
+先写失败测试和跨仓契约检查，再实施最小改动。只修改批准范围内的 app_core/feature_flags、routing、入口和对应测试；涉及后端 manifest、产品白名单、权限或真实用户可见能力时先提出变更计划并标出所需跨仓批准。不得把入口可见、snapshot 有 true 或本地测试通过当作真实设备/生产验收。
+```
+
+**B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
+
+```text
+$brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-loop
+
+业务场景：产品组合、远程功能开关与会话恢复。客户信息：[填写产品 profile、目标平台、租户/账号范围、发布阶段和验收指标]。本次范围：[填写具体 feature key、路由、入口或恢复行为]。
+
+任务：独立复审现有实现并做行为保持型优化，重点检查旧 AI 生成代码的门禁遗漏。
+
+先核对当前 HEAD、工作树、CLAUDE.md、feature-status.md、后端 product-feature-manifest、生成器、compiledProductFeatures、FeatureKeys、AppFeatureRegistry、AppManifestService、FeatureScope、FeatureRefreshLoop、RuntimeFeatureRecovery、RouteFeatureGuard 及真实测试。建立改动前行为基线，不信任注释或历史 PASS。
+
+重点审查：编译能力与远程开关混淆；本地 hard-disable 被远程绕过；父子 feature 失配；rollout flag 错走 isEnabled；endpoint/uid/profile 变化时缓存串号；请求乱序后旧 snapshot/ETag 覆盖新值；不完整 snapshot 被当作 complete；Manifest hash/schema/compiled features 只做部分比较；重试循环无限并发、dispose 后仍写入、失败后无恢复；路由隐藏但深链直达绕过门禁；E2EE 开关与实际加密模式混淆。
+
+每项发现给出文件/行号、真实复现、影响、风险和最小修复。优先先补能区分错误实现的测试，再做小范围修复。不得更改产品白名单、服务端权限语义、E2EE 安全边界或发布阶段默认值来换取测试通过。不得手改生成物，不新增重复的 feature registry 或第二套 retry loop。
+
+完成后执行相关 feature_flags / routing 定向测试、静态分析和适用的项目 PR 测试分片。报告真实命令、退出码、测试数量、变更前后差异与未验证的平台；不 commit、不 push、不合并、不部署。
+```
+
+**C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
+
+```text
+$test-collaboration $ai-regression-testing $verification-loop
+
+业务场景：产品组合、远程功能开关与会话恢复。客户信息：[填写产品 profile、目标平台、租户/账号范围、发布阶段和验收指标]。本次范围：[填写具体 feature key、路由、入口或恢复行为]。
+
+任务：不修改业务实现，独立验证当前 feature gate、manifest 和恢复链路。
+
+先核对当前 HEAD、工作树、CLAUDE.md、docs/reference/feature-status.md、后端 manifest、生成器、真实代码和测试。建立“需求/不变量 → 测试文件 → 命令 → 证据”矩阵。至少覆盖：
+- 编译组合未包含的功能即使远程返回 true 也必须关闭；本地硬关闭优先于远程 true。
+- rollout flag 与产品组合键使用不同判定入口；父子 feature 和 rtc/rtc_group 独立选择正确。
+- endpoint、uid 或 manifest hash 变化后缓存隔离；旧请求迟到不得覆盖新 scope；旧 ETag 不得跨账号复用。
+- 缺少/未知/类型错误的 feature 值 fail-closed；不完整 snapshot 不得结束恢复。
+- manifest hash、schema version、compiled features 任一不匹配必须拒绝；未知新 contract 不得被激进解释为启用。
+- 网络暂时失败后按有界退避恢复；并发触发合并；dispose/logout/换账号后无重试、无旧状态回写。
+- 路由直达、菜单入口、深链和实际调用前都复核 feature；UI 隐藏不能替代权限/能力门。
+- E2EE 能力可见性与 EncryptionModeService 的实际加密策略不得混淆。
+
+优先使用 test/unit_test/app_core/feature_flags/app_feature_registry_test.dart、app_manifest_scope_test.dart、app_manifest_cache_recovery_test.dart、feature_refresh_loop_test.dart、runtime_feature_recovery_test.dart 和 test/unit_test/app_core/routing/route_feature_guard_test.dart。执行定向 Flutter 测试、dart analyze，并按 docs/testing/execution.md 的真实执行合同运行适用 PR 分片。涉及 Android 真机、macOS/Web 或真实 Backend 的项目必须分别标记已验证/未验证。
+
+逐项报告 PASS/FAIL/BLOCKED/NOT RUN、命令、退出码、测试数和证据位置；不得因 mock 通过而宣称真实服务端/多端发布验收完成。
 ```
 
 ## 维护说明
