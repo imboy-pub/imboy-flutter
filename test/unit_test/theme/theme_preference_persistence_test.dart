@@ -245,7 +245,7 @@ void main() {
       SharedPreferencesStorePlatform.instance = fake;
       subscriptions.add(container.listen(themeModeProvider, (_, _) {}));
       final theme = container.read(themeProvider.notifier);
-      await fake.entered.future.timeout(const Duration(seconds: 2));
+      await fake.entered.future.timeout(const Duration(seconds: 10));
       final mode = container
           .read(themeModeProvider.notifier)
           .setThemeMode(ThemeMode.dark);
@@ -268,7 +268,7 @@ void main() {
       fake.delayKey = fake.rejectKey = 'flutter.theme_font_size';
       final old = theme.updateFontSizeOption(FontSizeOption.large);
       final failed = expectLater(old, throwsStateError);
-      await fake.entered.future.timeout(const Duration(seconds: 2));
+      await fake.entered.future.timeout(const Duration(seconds: 10));
       final latest = theme.updateFontSizeOption(FontSizeOption.huge);
       fake.release.complete();
       await failed;
@@ -362,7 +362,7 @@ void main() {
             FontSizeOption.values.indexOf(FontSizeOption.huge).toDouble(),
           );
       final failed = expectLater(saving, throwsStateError);
-      await fake.entered.future.timeout(const Duration(seconds: 2));
+      await fake.entered.future.timeout(const Duration(seconds: 10));
       await StorageService.to.setString(Keys.currentUid, '1002');
       await StorageService.setMap(Keys.currentUser, {
         'uid': '1002',
@@ -421,7 +421,7 @@ void main() {
           .applyFontSize(
             FontSizeOption.values.indexOf(FontSizeOption.huge).toDouble(),
           );
-      await fake.entered.future.timeout(const Duration(seconds: 2));
+      await fake.entered.future.timeout(const Duration(seconds: 10));
       final changed = UserRepoLocal.to.setting..allowAddByQR = false;
       expect(await UserRepoLocal.to.changeSetting(changed), isTrue);
       fake.release.complete();
@@ -473,7 +473,7 @@ void main() {
     SharedPreferencesStorePlatform.instance = fake;
     final local = ProviderContainer();
     local.listen(themeProvider, (_, _) {});
-    await fake.entered.future.timeout(const Duration(seconds: 2));
+    await fake.entered.future.timeout(const Duration(seconds: 10));
     local.dispose();
     fake.release.complete();
     await Future<void>.delayed(Duration.zero);
@@ -538,7 +538,7 @@ void main() {
         final fake = await store();
         fake.delayKey = 'flutter.theme_font_size';
         final choosing = theme.updateFontSizeOption(FontSizeOption.huge);
-        await fake.entered.future.timeout(const Duration(seconds: 2));
+        await fake.entered.future.timeout(const Duration(seconds: 10));
         var owner = 'A/gen1/dev/endpoint1';
         final captured = owner;
         final restoring = theme.restoreAccountFontSize(

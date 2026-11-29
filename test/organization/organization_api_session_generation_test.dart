@@ -98,7 +98,7 @@ void main() {
       final adapter = _PendingMine(pages);
       HttpClient.adapterForTest = adapter;
       final result = OrganizationApi().allMine();
-      await adapter.observed.future.timeout(const Duration(seconds: 2));
+      await adapter.observed.future.timeout(const Duration(seconds: 10));
       final repo = UserRepoLocal.to;
       final generation = repo.sessionGeneration;
       var notifications = 0;

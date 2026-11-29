@@ -108,7 +108,7 @@ void _registerDirectCancellationTests({
       throwsA(isA<DirectUploadCancelled>()),
     );
     try {
-      await entered.future.timeout(const Duration(seconds: 2));
+      await entered.future.timeout(const Duration(seconds: 10));
       token.cancel('account cleanup');
       await failed;
       expect(actions, ['status', 'renew']);

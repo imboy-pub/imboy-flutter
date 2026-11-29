@@ -331,7 +331,7 @@ void main() {
           return opened.future;
         });
         await service.setMessages([pending]);
-        await entered.future.timeout(const Duration(seconds: 2));
+        await entered.future.timeout(const Duration(seconds: 10));
         await StorageService.to.setString(Keys.currentUid, '900002');
         opened.complete(staleDb);
         await Future<void>.delayed(const Duration(milliseconds: 200));

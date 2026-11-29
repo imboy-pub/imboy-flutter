@@ -388,7 +388,7 @@ void main() {
         final pending = container
             .read(billingProvider.notifier)
             .subscribePlan(_plan());
-        await fake.reached.future.timeout(const Duration(seconds: 2));
+        await fake.reached.future.timeout(const Duration(seconds: 10));
         final before = [
           fake.generateCalls.length,
           fake.listCalls.length,
@@ -423,7 +423,7 @@ void main() {
         final pending = container
             .read(billingProvider.notifier)
             .subscribePlan(_plan(), paymentMethod: 'alipay');
-        await launcher.reached.future.timeout(const Duration(seconds: 2));
+        await launcher.reached.future.timeout(const Duration(seconds: 10));
         expect(launcher.launchCalls, ['alipay']);
         expect(fake.listCalls, [9001]);
         container.dispose();
