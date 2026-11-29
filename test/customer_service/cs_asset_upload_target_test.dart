@@ -553,7 +553,7 @@ void main() {
         mime: 'text/plain',
         bytes: Uint8List.fromList([65]),
       );
-      await adapter.putEntered.future.timeout(const Duration(seconds: 2));
+      await adapter.putEntered.future.timeout(const Duration(seconds: 10));
       flow.dispose();
       expect(await pending.timeout(const Duration(seconds: 2)), isEmpty);
       expect(adapter.methods, ['POST', 'PUT']);

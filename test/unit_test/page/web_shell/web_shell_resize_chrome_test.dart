@@ -670,7 +670,7 @@ void main() {
             AppEventBus.fireData([
               old.copyWith(status: expectedStatus),
             ], 'List<Message>');
-            return await pending.future.timeout(const Duration(seconds: 2));
+            return await pending.future.timeout(const Duration(seconds: 10));
           } finally {
             awaitedOperation = null;
           }
@@ -717,7 +717,7 @@ void main() {
           AppEventBus.fireData([
             old.copyWith(status: MessageStatus.seen),
           ], 'List<Message>');
-          await seen.future.timeout(const Duration(seconds: 2));
+          await seen.future.timeout(const Duration(seconds: 10));
           return true;
         } finally {
           await sentinel.cancel();

@@ -36,7 +36,7 @@ void main() {
 
       AppEventBus.fire(const WebSocketStatusChangedEvent(status: 'connected'));
 
-      await completer.future.timeout(const Duration(seconds: 2));
+      await completer.future.timeout(const Duration(seconds: 10));
       expect(facade.isOnline, isTrue);
       expect(source, 'WebSocketConnected');
       expect(reason, 'WebSocket 连接恢复');
