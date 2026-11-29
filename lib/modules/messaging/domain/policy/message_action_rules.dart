@@ -17,8 +17,7 @@
 /// ⚠️ 语义边界（勿与 [Message.canRevoke] 混淆）:
 ///   此处 `canRevoke = isSentByMe` 是**长按菜单"撤回"入口的可见性门控**
 ///   （粗粒度,仅判断是否本人发送）。撤回操作的**真实可行性**（本人 ∧
-///   类型∈revocable ∧ ≤2min ∧ status==sent）由领域实体 `Message.canRevoke()`
-///   负责,二者语义正交,不可合并。
+///   类型允许 ∧ ≤2min ∧ 已发送、已投递或已读）由领域实体判定。
 library;
 
 import 'package:imboy/modules/messaging/domain/message_status.dart';

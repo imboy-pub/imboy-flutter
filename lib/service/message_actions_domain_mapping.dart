@@ -16,8 +16,7 @@ extension MessageActionsDomainMapping on MessageActions {
   );
 
   /// store 层 IMBoyMessageStatus（int）→ 域 MessageStatus 枚举映射。
-  /// 未知/null 落 error（非 sent → canRevoke/canEdit 返回 false，与原
-  /// `status != IMBoyMessageStatus.sent` 行为一致）。
+  /// 未知或空状态映射为 error，拒绝编辑与撤回。
   ddd.MessageStatus _domainStatus(int? code) => switch (code) {
     IMBoyMessageStatus.sending => ddd.MessageStatus.sending,
     IMBoyMessageStatus.sent => ddd.MessageStatus.sent,

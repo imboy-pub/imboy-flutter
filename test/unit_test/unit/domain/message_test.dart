@@ -36,16 +36,17 @@ void main() {
       );
     });
 
-    test('非本人 → false', () {
+    test('非本人已读消息不可撤回', () {
       expect(
-        _msg().canRevoke(currentUid: UserId.parse('u2'), now: _base),
+        _msg(status: MessageStatus.seen)
+            .canRevoke(currentUid: UserId.parse('u2'), now: _base),
         isFalse,
       );
     });
 
-    test('超过 2 分钟窗 → false', () {
+    test('已读消息超过 2 分钟窗不可撤回', () {
       expect(
-        _msg().canRevoke(
+        _msg(status: MessageStatus.seen).canRevoke(
           currentUid: _u1,
           now: _base.add(const Duration(minutes: 3)),
         ),
@@ -53,9 +54,12 @@ void main() {
       );
     });
 
-    test('不支持的类型 → false', () {
+    test('已读消息的类型不受支持时不可撤回', () {
       expect(
-        _msg(type: 'e2ee').canRevoke(currentUid: _u1, now: _base),
+        _msg(
+          type: 'e2ee',
+          status: MessageStatus.seen,
+        ).canRevoke(currentUid: _u1, now: _base),
         isFalse,
       );
     });
@@ -64,14 +68,6 @@ void main() {
       expect(
         _msg(type: 'image').canRevoke(currentUid: _u1, now: _base),
         isTrue,
-      );
-    });
-
-    test('非 sent 状态 → false', () {
-      expect(
-        _msg(status: MessageStatus.sending)
-            .canRevoke(currentUid: _u1, now: _base),
-        isFalse,
       );
     });
   });
@@ -87,19 +83,55 @@ void main() {
       );
     });
 
-    test('非文本类型 → false', () {
-      expect(_msg(type: 'image').canEdit(currentUid: _u1, now: _base), isFalse);
-    });
-
-    test('超过 15 分钟窗 → false', () {
+    test('已读非文本消息不可编辑', () {
       expect(
-        _msg().canEdit(
-          currentUid: _u1,
-          now: _base.add(const Duration(minutes: 16)),
-        ),
+        _msg(
+          type: 'image',
+          status: MessageStatus.seen,
+        ).canEdit(currentUid: _u1, now: _base),
         isFalse,
       );
     });
+
+    test('非本人已读消息不可编辑', () {
+      expect(
+        _msg(status: MessageStatus.seen)
+            .canEdit(currentUid: UserId.parse('u2'), now: _base),
+        isFalse,
+      );
+    });
+
+    test('已读消息超过默认 15 分钟窗不可编辑', () {
+      expect(
+        _msg(
+          status: MessageStatus.seen,
+        ).canEdit(currentUid: _u1, now: _base.add(const Duration(minutes: 16))),
+        isFalse,
+      );
+    });
+  });
+
+  group('Message 编辑与撤回的发送状态', () {
+    for (final status in [MessageStatus.delivered, MessageStatus.seen]) {
+      test('本人文本在窗口内处于 ${status.name} 时可编辑和撤回', () {
+        final message = _msg(status: status);
+        final now = _base.add(const Duration(minutes: 1));
+        expect(message.canEdit(currentUid: _u1, now: now), isTrue);
+        expect(message.canRevoke(currentUid: _u1, now: now), isTrue);
+      });
+    }
+
+    for (final status in [
+      MessageStatus.sending,
+      MessageStatus.error,
+      MessageStatus.revoked,
+    ]) {
+      test('本人文本处于 ${status.name} 时不可编辑或撤回', () {
+        final message = _msg(status: status);
+        expect(message.canEdit(currentUid: _u1, now: _base), isFalse);
+        expect(message.canRevoke(currentUid: _u1, now: _base), isFalse);
+      });
+    }
   });
 
   group('Message 不可变状态迁移', () {

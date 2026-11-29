@@ -660,9 +660,7 @@ class MessageActions {
   /// Check if message can be revoked.
   bool canRevokeMessage(MessageModel msg) {
     try {
-      // T1.5：撤回规则已内聚到充血实体 Message.canRevoke()（本人 + 类型∈
-      // revocableTypes + ≤2min + status==sent）。此处仅做 store→domain 边界
-      // 映射并注入 currentUid/now，规则与原实现逐字等价（行为不变）。
+      // 撤回资格由领域模型判定。此处映射本地消息并注入当前用户和时间。
       final now = DateTime.fromMillisecondsSinceEpoch(
         DateTimeHelper.millisecond(),
       );
@@ -682,9 +680,7 @@ class MessageActions {
   /// Check if message can be edited.
   bool canEditMessage(MessageModel msg) {
     try {
-      // T1.5：编辑规则已内聚到充血实体 Message.canEdit()（本人 + 类型==text
-      // + ≤15min + status==sent）。status==sent 已蕴含「未撤回」，故原冗余的
-      // isRevokedStatus 校验无需保留。此处仅做边界映射 + 注入 currentUid/now。
+      // 编辑资格由领域模型判定。此处映射本地消息并注入当前用户和时间。
       final now = DateTime.fromMillisecondsSinceEpoch(
         DateTimeHelper.millisecond(),
       );

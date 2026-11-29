@@ -393,7 +393,7 @@ class _WebChatInputState extends ConsumerState<WebChatInput> {
   }
 
   /// FL-06：编辑提交 —— 接既有权威模型 `MessagingFacade.sendEditMessage`
-  /// （模型层 canEdit/status==sent/15min 重检 + FL-03 edited_at 权威合并）。
+  /// 模型层重新检查编辑资格，FL-03 使用权威编辑时间合并结果。
   ///
   /// UI 层无静默覆盖合同：
   /// - 提交时捕获意图代次；仅当代次未变且 composer 文本仍等于提交文本时

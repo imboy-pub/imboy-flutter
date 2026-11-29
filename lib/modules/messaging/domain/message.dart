@@ -4,11 +4,9 @@ import 'package:imboy/modules/messaging/domain/value/message_id.dart';
 
 /// 消息充血实体 / Message rich entity（T1.4）。
 ///
-/// 业务不变量（撤回/编辑判定）内聚于实体，纯函数注入 `now` 与
-/// `currentUid` 便于 fake time 测试。规则逐字镜像现状
-/// （service/message_actions.dart canRevokeMessage/canEditMessage）：
-///   撤回：本人 + 类型∈revocableTypes + ≤2min + status==sent
-///   编辑：本人 + 类型==text + ≤15min + status==sent
+/// 撤回和编辑都要求本人消息、允许的类型及操作时间窗。
+/// 已发送、已投递和已读都允许提交操作，最终由服务端裁定。
+/// 判定注入当前用户和时间，便于独立验证规则。
 /// 不可变：markRevoked/markRead 返回新实例。
 /// 纯 Dart——禁止 import flutter/* 与 repository/*。
 class Message {
@@ -42,13 +40,18 @@ class Message {
     'location',
   };
 
+  static const _sentStatuses = {
+    MessageStatus.sent,
+    MessageStatus.delivered,
+    MessageStatus.seen,
+  };
+
   /// 是否可撤回（纯函数，注入 now）。
   bool canRevoke({required UserId currentUid, required DateTime now}) {
     if (fromId != currentUid) return false;
     if (!revocableTypes.contains(msgType)) return false;
     if (now.difference(createdAt) > revokeWindow) return false;
-    if (status != MessageStatus.sent) return false;
-    return true;
+    return _sentStatuses.contains(status);
   }
 
   /// 是否可编辑（纯函数，注入 now）。
@@ -56,8 +59,7 @@ class Message {
     if (fromId != currentUid) return false;
     if (msgType != 'text') return false;
     if (now.difference(createdAt) > editWindow) return false;
-    if (status != MessageStatus.sent) return false;
-    return true;
+    return _sentStatuses.contains(status);
   }
 
   /// 标记为已撤回（返回新实例）。
