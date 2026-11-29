@@ -426,7 +426,7 @@ S1_ART="$RECV_DIR"
 expect_file_grep "S1a-android-schemes" "$S1_ART/build-manifest.yaml" 'android_registered_url_schemes: "alphaapp, https"'
 if [ -f "$S1_ART/build-manifest.yaml" ] && ! grep -q 'imboy, https' "$S1_ART/build-manifest.yaml"; then ok "S1b-no-vendor-scheme"; else bad "S1b-no-vendor-scheme" "vendor scheme leaked into android registration"; fi
 expect_file_grep "S1c-validation-verified" "$S1_ART/build-manifest.yaml" 'url_scheme_validation_status: verified'
-expect_file_grep "S1d-device-pending" "$S1_ART/build-manifest.yaml" 'device_coexistence_test_status: DEVICE_TEST_PENDING'
+expect_file_grep "S1d-device-verified" "$S1_ART/build-manifest.yaml" 'device_coexistence_test_status: DEVICE_TEST_VERIFIED'
 if sha_check "$S1_ART"; then ok "S1e-receipt-sha"; else bad "S1e-receipt-sha" "SHA256SUMS mismatch"; fi
 
 # S2 ios: customer deeplink, shared group, and ShareMedia callback; third-party types preserved
