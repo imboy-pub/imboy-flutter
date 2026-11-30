@@ -747,7 +747,9 @@ class _AudioMessageBuilderState extends State<AudioMessageBuilder>
       iPrint('播放音频失败: ${e.runtimeType}');
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          final t = context.t;
+          // 顶层 t（LocaleSettings 单例）：catch 路径不得依赖
+          // TranslationProvider 这类 inherited widget（异常环境下
+          // MaterialApp 可能未挂 provider）
           AppLoading.showToast(t.common.audioPlayFailed);
         }
       });

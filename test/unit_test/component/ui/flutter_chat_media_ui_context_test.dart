@@ -12,8 +12,9 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flyer_chat_audio_message/flyer_chat_audio_message.dart';
 import 'package:flyer_chat_video_message/flyer_chat_video_message.dart';
+import 'package:imboy/component/chat/message_audio_builder_mobile.dart'
+    as owned_audio;
 import 'package:imboy/component/extension/imboy_cache_manager.dart';
 import 'package:imboy/component/video/video_controller.dart';
 import 'package:imboy/config/const.dart';
@@ -255,72 +256,71 @@ void main() {
     await temporary.delete(recursive: true);
   });
 
-  testWidgets('real audio playback error reaches the new ScaffoldMessenger', (
-    tester,
-  ) async {
-    const message = AudioMessage(
-      id: 'audio-ui-fixture',
-      authorId: 'media-ui-owner',
-      source: _audioUrl,
-      duration: Duration(seconds: 15),
-      // Already-played fixtures keep this UI boundary independent of SQLite.
-      metadata: {'played': true, 'duration_ms': 15000},
-    );
-    String? playedPath;
-    Duration? requestedDuration;
-    var playRequests = 0;
-    try {
-      await tester.pumpWidget(
-        _host(
-          container,
-          FlyerChatAudioMessage(
-            message: message,
-            index: 0,
-            onPlayPause: (path, requested, duration) {
-              expect(requested, same(message));
-              playedPath = path;
-              requestedDuration = duration;
-              playRequests++;
-              throw StateError('synthetic playback failure');
-            },
+  // A03 接管：audio 用例重指向 IMBoy 自有 AudioMessageBuilder
+  //（flyer_chat_audio_message 依赖已删除）。错误呈现契约不同：
+  // FlyerChatAudioMessage 用 ScaffoldMessenger SnackBar，IMBoy Builder
+  // 捕获回调异常后经 AppLoading toast 呈现、保证不崩溃。
+  testWidgets(
+    'real audio playback error is swallowed by IMBoy AudioMessageBuilder',
+    (tester) async {
+      const message = AudioMessage(
+        id: 'audio-ui-fixture',
+        authorId: 'media-ui-owner',
+        source: _audioUrl,
+        duration: Duration(seconds: 15),
+        // Already-played fixtures keep this UI boundary independent of SQLite.
+        metadata: {'played': true, 'duration_ms': 15000},
+      );
+      String? playedPath;
+      Duration? requestedDuration;
+      var playRequests = 0;
+      try {
+        await tester.pumpWidget(
+          _host(
+            container,
+            owned_audio.AudioMessageBuilder(
+              type: 'C2C',
+              user: const User(id: 'media-ui-owner', name: 'fixture'),
+              audioMessage: message,
+              onPlayPauseCore: (path, requested, duration) {
+                expect(requested, same(message));
+                playedPath = path;
+                requestedDuration = duration;
+                playRequests++;
+                throw StateError('synthetic playback failure');
+              },
+            ),
           ),
-        ),
-      );
-      await _waitForMedia(
-        tester,
-        () => waveformCalls.any((call) => call.method == 'extractWaveformData'),
-      );
-      expect(find.byType(FlyerChatAudioMessage), findsOneWidget);
-      expect(find.byIcon(Icons.play_arrow), findsOneWidget);
-      expect(tester.takeException(), isNull);
+        );
+        await _waitForMedia(
+          tester,
+          () =>
+              waveformCalls.any((call) => call.method == 'extractWaveformData'),
+        );
+        expect(find.byType(owned_audio.AudioMessageBuilder), findsOneWidget);
+        expect(tester.takeException(), isNull);
 
-      await tester.tap(find.byIcon(Icons.play_arrow));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.byType(owned_audio.AudioMessageBuilder));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
 
-      expect(playRequests, 1);
-      expect(requestedDuration, const Duration(seconds: 15));
-      expect(File(playedPath!).readAsBytesSync(), orderedEquals(_mediaBytes));
-      final snackBar = find.byType(SnackBar);
-      expect(snackBar, findsOneWidget);
-      expect(
-        find.descendant(
-          of: snackBar,
-          matching: find.textContaining('synthetic playback failure'),
-        ),
-        findsOneWidget,
-      );
-      final context = tester.element(snackBar);
-      expect(ScaffoldMessenger.of(context), isA<ScaffoldMessengerState>());
-      expect(MaterialLocalizations.of(context).closeButtonTooltip, '关闭');
-      expect(Theme.of(context).brightness, Brightness.dark);
-      expect(network.attempts, 0);
-      expect(tester.takeException(), isNull);
-    } finally {
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
-    }
-  });
+        expect(playRequests, 1);
+        expect(requestedDuration, const Duration(seconds: 15));
+        expect(File(playedPath!).readAsBytesSync(), orderedEquals(_mediaBytes));
+        // 回调抛出的 StateError 被 Builder 捕获（toast 呈现），不得冒泡崩溃
+        expect(tester.takeException(), isNull);
+        final context = tester.element(
+          find.byType(owned_audio.AudioMessageBuilder),
+        );
+        expect(MaterialLocalizations.of(context).closeButtonTooltip, '关闭');
+        expect(Theme.of(context).brightness, Brightness.dark);
+        expect(network.attempts, 0);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      }
+    },
+  );
 
   testWidgets('real video bubble opens and controls its new Material route', (
     tester,

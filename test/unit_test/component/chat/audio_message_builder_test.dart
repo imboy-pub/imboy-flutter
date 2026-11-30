@@ -359,6 +359,36 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('播放回调抛出异常 → Builder 捕获不崩溃（toast 呈现路径）', (tester) async {
+      final dummyFile = createDummyAudioFile(tmpDir);
+      var playRequests = 0;
+
+      await tester.pumpWidget(
+        wrap(
+          owned_audio.AudioMessageBuilder(
+            type: 'C2C',
+            user: User(id: testUserId, name: 'tester', imageSource: null),
+            audioMessage: buildCoreMessage(),
+            loadAudioOverride: (_) async => dummyFile,
+            onPlayPauseCore: (path, msg, totalDuration) {
+              playRequests++;
+              throw StateError('synthetic playback failure');
+            },
+          ),
+        ),
+      );
+      await settleRealIo(tester);
+
+      await tester.tap(find.byType(owned_audio.AudioMessageBuilder));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      // 回调已被调用且抛出；异常由 Builder 捕获（错误经 AppLoading toast
+      // 呈现，不依赖 TranslationProvider inherited widget），不得冒泡崩溃
+      expect(playRequests, 1);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('未读提示：非作者且未播放时显示红点，已播后消失', (tester) async {
       final dummyFile = createDummyAudioFile(tmpDir);
 
