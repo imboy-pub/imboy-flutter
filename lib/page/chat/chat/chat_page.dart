@@ -45,6 +45,14 @@ import '../widget/typing_indicator.dart';
 import '../widget/chat_history_status.dart';
 
 import 'package:flutter_chat_ui/flutter_chat_ui.dart' as flutter_chat_ui;
+// A4（FCH-20261130-V3）：hosted flutter_chat_ui 2.12.0 的 ChatMessage 从
+// package:provider 读 OnMessageDoubleTapCallback（Chat 构造器无此参数，
+// Vendor fork 曾加过）。用 provider 包在 Chat 子树内注入，见
+// _buildMessageBuilders.chatAnimatedListBuilder。
+import 'package:provider/provider.dart' as flutter_provider;
+import 'package:imboy/component/chat/chat_ui_image_message.dart';
+import 'package:imboy/component/chat/chat_ui_media_bridge.dart';
+import 'package:imboy/component/chat/chat_ui_text_decoration.dart';
 import 'package:imboy/theme/providers/theme_provider.dart';
 import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
@@ -2202,7 +2210,10 @@ class ChatPageState extends ConsumerState<ChatPage>
       onMessageSend: _handleSendPressed,
       onMessageLongPress: _onMessageLongPress,
       onMessageTap: _onMessageTap,
-      onMessageDoubleTap: _onMessageDoubleTap,
+      // onMessageDoubleTap：hosted flutter_chat_ui 2.12.0 的 Chat 构造器没有
+      // 该参数（Vendor fork 曾加过）；改为在 chatAnimatedListBuilder 内经
+      // package:provider 注入 OnMessageDoubleTapCallback（hosted ChatMessage
+      // 端已从 Provider 读取），行为保持 _onMessageDoubleTap 不变。
       onMessageSecondaryTap: _onMessageSecondaryTap,
       // onMessageStatusTap: _onMessageStatusTap,
       decoration: ref
@@ -2247,72 +2258,83 @@ class ChatPageState extends ConsumerState<ChatPage>
           });
         }
 
-        return NotificationListener<ScrollNotification>(
-          onNotification: (sn) {
-            if (sn is UserScrollNotification) {
-              _chatInputKey.currentState?.hideAllPanel();
-            }
-            return false;
-          },
-          child: _useOptimizedMessageList
-              ? ChatMessageList(
-                  messages:
-                      ref.read(chatProvider.notifier).chatService?.messages ??
-                      [],
-                  currentUserId: currentUser.id,
-                  scrollController: _messageScrollController,
-                  targetMsgId: _locationTargetId ?? widget.msgId,
-                  targetMessageKey: _targetMessageKey,
-                  onMessageLongPress: (msg) => _onMessageLongPress(
-                    context,
-                    msg,
-                    index: 0,
-                    details: LongPressStartDetails(
-                      globalPosition: Offset.zero,
-                      localPosition: Offset.zero,
+        // A4（FCH-20261130-V3）双击回调注入：hosted flutter_chat_ui 2.12.0
+        // 的 Chat 构造器没有 onMessageDoubleTap 参数，但其 ChatMessage.build
+        // 用 `context.read<OnMessageDoubleTapCallback?>()` 从 provider 读取。
+        // 这里在 Chat 子树内部（ChatAnimatedList 之上）注入本页 handler：
+        //   * Vendor 形态：Vendor Chat 自己注入的 null Provider 在更上层，
+        //     就近原则命中本注入；
+        //   * hosted 形态：本注入是唯一来源。
+        // 不改第三方源码；与 Vendor/hosted 依赖形态解耦。
+        return flutter_provider.Provider<OnMessageDoubleTapCallback?>.value(
+          value: _onMessageDoubleTap,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (sn) {
+              if (sn is UserScrollNotification) {
+                _chatInputKey.currentState?.hideAllPanel();
+              }
+              return false;
+            },
+            child: _useOptimizedMessageList
+                ? ChatMessageList(
+                    messages:
+                        ref.read(chatProvider.notifier).chatService?.messages ??
+                        [],
+                    currentUserId: currentUser.id,
+                    scrollController: _messageScrollController,
+                    targetMsgId: _locationTargetId ?? widget.msgId,
+                    targetMessageKey: _targetMessageKey,
+                    onMessageLongPress: (msg) => _onMessageLongPress(
+                      context,
+                      msg,
+                      index: 0,
+                      details: LongPressStartDetails(
+                        globalPosition: Offset.zero,
+                        localPosition: Offset.zero,
+                      ),
                     ),
-                  ),
-                  onMessageDoubleTap: (msg) =>
-                      _onMessageDoubleTap(context, msg, index: 0),
-                  onMessageTap: (msg) => _onMessageTap(
-                    context,
-                    msg,
-                    index: 0,
-                    details: TapUpDetails(
-                      kind: PointerDeviceKind.unknown,
-                      globalPosition: Offset.zero,
-                      localPosition: Offset.zero,
+                    onMessageDoubleTap: (msg) =>
+                        _onMessageDoubleTap(context, msg, index: 0),
+                    onMessageTap: (msg) => _onMessageTap(
+                      context,
+                      msg,
+                      index: 0,
+                      details: TapUpDetails(
+                        kind: PointerDeviceKind.unknown,
+                        globalPosition: Offset.zero,
+                        localPosition: Offset.zero,
+                      ),
                     ),
+                  )
+                : ChatAnimatedList(
+                    scrollController: _messageScrollController,
+                    reversed: true,
+                    itemBuilder: itemBuilder,
+                    onEndReached: () async {
+                      // 分页守卫在读「执行期」的最新值，而不是 build 期快照：
+                      // 回调可能在上一次 build 之后很久才触发。
+                      final s = ref.read(chatProvider);
+                      if (_conversationUk3.isNotEmpty &&
+                          !s.isLoading &&
+                          s.hasMoreMessage) {
+                        await ref
+                            .read(chatProvider.notifier)
+                            .loadMoreMessages(conversation);
+                      }
+                    },
+                    onStartReached: () async {
+                      final s = ref.read(chatProvider);
+                      if (_conversationUk3.isNotEmpty &&
+                          !s.isLoadingNewer &&
+                          s.hasMoreMessage) {
+                        await ref
+                            .read(chatProvider.notifier)
+                            .loadNewerMessages(conversation);
+                      }
+                    },
+                    messageGroupingTimeoutInSeconds: 60,
                   ),
-                )
-              : ChatAnimatedList(
-                  scrollController: _messageScrollController,
-                  reversed: true,
-                  itemBuilder: itemBuilder,
-                  onEndReached: () async {
-                    // 分页守卫在读「执行期」的最新值，而不是 build 期快照：
-                    // 回调可能在上一次 build 之后很久才触发。
-                    final s = ref.read(chatProvider);
-                    if (_conversationUk3.isNotEmpty &&
-                        !s.isLoading &&
-                        s.hasMoreMessage) {
-                      await ref
-                          .read(chatProvider.notifier)
-                          .loadMoreMessages(conversation);
-                    }
-                  },
-                  onStartReached: () async {
-                    final s = ref.read(chatProvider);
-                    if (_conversationUk3.isNotEmpty &&
-                        !s.isLoadingNewer &&
-                        s.hasMoreMessage) {
-                      await ref
-                          .read(chatProvider.notifier)
-                          .loadNewerMessages(conversation);
-                    }
-                  },
-                  messageGroupingTimeoutInSeconds: 60,
-                ),
+          ),
         );
       },
       composerBuilder: (context) => const SizedBox.shrink(),
@@ -2422,28 +2444,16 @@ class ChatPageState extends ConsumerState<ChatPage>
               kind: t.chat.image,
               child: GestureDetector(
                 onTap: () => _previewImageMessage(message, index),
-                child: FlyerChatImageMessage(
+                // A4（FCH-20261130-V3）：ChatUiImageMessage wrapper 内含
+                // 稳定 ValueKey（id+source+width+height）补偿 hosted
+                // flyer_chat_image_message 2.3.1 缺失的 ba7b2eb 竞态修复，
+                // 并集中注入授权 provider 与破图 errorBuilder（原 Flyer
+                // 直配字段逐字段平移，见 wrapper 头注释）。
+                child: ChatUiImageMessage(
                   message: message,
                   index: index,
                   showStatus: false,
                   showTime: true,
-                  // ponytail: message.source 是 Garage object_key（非 URL），
-                  // 必须走 cachedImageProvider → IMBoyCachedImageProvider → viewUrl 授权；
-                  // 否则 FlyerChatImageMessage 默认用 CachedNetworkImage 直传 object_key，
-                  // cross_cache 无法识别 scheme → "Invalid source: cannot be processed"。
-                  // 上限：每个渲染附件的第三方 widget 都得单独注入 provider，漏一
-                  // 处就是一个大叉叉（历史上 flyer_chat 的 Avatar、audio/video
-                  // message 都栽过）。
-                  // 无升级路径（设计约束，非延期）：只要附件存在 Garage、
-                  // message.source 存的是 object_key、访问需 AssetsService.viewUrl
-                  // 授权（见根 CLAUDE.md「附件 URL 必须经授权」），任何 widget 的
-                  // 默认网络加载就都不可用。换掉 flyer_chat 也仍要注入授权 provider。
-                  customImageProvider: cachedImageProvider(message.source),
-                  // 破图显式容错：provider 重试耗尽 rethrow（如 DioException）
-                  // 时渲染占位而非走 reportError —— integration_test 下异常会
-                  // 进入 _pendingExceptionDetails 挂死用例（DEV-01 修复，
-                  // chat_image_error_builder.dart 头注释有完整签名链）。
-                  errorBuilder: chatImageErrorBuilder,
                 ),
               ),
             );
@@ -2491,17 +2501,28 @@ class ChatPageState extends ConsumerState<ChatPage>
             final maybeOnlyEmoji =
                 projected.text.length <= _kOnlyEmojiScanMaxChars &&
                 isOnlyEmoji(projected.text);
-            return FlyerChatTextMessage(
-              message: maybeOnlyEmoji
-                  ? projected.copyWith(
-                      metadata: {...?projected.metadata, 'isOnlyEmoji': true},
-                    )
-                  : projected,
-              index: index,
-              showStatus: false,
-              showTime: true,
-              onLinkTap: ChatWebLinks.onTap(context),
+            // A4（FCH-20261130-V3）：Vendor fork（b71de59）的接收方浅色
+            // 0.5pt 发丝边框迁到 IMBoy 外层装饰（chat_ui_text_decoration.dart
+            // 是唯一真源）；圆角对齐 ChatTheme.shape，尺寸、时间戳、链接
+            // 预览均由 FlyerChatTextMessage 原样渲染，不受包裹影响。
+            final textBubble = wrapWithReceivedHairline(
+              context,
+              FlyerChatTextMessage(
+                message: maybeOnlyEmoji
+                    ? projected.copyWith(
+                        metadata: {...?projected.metadata, 'isOnlyEmoji': true},
+                      )
+                    : projected,
+                index: index,
+                showStatus: false,
+                showTime: true,
+                onLinkTap: ChatWebLinks.onTap(context),
+              ),
+              isSentByMe: isSentByMe,
+              isOnlyEmoji: maybeOnlyEmoji,
+              shape: context.read<ChatTheme>().shape,
             );
+            return textBubble;
           },
       textStreamMessageBuilder:
           (
@@ -2551,14 +2572,19 @@ class ChatPageState extends ConsumerState<ChatPage>
             required bool isSentByMe,
             MessageGroupStatus? groupStatus,
           }) {
+            // A4（FCH-20261130-V3）：Vendor 的 FlyerChatVideoMessage（实为
+            // IMBoy 自有代码，见 vendor_diff_inventory.md）随 A1 删除依赖退出；
+            // 正式 VideoMessage 路径改接线 IMBoy Builder。
+            // TODO(A3-integration)：A3 的 MessageVideoBuilder 接管正式
+            // VideoMessage 后，经 ChatUiMediaBuilderRegistry.registerVideo
+            // 注册工厂（缩略图授权缓存/按需下载/VideoViewerPage 路由收进
+            // A3 工厂内）。工厂未注册期间渲染不碰网络的静态占位。
             return semanticMessage(
               isSentByMe: isSentByMe,
               kind: t.chat.video,
-              child: FlyerChatVideoMessage(
+              child: ChatUiVideoMessageBridge(
                 message: message,
-                index: index,
-                showStatus: false,
-                showTime: true,
+                isSentByMe: isSentByMe,
               ),
             );
           },
@@ -2570,33 +2596,21 @@ class ChatPageState extends ConsumerState<ChatPage>
             required bool isSentByMe,
             MessageGroupStatus? groupStatus,
           }) {
-            final playbackState = ref.watch(voicePlaybackServiceProvider);
-            bool isThis(String id) => playbackState.currentMessageId == id;
+            // A4（FCH-20261130-V3）：Vendor 的 FlyerChatAudioMessage（实为
+            // IMBoy 自有代码顶着 Flyer 包名，见
+            // RUN_ROOT/agents/A4/artifacts/vendor_diff_inventory.md）随 A1
+            // 删除依赖退出；正式 AudioMessage 路径改接线 IMBoy Builder。
+            // TODO(A2-integration)：A2 的 AudioMessageBuilder 接管正式
+            // AudioMessage 后，经 ChatUiMediaBuilderRegistry.registerAudio
+            // 注册工厂（播放状态/波形/已播未读/onPlayPause →
+            // voicePlaybackServiceProvider 全部收进 A2 工厂内）。
+            // 工厂未注册期间渲染不碰网络的静态占位（诚实降级）。
             return semanticMessage(
               isSentByMe: isSentByMe,
               kind: t.chat.voice,
-              child: FlyerChatAudioMessage(
+              child: ChatUiAudioMessageBridge(
                 message: message,
-                index: index,
-                showStatus: false,
-                showTime: true,
-                isPlaying: isThis(message.id) && playbackState.isPlaying,
-                isPaused: isThis(message.id) && playbackState.isPaused,
-                currentPositionMs: isThis(message.id)
-                    ? playbackState.currentPosition
-                    : 0,
-                currentDurationMs: isThis(message.id)
-                    ? playbackState.currentDuration
-                    : 0,
-                onPlayPause: (audioPath, msg, totalDuration) {
-                  ref
-                      .read(voicePlaybackServiceProvider.notifier)
-                      .play(
-                        path: audioPath,
-                        messageId: msg.id,
-                        durationMs: totalDuration.inMilliseconds,
-                      );
-                },
+                isSentByMe: isSentByMe,
               ),
             );
           },
