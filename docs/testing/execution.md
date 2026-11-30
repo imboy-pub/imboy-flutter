@@ -469,6 +469,54 @@ receipt, and verifies it after artifact relocation; environment claims cannot su
 不增加兜底 skip 白名单。存量硬编码 skip 需修复或建立可核验的适用合同。
 联系人 RTC gate 在 phase1_delivery 与 full-selected 两个真实构建中执行；依赖已编译 RTC 回调的断言仅在 RTC 构建注册，full-selected 的产物核验保证该分支不会被缺 feature 的构建跳过。
 
+## 多靶批次失败归因 / Batch failure attribution
+
+flutter-machine 宿主批次把多个 target 交给一个 `flutter test --machine` 进程（默认上限
+`HOST_BATCH_MAX_TARGETS = 64`，实验可用 `IMBOY_EXECUTION_HOST_BATCH_MAX` 收紧，1..64）。
+进程级事实（`start`/`done`/无法归属的 `error` 事件、退出码）属于**批次收据**，绝不属于
+任何单个 target；单个 target 的裁决只来自它自己的按 suite 归属事件切片。
+
+- 2026-11-28 PR #93 macOS component 实证（run 46134626620）：1 例 `TimeoutException after
+  0:00:02` → 进程 exit 1 → 旧逻辑把批级 `done success:false` 注入每个靶流 → 63 个健康靶
+  被判 `FAIL/RUNNER_REPORTED_FAILURE`（全程 `counts.failed` 实为 1）。现行实现已改为：
+  多靶批切片为纯靶流 + `batch-observation.jsonl`（进程级证据，sha256 钉住），按
+  `parse_batch_observation` 复算裁决。
+- 归因裁决：进程异常（exit≠0、done 缺失/失败、无法归属的错误或未终结 test 事件）必须被
+  至少一个**持有自身失败证据**的靶解释（`attribution_complete`）；无法解释时全批
+  `BLOCKED/RUNNER_CRASH` 走有界重试，绝不洗绿。切片内 `testStart`/`testDone` 不配对 =
+  `RUNNER_CRASH`；从未启动的靶保持 `ZERO_EXECUTED` 阻断，由补验计划接手。
+- 原始事实零篡改：每个 attempt 永远记录真实 `process_exit_code`；parsed 从存证切片
+  确定性复算（汇总端 `verify_result_files` 以批口径复算并逐字节比对，另复算批观察与
+  跨行归因集合；兄弟切片缺失或被篡改即 `ARTIFACT_EVIDENCE_MISSING_OR_INVALID` 阻断）。
+- 重试自然收窄：批内 infra 靶进入下一 attempt 时退化为单靶批（进程事实完全可归属），
+  业务断言失败永不重试，恢复后按既有合同记 FLAKY。
+- 单靶批与全部专项合同（route-smoke、W09、web-control、browser-sqlite、python-unittest、
+  coordinator、pair、patrol/junit）沿用单靶进程观察语义，行为逐字节不变。
+
+## 定向补验 / Targeted re-verification
+
+对同一冻结 SHA 的失败/阻断/未执行/证据不完整义务，用现有入口生成机器可读补验计划
+（不新增子命令）：
+
+```bash
+python3 scripts/auto_test.py execution-plan \
+  --from-summary <prior-summary.json> --parent-plan <prior-plan.json> \
+  --output reverify-plan.json
+python3 scripts/auto_test.py execution-run --plan reverify-plan.json --artifact-dir ...
+python3 scripts/auto_test.py execution-summary --plan reverify-plan.json \
+  --results ... --output reverify-summary.json
+```
+
+- 派生计划 `{kind: reverify, parent: <完整父计划>, ...}`：父计划先经与新鲜计划相同的
+  全量快照复算校验；子集只允许收窄（`selected ⊆ parent.selected`），实例合同不可变异，
+  `reverify.parent_plan_sha256` 绑定父计划规范 JSON 摘要。
+- 只重选未认证义务（状态非 PASS 的父计划已选实例）；跨 SHA 场景拒绝生成——源已变更
+  时必须跑新计划，绝不把旧 SHA 的补验当回归。
+- 补验摘要恒为 `scope: reverify`、`complete_regression: false`：部分补验永远不得宣称
+  full 回归通过；完整回归只能由新鲜全量计划认证。
+- 中断恢复：补验计划可重复执行（幂等）；部分结果在 reconciliation 里仍是 MISSING_RESULT
+  阻断，不吞义务。
+
 ## 环境合同
 
 ### 宿主、FFI、产品

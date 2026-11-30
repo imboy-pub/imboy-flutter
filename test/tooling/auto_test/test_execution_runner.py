@@ -847,7 +847,14 @@ class RunnerTest(unittest.TestCase):
             attempt = row['attempts'][0]
             evidence = Path(attempt['evidence'])
             evidence_paths.append(evidence)
-            actual = parse_machine_events(evidence.read_text().splitlines(), attempt['process_exit_code']).to_dict()
+            if attempt.get('batch_observation') is not None:
+                # Multi-target batch slices reparse under batch scope: the
+                # batch-level process facts live in the attested observation.
+                actual = parse_machine_events(evidence.read_text().splitlines(), None, batch_scope=True).to_dict()
+                self.assertEqual(attempt['batch_observation']['process_exit_code'],
+                                 attempt['process_exit_code'])
+            else:
+                actual = parse_machine_events(evidence.read_text().splitlines(), attempt['process_exit_code']).to_dict()
             self.assertEqual(actual, attempt['parsed'])
             self.assertEqual(actual['executed'], 1)
             for key in ('log', 'evidence', 'process_receipt'):
