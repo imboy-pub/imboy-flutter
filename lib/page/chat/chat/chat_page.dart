@@ -45,23 +45,12 @@ import '../widget/typing_indicator.dart';
 import '../widget/chat_history_status.dart';
 
 import 'package:flutter_chat_ui/flutter_chat_ui.dart' as flutter_chat_ui;
-// A4（FCH-20261130-V3）：hosted flutter_chat_ui 2.12.0 的 ChatMessage 从
-// package:provider 读 OnMessageDoubleTapCallback（Chat 构造器无此参数，
-// Vendor fork 曾加过）。用 provider 包在 Chat 子树内注入，见
-// _buildMessageBuilders.chatAnimatedListBuilder。
-import 'package:provider/provider.dart' as flutter_provider;
 import 'package:imboy/component/chat/chat_ui_image_message.dart';
-import 'package:imboy/component/chat/chat_ui_text_decoration.dart';
-// A4 接线收口：正式 AudioMessage/VideoMessage 路径直调 IMBoy Builder
-// （A2 message_audio_builder 门面按 dart.library.io 条件导出 mobile 实现；
-//  A3 imboyVideoMessageBuilder 工厂）。bridge 适配层已随直调退役。
-// 注意：AudioMessageBuilder 与 flutter_chat_core 的同名 builder typedef 冲突，
-// 必须 前缀导入（message.dart 同款问题的另一解法）。
-import 'package:imboy/component/chat/message_audio_builder.dart'
-    as imboy_audio
-    show AudioMessageBuilder;
-import 'package:imboy/component/chat/message_video_builder.dart'
-    show imboyVideoMessageBuilder;
+// A4 接线收口 + 闭包下沉（行数 ratchet）：正式 AudioMessage/VideoMessage
+// 路径直调 IMBoy Builder 与双击 Provider 注入域，实现均在
+// chat_ui_media_builders.dart（含 AudioMessageBuilder 与 flutter_chat_core
+// 同名 typedef 的前缀导入解法说明）。
+import 'package:imboy/page/chat/chat/chat_ui_media_builders.dart';
 import 'package:imboy/theme/providers/theme_provider.dart';
 import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
@@ -85,12 +74,9 @@ import '../widget/message_multi_select_action_bar.dart';
 // CustomMessageBuilder 需要显式导入（与 flutter_chat_core 冲突）
 import 'package:imboy/component/chat/message.dart'
     show CustomMessageBuilder, confirmOpenFile;
-import 'package:imboy/component/chat/message_agent_task_builder.dart';
 import 'package:imboy/component/chat/agent_task_progress_banner.dart';
 import 'package:imboy/component/chat/mention_provider.dart'
     show mentionNotifierProvider;
-import 'package:imboy/component/chat/mention_text_reducer.dart'
-    show MentionTextReducer;
 
 import 'package:imboy/service/storage.dart';
 
@@ -114,10 +100,6 @@ const bool _useOptimizedMessageList = false;
 /// 打开后按「一次聊天会话」采集，退出会话时在控制台打印
 /// p50/p95 帧耗时与掉帧率 —— 优化前后的对比要拿这两个数说话。
 const bool _perfSampling = bool.fromEnvironment('IMBOY_PERF');
-
-/// 超过这个长度就不再判断"是否纯 emoji"（放大渲染对长文本没意义，
-/// 而 isOnlyEmoji 的正则会扫全文，每条可见消息每帧都跑）。
-const int _kOnlyEmojiScanMaxChars = 64;
 
 class ChatPage extends ConsumerStatefulWidget {
   final String type; // 聊天类型 [C2C | C2G | C2S]
@@ -2267,16 +2249,10 @@ class ChatPageState extends ConsumerState<ChatPage>
           });
         }
 
-        // A4（FCH-20261130-V3）双击回调注入：hosted flutter_chat_ui 2.12.0
-        // 的 Chat 构造器没有 onMessageDoubleTap 参数，但其 ChatMessage.build
-        // 用 `context.read<OnMessageDoubleTapCallback?>()` 从 provider 读取。
-        // 这里在 Chat 子树内部（ChatAnimatedList 之上）注入本页 handler：
-        //   * Vendor 形态：Vendor Chat 自己注入的 null Provider 在更上层，
-        //     就近原则命中本注入；
-        //   * hosted 形态：本注入是唯一来源。
-        // 不改第三方源码；与 Vendor/hosted 依赖形态解耦。
-        return flutter_provider.Provider<OnMessageDoubleTapCallback?>.value(
-          value: _onMessageDoubleTap,
+        // A4 双击注入域（hosted Chat 无 ctor 参数 → Provider 注入）：
+        // 实现与形态说明见 chat_ui_double_tap_scope（chat_ui_media_builders.dart）。
+        return chatUiDoubleTapScope(
+          onMessageDoubleTap: _onMessageDoubleTap,
           child: NotificationListener<ScrollNotification>(
             onNotification: (sn) {
               if (sn is UserScrollNotification) {
@@ -2347,14 +2323,8 @@ class ChatPageState extends ConsumerState<ChatPage>
         );
       },
       composerBuilder: (context) => const SizedBox.shrink(),
-      scrollToBottomBuilder: (ctx, animation, onPressed) => ScrollToBottom(
-        animation: animation,
-        onPressed: onPressed,
-        right: 16,
-        bottom: 20,
-        useComposerHeightForBottomOffset: false,
-        mini: true,
-      ),
+      // 闭包下沉为 tearoff：见 chat_ui_media_builders.dart（行数 ratchet）。
+      scrollToBottomBuilder: chatUiScrollToBottomBuilder,
       // 空态是唯一需要「跟着 isLoading / history* 变化刷新」的子树。
       // 用 Consumer 把它自己圈起来后，这些字段的翻转只会重建这一小块，
       // 不再带着整个 ChatPage（含可见消息列表）一起重建。
@@ -2467,16 +2437,8 @@ class ChatPageState extends ConsumerState<ChatPage>
               ),
             );
           },
-      systemMessageBuilder:
-          (
-            context,
-            message,
-            index, {
-            required bool isSentByMe,
-            MessageGroupStatus? groupStatus,
-          }) {
-            return FlyerChatSystemMessage(message: message, index: index);
-          },
+      // 闭包下沉为 tearoff：见 chat_ui_media_builders.dart（行数 ratchet）。
+      systemMessageBuilder: chatUiSystemMessageBuilder,
       textMessageBuilder:
           (
             context,
@@ -2485,53 +2447,22 @@ class ChatPageState extends ConsumerState<ChatPage>
             required bool isSentByMe,
             MessageGroupStatus? groupStatus,
           }) {
-            // Phase 4 T4.2：agent_task 群消息渲染为可观测/审批卡片（payload.agent_task 元数据）
-            if (message.metadata?['agent_task'] != null) {
-              return MessageAgentTaskBuilder(message: message);
-            }
-            // C1 Z 路径：用群当前活跃成员名集合对消息文本做降级投影。
-            // 被 @ 用户已退群 → `~~@已退群成员~~`（GptMarkdown 渲染删除线）。
+            // watch 仍在消息项 build 期发生（语义与迁移前一致）；闭包体
+            // 下沉见 chatUiTextMessageBuilder（chat_ui_media_builders.dart，
+            // 行数 ratchet：agent_task 卡片/降级投影/纯 emoji 放大/发丝边框
+            // 全部原样平移）。
             final activeNames = ref
                 .watch(mentionNotifierProvider)
                 .userIdToName
                 .values
                 .toSet();
-            final projected = ChatWebLinks.project(
-              MentionTextReducer.applyTo(message, activeNames),
-            );
-            // 纯 emoji 消息去掉气泡、放大到 48px（FlyerChatTextMessage 读
-            // metadata.isOnlyEmoji 决定）。这是"发个大表情"的唯一实现路径——
-            // 不再有第二个伪贴图消息类型，见 sticker_picker 删除记录。
-            //
-            // 长度短路：isOnlyEmoji 的正则很大，且会对全文跑 replaceAll。
-            // 这里每条可见文本消息每帧都会走一次，长文没必要扫——
-            // 放大渲染本来也只对寥寥几个 emoji 有意义（48px × 超过 8 个
-            // 已经撑满一行）。上限：极端多 emoji 的消息不放大，可接受。
-            final maybeOnlyEmoji =
-                projected.text.length <= _kOnlyEmojiScanMaxChars &&
-                isOnlyEmoji(projected.text);
-            // A4（FCH-20261130-V3）：Vendor fork（b71de59）的接收方浅色
-            // 0.5pt 发丝边框迁到 IMBoy 外层装饰（chat_ui_text_decoration.dart
-            // 是唯一真源）；圆角对齐 ChatTheme.shape，尺寸、时间戳、链接
-            // 预览均由 FlyerChatTextMessage 原样渲染，不受包裹影响。
-            final textBubble = wrapWithReceivedHairline(
+            return chatUiTextMessageBuilder(
               context,
-              FlyerChatTextMessage(
-                message: maybeOnlyEmoji
-                    ? projected.copyWith(
-                        metadata: {...?projected.metadata, 'isOnlyEmoji': true},
-                      )
-                    : projected,
-                index: index,
-                showStatus: false,
-                showTime: true,
-                onLinkTap: ChatWebLinks.onTap(context),
-              ),
+              message,
+              index,
               isSentByMe: isSentByMe,
-              isOnlyEmoji: maybeOnlyEmoji,
-              shape: context.read<ChatTheme>().shape,
+              activeNames: activeNames,
             );
-            return textBubble;
           },
       textStreamMessageBuilder:
           (
@@ -2562,15 +2493,11 @@ class ChatPageState extends ConsumerState<ChatPage>
             required bool isSentByMe,
             MessageGroupStatus? groupStatus,
           }) {
-            return semanticMessage(
+            // 闭包体下沉见 chat_ui_media_builders.dart（行数 ratchet）。
+            return chatUiFileMessageBuilder(
+              message,
+              index,
               isSentByMe: isSentByMe,
-              kind: t.chat.file,
-              child: FlyerChatFileMessage(
-                message: message,
-                index: index,
-                showStatus: false,
-                showTime: true,
-              ),
             );
           },
       videoMessageBuilder:
@@ -2581,21 +2508,13 @@ class ChatPageState extends ConsumerState<ChatPage>
             required bool isSentByMe,
             MessageGroupStatus? groupStatus,
           }) {
-            // A4 接线收口（FCH-20261130-V3）：正式 VideoMessage 路径直调
-            // A3 的 imboyVideoMessageBuilder（MessageVideoBuilder.chatCore：
-            // 缩略图授权缓存 + 按需下载 + 默认 GoRouter /video_viewer 开启器；
-            // 旧 CustomMessage 路径仍走 VideoMessageTypePlugin 不变）。
-            // 依据 A3 RESULT catalog / dd2020595 工厂签名。
-            return semanticMessage(
+            // 闭包体下沉见 chat_ui_media_builders.dart（行数 ratchet）。
+            return chatUiVideoMessageBuilder(
+              context,
+              message,
+              index,
               isSentByMe: isSentByMe,
-              kind: t.chat.video,
-              child: imboyVideoMessageBuilder(
-                context,
-                message,
-                index,
-                isSentByMe: isSentByMe,
-                groupStatus: groupStatus,
-              ),
+              groupStatus: groupStatus,
             );
           },
       audioMessageBuilder:
@@ -2606,38 +2525,25 @@ class ChatPageState extends ConsumerState<ChatPage>
             required bool isSentByMe,
             MessageGroupStatus? groupStatus,
           }) {
-            // A4 接线收口（FCH-20261130-V3）：正式 AudioMessage 路径直调
-            // A2 的 AudioMessageBuilder（audioMessage 双路径参数；
-            // 播放状态经 voicePlaybackServiceProvider，onPlayPauseCore 携带
-            // 真实消息 ID；旧 CustomMessage 路径仍走 VoiceMessageTypePlugin
-            // 不变）。依据 A2 RESULT a4_wiring_point（e70b46442）。
+            // watch 仍在消息项 build 期发生（语义与迁移前一致）；闭包体
+            // 下沉见 chat_ui_media_builders.dart（行数 ratchet）。
             final playbackState = ref.watch(voicePlaybackServiceProvider);
-            bool isThis(String id) => playbackState.currentMessageId == id;
-            return semanticMessage(
+            return chatUiAudioMessageBuilder(
+              message,
               isSentByMe: isSentByMe,
-              kind: t.chat.voice,
-              child: imboy_audio.AudioMessageBuilder(
-                type: _chatType,
-                user: currentUser,
-                audioMessage: message,
-                isPlaying: isThis(message.id) && playbackState.isPlaying,
-                isPaused: isThis(message.id) && playbackState.isPaused,
-                currentPositionMs: isThis(message.id)
-                    ? playbackState.currentPosition
-                    : 0,
-                currentDurationMs: isThis(message.id)
-                    ? playbackState.currentDuration
-                    : 0,
-                onPlayPauseCore: (audioPath, msg, totalDuration) {
-                  ref
-                      .read(voicePlaybackServiceProvider.notifier)
-                      .play(
-                        path: audioPath,
-                        messageId: msg.id,
-                        durationMs: totalDuration.inMilliseconds,
-                      );
-                },
-              ),
+              chatType: _chatType,
+              currentUser: currentUser,
+              playbackState: playbackState,
+              onPlay:
+                  ({required path, required messageId, required durationMs}) {
+                    ref
+                        .read(voicePlaybackServiceProvider.notifier)
+                        .play(
+                          path: path,
+                          messageId: messageId,
+                          durationMs: durationMs,
+                        );
+                  },
             );
           },
       chatMessageBuilder:
