@@ -147,6 +147,15 @@ class _ReactionDatabase implements Database {
   @override
   Future<int> rawInsert(String sql, [List<Object?>? arguments]) async => 0;
   @override
+  Future<int> insert(
+    String table,
+    Map<String, Object?> values, {
+    String? nullColumnHack,
+    ConflictAlgorithm? conflictAlgorithm,
+  }) async => 1;
+  @override
+  Future<void> execute(String sql, [List<Object?>? arguments]) async {}
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -193,6 +202,29 @@ class _ReactionTransaction implements Transaction {
     whereArgs: whereArgs,
     conflictAlgorithm: conflictAlgorithm,
   );
+
+  // 5d4d10459 起编辑/撤回事务链会触达 group_edit_versions / offline_group_edits
+  // 的建表与 upsert（execute/rawQuery(PRAGMA)/rawInsert/getVersion）；fake 只需
+  // 让这些 DDL/版本守卫按 no-op 语义通过，断言面保持不变。
+  @override
+  Future<void> execute(String sql, [List<Object?>? arguments]) async {}
+  @override
+  Future<List<Map<String, Object?>>> rawQuery(
+    String sql, [
+    List<Object?>? arguments,
+  ]) => db.rawQuery(sql, arguments);
+  @override
+  Future<int> rawInsert(String sql, [List<Object?>? arguments]) =>
+      db.rawInsert(sql, arguments);
+  @override
+  Future<int> insert(
+    String table,
+    Map<String, Object?> values, {
+    String? nullColumnHack,
+    ConflictAlgorithm? conflictAlgorithm,
+  }) => db.insert(table, values, conflictAlgorithm: conflictAlgorithm);
+  @override
+  Future<int> getVersion() async => 0;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -319,6 +351,29 @@ class _PausedEditTransaction implements Transaction {
     await release.future;
     return rows;
   }
+
+  // 5d4d10459 起编辑事务内还会跑 archive_edit_version 建表等 DDL 与
+  // 版本守卫；转发到真实 ffi 事务即可，暂停/放行语义只挂在 update 上。
+  @override
+  Future<void> execute(String sql, [List<Object?>? arguments]) =>
+      inner.execute(sql, arguments);
+  @override
+  Future<List<Map<String, Object?>>> rawQuery(
+    String sql, [
+    List<Object?>? arguments,
+  ]) => inner.rawQuery(sql, arguments);
+  @override
+  Future<int> rawInsert(String sql, [List<Object?>? arguments]) =>
+      inner.rawInsert(sql, arguments);
+  @override
+  Future<int> insert(
+    String table,
+    Map<String, Object?> values, {
+    String? nullColumnHack,
+    ConflictAlgorithm? conflictAlgorithm,
+  }) => inner.insert(table, values, conflictAlgorithm: conflictAlgorithm);
+  @override
+  Future<int> getVersion() => inner.getVersion();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
