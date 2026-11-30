@@ -223,7 +223,8 @@ class _ReactionTransaction implements Transaction {
     String? nullColumnHack,
     ConflictAlgorithm? conflictAlgorithm,
   }) => db.insert(table, values, conflictAlgorithm: conflictAlgorithm);
-  @override
+  // getVersion 并非 Transaction 成员（属 Database）；产品侧经动态派发调用，
+  // 返 0 让 offline_group_edits 的版本守卫保持 <40 skip 语义。
   Future<int> getVersion() async => 0;
 
   @override
@@ -372,7 +373,7 @@ class _PausedEditTransaction implements Transaction {
     String? nullColumnHack,
     ConflictAlgorithm? conflictAlgorithm,
   }) => inner.insert(table, values, conflictAlgorithm: conflictAlgorithm);
-  @override
+  // 同上：getVersion 非 Transaction 成员，转发真实事务的版本。
   Future<int> getVersion() => inner.getVersion();
 
   @override
