@@ -117,7 +117,11 @@ def _verify_batch_observation(attempt, observation, receipt, machine_path, paylo
     meta_path = artifact_path(observation.get('path'), recorded_root, root)
     if hashlib.sha256(meta_path.read_bytes()).hexdigest() != observation.get('sha256'):
         raise ValueError('batch observation digest mismatch')
-    lines_path = artifact_path(str(Path(str(meta_path)).with_suffix('.jsonl')), recorded_root, root)
+    # meta_path is already relocated into this artifact; derive the sibling
+    # raw-lines file locally instead of re-relocating an absolute path.
+    lines_path = meta_path.with_suffix('.jsonl')
+    if not lines_path.is_file():
+        raise ValueError('batch observation lines file missing')
     if hashlib.sha256(lines_path.read_bytes()).hexdigest() != observation.get('lines_sha256'):
         raise ValueError('batch observation lines digest mismatch')
     batch_lines = lines_path.read_text(encoding='utf-8', errors='replace').splitlines()
