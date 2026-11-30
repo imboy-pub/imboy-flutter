@@ -14,7 +14,7 @@
 > - 当前一期音视频只选入已登录 App 用户的一对一 rtc；rtc_group 需独立编译选入且同时通过运行时开关，本次组合未选入；访客和 Web 坐席音视频不随之开放。
 > - SQLite 迁移唯一真源为 lib/service/migrations/manifest_all.dart；assets/migrations/*.sql 与 embedded 常量是生成物，不得直接编辑。
 >
-> **案例编号全局唯一**：ECC-001 至 ECC-125。四个仓库按职责分配，后端主仓提供统一索引。
+> **案例编号全局唯一**：ECC-001 至 ECC-133。七个仓库按职责分配；四个产品仓与三个独立基础设施仓分层维护，后端主仓提供统一索引。
 
 ## 本仓库范围
 
@@ -1156,30 +1156,28 @@ $test-collaboration $ai-regression-testing $verification-loop
 逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
-#### ECC-124 · 应用升级、降级与本地数据迁移
+#### ECC-124 · 产品组合、远程功能开关与会话恢复治理
 
 **预计执行时间（单选一种模式）：A 新增功能 120 分钟 · B 优化现有功能 90 分钟 · C 测试现有功能 60 分钟**
 
-**场景：** 客户端版本升级、降级保护与本地数据连续性
+**场景：** 产品编译组合、远程 Feature Flag、Manifest 契约与账号级运行时恢复
 
-**A · 新增功能 · `product-capability` + `orch-add-feature` + `dart-flutter-patterns` + `tdd-workflow`**
+**A · 新增功能 · `product-capability` + `orch-add-feature` + `flutter-dart-code-review` + `tdd-workflow`**
 
 ```text
-$product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
+$product-capability $orch-add-feature $flutter-dart-code-review $tdd-workflow
 
-业务场景：应用升级、降级与本地数据迁移（版本检查、升级编排、失败恢复和数据连续性）。客户信息：[填写目标平台、版本策略、用户影响、业务约束和验收指标]。本次范围：[填写具体版本链路、迁移边或 UI 功能切片]。
+业务场景：产品组合、远程功能开关与会话恢复。客户信息：[填写产品 profile、目标平台、租户/账号范围、发布阶段和验收指标]。本次范围：[填写具体 feature key、路由、入口或恢复行为]。
 
-任务：为该场景新增功能。
+任务：为当前产品组合新增或扩展一个功能门禁/发布能力。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/build-and-release.md、docs/testing/execution.md、docs/reference/feature-status.md 和迁移 manifest。以当前代码、类型化迁移清单和可执行证据为准；不要沿用历史版本号、数据库 schema 版本或未经核实的迁移路径。
+先核对当前 HEAD、工作树、CLAUDE.md、docs/reference/feature-status.md、docs/testing/execution.md、后端 config/product-feature-manifest.json、产品 packaging-contract.md 与实际生成器。明确 Backend manifest、生成物和客户端运行时的所有权，不要把跨仓文件当作本仓可随意修改的输入。
 
-优先检查以下真实入口：lib/service/app_upgrade_orchestrator.dart、app_upgrade_service.dart、app_downgrade_cleaner.dart、database_migration_orchestrator.dart、migration_manifest.dart、migration_script_planner.dart、upgrade_strategy.dart、upgrade_timer_policy.dart、lib/page/single/upgrade_page.dart、lib/store/api/app_upgrade_log_api.dart。对应测试从 test/unit_test/service/app_upgrade_orchestrator_test.dart、app_upgrade_service_test.dart、database_migration_orchestrator_test.dart、default_app_downgrade_cleaner_test.dart、upgrade_edge_cases_test.dart 和 integration_test/sqlite_migration/ 开始。
+按真实实现区分四种状态：编译产品组合 compiledProductFeatures、客户端本地硬关闭、远程 feature snapshot、灰度 rollout flag。不得把 rollout flag 塞进编译组合；不得手改 generated_product_features.dart，必须通过权威 manifest 与生成器更新。远程缺失/未知值默认关闭，core 的既有例外与父子 feature 关系必须保持；rtc_group 必须独立编译选入且同时依赖 rtc，不能从一对一 rtc 推导群通话已开放。
 
-先绘制当前版本检查、下载/校验、升级编排、数据库迁移、失败重试、降级保护和日志上报的真实状态机。为缺失能力定义 capability contract：支持的平台、版本比较规则、迁移图与兼容边、原子性、进程中断恢复、账号数据隔离、失败回滚、用户提示和观测。迁移清单以 lib/service/migrations/manifest_all.dart 为唯一真源；assets/migrations/*.sql 与 embedded 常量是生成物，禁止直接编辑生成物代替修改真源。不得重写或删除已发布迁移，不得静默清空用户数据。
+核对 FeatureScope 的 endpoint + uid + manifest hash 隔离、epoch/request 防旧响应覆盖、ScopedPreferenceWriter 持久化门、AppManifestService 的 hash/schema/compiled feature 完全匹配、RuntimeFeatureRecovery 的重试/取消和 E2EE 初始化顺序。新功能不得跨账号/服务端泄漏缓存，不得在 Manifest 不匹配时部分启用。
 
-区分本案例与 ECC-025（SQLite schema 迁移设计）及 ECC-034（多端构建发布验收）：本案例只处理 App 版本生命周期与本地数据安全衔接。先写失败测试，再实施最小差异；涉及不可逆迁移、降级数据丢失或平台保留区时先请求确认。
-
-运行相关定向测试、迁移门禁和契约检查。只修改批准范围，不 commit、不 push、不合并、不部署。
+先写失败测试和跨仓契约检查，再实施最小改动。只修改批准范围内的 app_core/feature_flags、routing、入口和对应测试；涉及后端 manifest、产品白名单、权限或真实用户可见能力时先提出变更计划并标出所需跨仓批准。不得把入口可见、snapshot 有 true 或本地测试通过当作真实设备/生产验收。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -1187,17 +1185,17 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 ```text
 $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-loop
 
-业务场景：应用升级、降级与本地数据迁移（版本检查、升级编排、失败恢复和数据连续性）。本次范围：[填写具体版本链路、迁移边或 UI 功能切片]。
+业务场景：产品组合、远程功能开关与会话恢复。客户信息：[填写产品 profile、目标平台、租户/账号范围、发布阶段和验收指标]。本次范围：[填写具体 feature key、路由、入口或恢复行为]。
 
-任务：优化现有功能，重点用于新一代 AI 模型独立复审旧 AI 模型生成的升级/迁移代码。
+任务：独立复审现有实现并做行为保持型优化，重点检查旧 AI 生成代码的门禁遗漏。
 
-先核对当前 HEAD、工作区和 WIP，读取 CLAUDE.md、docs/build-and-release.md、docs/testing/execution.md、当前 migration manifest 与相关测试。建立改动前的版本比较、迁移图、数据保留、失败恢复和耗时基线；不要信任注释、旧模型自评或单一 happy-path 测试。
+先核对当前 HEAD、工作树、CLAUDE.md、feature-status.md、后端 product-feature-manifest、生成器、compiledProductFeatures、FeatureKeys、AppFeatureRegistry、AppManifestService、FeatureScope、FeatureRefreshLoop、RuntimeFeatureRecovery、RouteFeatureGuard 及真实测试。建立改动前行为基线，不信任注释或历史 PASS。
 
-按 brownfield-retrospective 的 slice-first 方法，将范围控制在约 15 个文件或 2000 行以内。重点审查升级/降级边是否完整、重复执行是否幂等、事务是否原子、进程被杀后能否安全重入、失败后是否保留原数据、SQLCipher/加密密钥是否连续、账号数据是否串用、Web 与原生存储差异、版本检查与服务端策略是否一致。检查迁移清单与生成 SQL 是否漂移，确认没有绕过迁移门禁、修改已发布迁移或通过删除数据让测试变绿。
+重点审查：编译能力与远程开关混淆；本地 hard-disable 被远程绕过；父子 feature 失配；rollout flag 错走 isEnabled；endpoint/uid/profile 变化时缓存串号；请求乱序后旧 snapshot/ETag 覆盖新值；不完整 snapshot 被当作 complete；Manifest hash/schema/compiled features 只做部分比较；重试循环无限并发、dispose 后仍写入、失败后无恢复；路由隐藏但深链直达绕过门禁；E2EE 开关与实际加密模式混淆。
 
-每项发现提供文件/行号、复现证据、影响、风险和最小修复方案。优先行为保持型优化；涉及迁移图、数据清理、降级兼容、不可逆操作或平台保留区时先请求确认。不得为了模型对比全仓重写，不创建 docs/retro 或重复报告。
+每项发现给出文件/行号、真实复现、影响、风险和最小修复。优先先补能区分错误实现的测试，再做小范围修复。不得更改产品白名单、服务端权限语义、E2EE 安全边界或发布阶段默认值来换取测试通过。不得手改生成物，不新增重复的 feature registry 或第二套 retry loop。
 
-完成后运行受影响单测、迁移 manifest 检查、migration gate 和适用的 PR 测试分片；报告改动前后证据、实际命令/退出码和未验证平台。不 commit、不 push、不合并、不部署。
+完成后执行相关 feature_flags / routing 定向测试、静态分析和适用的项目 PR 测试分片。报告真实命令、退出码、测试数量、变更前后差异与未验证的平台；不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -1205,19 +1203,24 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 ```text
 $test-collaboration $ai-regression-testing $verification-loop
 
-业务场景：应用升级、降级与本地数据迁移（版本检查、升级编排、失败恢复和数据连续性）。本次范围：[填写具体版本链路、迁移边或 UI 功能切片]。
+业务场景：产品组合、远程功能开关与会话恢复。客户信息：[填写产品 profile、目标平台、租户/账号范围、发布阶段和验收指标]。本次范围：[填写具体 feature key、路由、入口或恢复行为]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的升级/迁移实现；本模式先不修改业务实现。
+任务：不修改业务实现，独立验证当前 feature gate、manifest 和恢复链路。
 
-先读取 CLAUDE.md、docs/build-and-release.md、docs/testing/execution.md、lib/service/migrations/manifest_all.dart 和现有 migration test inventory。建立“版本边/迁移不变量 → TEST-ID/测试文件 → 命令 → 证据”矩阵。
+先核对当前 HEAD、工作树、CLAUDE.md、docs/reference/feature-status.md、后端 manifest、生成器、真实代码和测试。建立“需求/不变量 → 测试文件 → 命令 → 证据”矩阵。至少覆盖：
+- 编译组合未包含的功能即使远程返回 true 也必须关闭；本地硬关闭优先于远程 true。
+- rollout flag 与产品组合键使用不同判定入口；父子 feature 和 rtc/rtc_group 独立选择正确。
+- endpoint、uid 或 manifest hash 变化后缓存隔离；旧请求迟到不得覆盖新 scope；旧 ETag 不得跨账号复用。
+- 缺少/未知/类型错误的 feature 值 fail-closed；不完整 snapshot 不得结束恢复。
+- manifest hash、schema version、compiled features 任一不匹配必须拒绝；未知新 contract 不得被激进解释为启用。
+- 网络暂时失败后按有界退避恢复；并发触发合并；dispose/logout/换账号后无重试、无旧状态回写。
+- 路由直达、菜单入口、深链和实际调用前都复核 feature；UI 隐藏不能替代权限/能力门。
+- E2EE 能力可见性与 EncryptionModeService 的实际加密策略不得混淆。
 
-至少检查：当前版本升级、跨多个版本升级、受支持降级、禁止降级边、重复执行、迁移中断/重启、事务失败回滚、SQLCipher 加密状态、账号隔离、Web/原生差异、升级日志上报失败、下载/校验失败和重试。优先复用 test/unit_test/service/app_upgrade_orchestrator_test.dart、app_upgrade_service_test.dart、database_migration_orchestrator_test.dart、default_app_downgrade_cleaner_test.dart、upgrade_edge_cases_test.dart、integration_test/sqlite_migration/sqlite_migration_device_acceptance_test.dart 与 integration_test/single/upgrade_failure_retry_realdevice_batch168_test.dart。
+优先使用 test/unit_test/app_core/feature_flags/app_feature_registry_test.dart、app_manifest_scope_test.dart、app_manifest_cache_recovery_test.dart、feature_refresh_loop_test.dart、runtime_feature_recovery_test.dart 和 test/unit_test/app_core/routing/route_feature_guard_test.dart。执行定向 Flutter 测试、dart analyze，并按 docs/testing/execution.md 的真实执行合同运行适用 PR 分片。涉及 Android 真机、macOS/Web 或真实 Backend 的项目必须分别标记已验证/未验证。
 
-只新增能区分真实缺陷的测试，不复制用例、不修改已发布迁移、不降低门禁、不扩大 skip。按 docs/testing/execution.md 执行定向测试和迁移门禁；需要真实设备但环境不可用时标 BLOCKED，不得以模拟测试代替实机结论。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量、证据位置及未覆盖平台。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。
+逐项报告 PASS/FAIL/BLOCKED/NOT RUN、命令、退出码、测试数和证据位置；不得因 mock 通过而宣称真实服务端/多端发布验收完成。
 ```
-
 
 ## 维护说明
 

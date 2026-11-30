@@ -768,7 +768,9 @@ if mode == 'changed':
     def test_ci_suite_workers_keep_isolated_artifacts_and_the_original_plan(self):
         host = self.ci_job('host-tests')
         self.assertIn('fail-fast: false', host)
-        self.assertIn('timeout-minutes: 60', host)
+        # 2026-11-29 预算对齐 offline worker：macos unit 降速 runner 上 65min
+        # 撞 60 刀（a0222bd4a run 双实证），host-tests 同套件同 120 上限。
+        self.assertIn('timeout-minutes: 120', host)
         self.assertIn('--plan "${{ runner.temp }}/execution-plan/pr-plan.json"', host)
         self.assertIn('WORKER_SUITE: ${{ matrix.suite }}', host)
         self.assertIn('--worker-platform "$WORKER_PLATFORM" --worker-suite "$WORKER_SUITE"', host)

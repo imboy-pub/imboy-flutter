@@ -1024,7 +1024,7 @@ void main() {
           if (current()) oldWrites++;
         });
         try {
-          await entered.future.timeout(const Duration(seconds: 2));
+          await entered.future.timeout(const Duration(seconds: 10));
           await StorageService.to.setString(Keys.currentUid, nextUid);
           sessions.change(nextUid);
           await tester.pumpAndSettle();

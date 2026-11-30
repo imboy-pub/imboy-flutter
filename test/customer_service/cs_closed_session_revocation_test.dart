@@ -289,7 +289,9 @@ void _registerDioContract() {
         },
       );
       bindStream(flow, Stream.value(event('assignment.changed')));
-      await completed.future.timeout(const Duration(seconds: 2));
+      // CI 负载下 real Dio 全链路可能超过 2s（2026-11-28 macos component 实测
+      // TimeoutException 整批连坐）；等待容差放宽为 10s，断言不变。
+      await completed.future.timeout(const Duration(seconds: 10));
       expect(adapter.calls, 1);
       expectWithdrawn(flow);
     },
@@ -357,7 +359,8 @@ void _registerRealStreamRefusal() {
       final stream = CsSeatEventsStream(orgId: '1', workspaceId: '2');
       flow.bindEvents(stream);
       addTearDown(flow.dispose);
-      await completed.future.timeout(const Duration(seconds: 2));
+      // 同上：CI 负载等待容差 2s→10s，断言不变。
+      await completed.future.timeout(const Duration(seconds: 10));
       expect(adapter.calls, 1);
       expectWithdrawn(flow);
       expect(stream.isConnected, false);
