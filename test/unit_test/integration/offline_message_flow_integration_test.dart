@@ -24,6 +24,7 @@ import 'package:imboy/config/const.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 
+import '../../fixtures/sqlite_migration/migration_inventory.dart';
 import '../../fixtures/sqlite_migration/sqlite_migration_fixtures.dart';
 
 import 'package:imboy/service/message_offline.dart';
@@ -121,7 +122,9 @@ void main() {
       await StorageService.init();
       sqfliteFfiInit();
       databaseFactory = databaseFactoryFfi;
-      db = await openFixtureDatabaseAtVersion(version: 32);
+      db = await openFixtureDatabaseAtVersion(
+        version: kInventoryCurrentDbVersion,
+      );
       SqliteService.setDbForTest(db);
     });
 
@@ -132,9 +135,7 @@ void main() {
 
     setUp(() async {
       await db.delete('msg_c2c');
-      await db.execute(
-        "INSERT INTO msg_c2c_fts(msg_c2c_fts) VALUES ('delete-all')",
-      );
+      await db.delete('msg_c2c_fts');
       await db.delete('conversation');
       container = ProviderContainer();
       MessageRepo.setProviderContainer(container);

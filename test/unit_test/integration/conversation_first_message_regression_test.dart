@@ -13,6 +13,7 @@ import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../../fixtures/sqlite_migration/migration_inventory.dart';
 import '../../fixtures/sqlite_migration/sqlite_migration_fixtures.dart';
 
 /// Pause only the delivery of a completed list query: SQLite has already
@@ -167,7 +168,9 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({Keys.currentUid: _currentUid});
     await StorageService.init();
-    db = await openFixtureDatabaseAtVersion(version: 32);
+    db = await openFixtureDatabaseAtVersion(
+      version: kInventoryCurrentDbVersion,
+    );
     pausedDb = _PausedConversationListDatabase(db);
     SqliteService.setDbForTest(pausedDb);
     await db.insert('contact', {

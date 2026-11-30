@@ -8,6 +8,7 @@ import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 
+import '../../../fixtures/sqlite_migration/migration_inventory.dart';
 import '../../../fixtures/sqlite_migration/sqlite_migration_fixtures.dart';
 
 const _start = 1750000000123;
@@ -45,6 +46,11 @@ void main() {
     db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
     SqliteService.setDbForTest(db);
     await applyBaselineSchema(db);
+    await upgradeFixtureToVersion(
+      db,
+      kInventoryBaselineSchemaVersion,
+      kInventoryCurrentDbVersion,
+    );
     await _seed(db, 'C2C');
     await _seed(db, 'C2G');
   });

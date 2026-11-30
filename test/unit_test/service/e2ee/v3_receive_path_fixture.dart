@@ -109,7 +109,9 @@ class _ReceivePathFixture {
     SharedPreferences.setMockInitialValues({});
     await StorageService.init();
     databaseFactory = databaseFactoryFfi;
-    db = await openFixtureDatabaseAtVersion(version: 32);
+    db = await openFixtureDatabaseAtVersion(
+      version: kInventoryCurrentDbVersion,
+    );
     SqliteService.setDbForTest(db);
     OlmSessionService.to.resetForTest();
     await db.insert('contact', {

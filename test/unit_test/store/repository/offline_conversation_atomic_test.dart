@@ -14,6 +14,7 @@ import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 
+import '../../../fixtures/sqlite_migration/migration_inventory.dart';
 import '../../../fixtures/sqlite_migration/sqlite_migration_fixtures.dart';
 
 class _PausedMessageReadDatabase implements Database {
@@ -478,18 +479,10 @@ void main() {
     final editRepo = MessageRepo(tableName: MessageRepo.c2cTable);
     try {
       await applyBaselineSchema(inner);
-      await inner.execute(
-        'ALTER TABLE contact ADD COLUMN account_type INTEGER NOT NULL DEFAULT 0',
-      );
-      await inner.execute(
-        'ALTER TABLE conversation ADD COLUMN mention_unread INTEGER DEFAULT 0',
-      );
-      await inner.execute(
-        'ALTER TABLE conversation ADD COLUMN is_muted INTEGER DEFAULT 0',
-      );
-      await inner.execute('DROP TABLE msg_c2c_fts');
-      await inner.execute(
-        'CREATE VIRTUAL TABLE msg_c2c_fts USING fts5(id UNINDEXED, conversation_uk3 UNINDEXED, text_content)',
+      await upgradeFixtureToVersion(
+        inner,
+        kInventoryBaselineSchemaVersion,
+        kInventoryCurrentDbVersion,
       );
       SqliteService.setDbForTest(db);
       MessageRepo.setProviderContainer(container);

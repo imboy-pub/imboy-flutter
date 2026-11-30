@@ -6,6 +6,7 @@ import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 
+import '../../../fixtures/sqlite_migration/migration_inventory.dart';
 import '../../../fixtures/sqlite_migration/sqlite_migration_fixtures.dart';
 
 void main() {
@@ -27,6 +28,11 @@ void main() {
       SqliteService.setDbForTest(db);
       try {
         await applyBaselineSchema(db);
+        await upgradeFixtureToVersion(
+          db,
+          kInventoryBaselineSchemaVersion,
+          kInventoryCurrentDbVersion,
+        );
         final schema =
             (await db.rawQuery(
                   "SELECT sql FROM sqlite_master WHERE type='table' AND name='msg_c2c'",

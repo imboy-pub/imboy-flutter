@@ -69,6 +69,7 @@ import 'package:imboy/service/group_session_service.dart';
 import 'package:imboy/service/e2ee/megolm_backup_section.dart';
 import 'package:imboy/config/init.dart';
 
+import '../../../fixtures/sqlite_migration/migration_inventory.dart';
 import '../../../fixtures/sqlite_migration/sqlite_migration_fixtures.dart';
 
 part 'v3_receive_path_fixture.dart';
