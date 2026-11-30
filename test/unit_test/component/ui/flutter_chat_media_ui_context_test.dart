@@ -3,15 +3,15 @@
 // 冲突并集解决（A4 rebase onto task/flyer-chat-v3/integration@345091c08）：
 // 本文件在三方合并中承载两股改动——
 //   * A2（e70b46442）：audio 用例重指向 IMBoy AudioMessageBuilder
-//     （真实媒体基础设施：账号缓存 seed、波形 channel mock、播放异常吞噬）；
-//   * A4（4ab7c0a7f）：ChatUiMediaBridge 接线合同用例（占位零网络/精确
-//     委托/registry reset）。
+//     （真实媒体基础设施：账号缓存 seed、波形 channel mock、播放异常吞噬；
+//      宿主补挂 EasyLoading.init() —— A03 播放失败路径走 AppLoading toast）；
+//   * A4：媒体接线相关基础设施与修复。
 // 原文件里的 FlyerChatVideoMessage 真路由用例随 flyer_chat_video_message
 // 包删除而不可编译，真实视频行为覆盖已由 A3 的
 // test/unit_test/component/chat/video_message_builder_test.dart 承接，
 // 故此处仅保留其基础设施中被 audio 用例复用的部分。
-// 注：A4 接线收口提交将改 chat_page 直调 A2/A3 builder（bridge 退役），
-// 届时 bridge 用例随之移除，见 chat_ui_media_bridge.dart 退役说明。
+// A4 曾在此放置的 ChatUiMediaBridge 合同用例已随 bridge 适配层退役移除：
+// 接线收口后 chat_page 直调 A2/A3 builder，不再有占位/委托中间层。
 
 import 'dart:io';
 import 'dart:typed_data';
@@ -23,9 +23,9 @@ import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:flutter_chat_core/flutter_chat_core.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
+import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imboy/component/chat/chat_ui_media_bridge.dart';
 import 'package:imboy/component/chat/message_audio_builder_mobile.dart'
     as owned_audio;
 import 'package:imboy/component/extension/imboy_cache_manager.dart';
@@ -73,6 +73,10 @@ Widget _host(ProviderContainer container, Widget child) {
   return UncontrolledProviderScope(
     container: container,
     child: MaterialApp(
+      // A03 audio 用例的播放失败路径走 AppLoading(EasyLoading) toast；宿主
+      // 必须挂 EasyLoading.init()，否则 catch 路径本身抛
+      // "EasyLoading is not initialized"（与 rtc_room_test 同款初始化）。
+      builder: EasyLoading.init(),
       theme: container.read(themeProvider.notifier).currentTheme,
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN')],
@@ -84,15 +88,6 @@ Widget _host(ProviderContainer container, Widget child) {
       home: Scaffold(
         body: Center(child: SizedBox(width: 360, child: child)),
       ),
-    ),
-  );
-}
-
-Widget _plainHost(Widget child) {
-  return MaterialApp(
-    theme: ThemeData.light(),
-    home: Scaffold(
-      body: Center(child: SizedBox(width: 320, child: child)),
     ),
   );
 }
@@ -192,7 +187,6 @@ void main() {
     PathProviderPlatform.instance = previousPaths;
     themeSubscription.close();
     container.dispose();
-    ChatUiMediaBuilderRegistry.reset();
     await temporary.delete(recursive: true);
   });
 
@@ -261,67 +255,4 @@ void main() {
       }
     },
   );
-
-  // ── A4：ChatUiMediaBridge 接线合同（占位零网络 / 精确委托 / reset） ──
-
-  testWidgets('audio bridge 未注册工厂时渲染静态占位且零网络', (tester) async {
-    const message = AudioMessage(
-      id: 'audio-bridge-unwired',
-      authorId: 'peer',
-      source: 'chat/2026/11/audio.m4a',
-      duration: Duration(seconds: 15),
-    );
-    await tester.pumpWidget(
-      _plainHost(
-        const ChatUiAudioMessageBridge(message: message, isSentByMe: false),
-      ),
-    );
-    await tester.pump();
-
-    expect(network.attempts, 0);
-    expect(tester.takeException(), isNull);
-    expect(
-      find.bySemanticsLabel('audio builder pending A2 integration'),
-      findsOneWidget,
-      reason: 'A2 工厂注册前渲染可识别的诚实占位（Semantics label 可查）',
-    );
-  });
-
-  testWidgets('audio bridge 注册工厂后精确委托（消息与 isSentByMe 透传）',
-      (tester) async {
-    const message = AudioMessage(
-      id: 'audio-bridge-delegate',
-      authorId: 'me',
-      source: 'chat/2026/11/voice.m4a',
-      duration: Duration(seconds: 3),
-    );
-    AudioMessage? received;
-    bool? receivedSentByMe;
-    ChatUiMediaBuilderRegistry.registerAudio(
-      (context, msg, {required isSentByMe}) {
-        received = msg;
-        receivedSentByMe = isSentByMe;
-        return const SizedBox(key: ValueKey('imboy-audio-factory'));
-      },
-    );
-    await tester.pumpWidget(
-      _plainHost(ChatUiAudioMessageBridge(message: message, isSentByMe: true)),
-    );
-    await tester.pump();
-
-    expect(received?.id, 'audio-bridge-delegate');
-    expect(identical(received, message), isTrue, reason: '消息对象原样透传');
-    expect(receivedSentByMe, isTrue);
-    expect(find.byKey(const ValueKey('imboy-audio-factory')), findsOneWidget);
-    expect(network.attempts, 0);
-  });
-
-  test('registry reset 清空工厂（无跨用例泄漏）', () {
-    ChatUiMediaBuilderRegistry.registerAudio(
-      (context, msg, {required isSentByMe}) => const SizedBox.shrink(),
-    );
-    ChatUiMediaBuilderRegistry.reset();
-    expect(ChatUiMediaBuilderRegistry.audioFactory, isNull);
-    expect(ChatUiMediaBuilderRegistry.videoFactory, isNull);
-  });
 }

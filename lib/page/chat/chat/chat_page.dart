@@ -51,8 +51,17 @@ import 'package:flutter_chat_ui/flutter_chat_ui.dart' as flutter_chat_ui;
 // _buildMessageBuilders.chatAnimatedListBuilder。
 import 'package:provider/provider.dart' as flutter_provider;
 import 'package:imboy/component/chat/chat_ui_image_message.dart';
-import 'package:imboy/component/chat/chat_ui_media_bridge.dart';
 import 'package:imboy/component/chat/chat_ui_text_decoration.dart';
+// A4 接线收口：正式 AudioMessage/VideoMessage 路径直调 IMBoy Builder
+// （A2 message_audio_builder 门面按 dart.library.io 条件导出 mobile 实现；
+//  A3 imboyVideoMessageBuilder 工厂）。bridge 适配层已随直调退役。
+// 注意：AudioMessageBuilder 与 flutter_chat_core 的同名 builder typedef 冲突，
+// 必须 前缀导入（message.dart 同款问题的另一解法）。
+import 'package:imboy/component/chat/message_audio_builder.dart'
+    as imboy_audio
+    show AudioMessageBuilder;
+import 'package:imboy/component/chat/message_video_builder.dart'
+    show imboyVideoMessageBuilder;
 import 'package:imboy/theme/providers/theme_provider.dart';
 import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
@@ -2572,19 +2581,20 @@ class ChatPageState extends ConsumerState<ChatPage>
             required bool isSentByMe,
             MessageGroupStatus? groupStatus,
           }) {
-            // A4（FCH-20261130-V3）：Vendor 的 FlyerChatVideoMessage（实为
-            // IMBoy 自有代码，见 vendor_diff_inventory.md）随 A1 删除依赖退出；
-            // 正式 VideoMessage 路径改接线 IMBoy Builder。
-            // TODO(A3-integration)：A3 的 MessageVideoBuilder 接管正式
-            // VideoMessage 后，经 ChatUiMediaBuilderRegistry.registerVideo
-            // 注册工厂（缩略图授权缓存/按需下载/VideoViewerPage 路由收进
-            // A3 工厂内）。工厂未注册期间渲染不碰网络的静态占位。
+            // A4 接线收口（FCH-20261130-V3）：正式 VideoMessage 路径直调
+            // A3 的 imboyVideoMessageBuilder（MessageVideoBuilder.chatCore：
+            // 缩略图授权缓存 + 按需下载 + 默认 GoRouter /video_viewer 开启器；
+            // 旧 CustomMessage 路径仍走 VideoMessageTypePlugin 不变）。
+            // 依据 A3 RESULT catalog / dd2020595 工厂签名。
             return semanticMessage(
               isSentByMe: isSentByMe,
               kind: t.chat.video,
-              child: ChatUiVideoMessageBridge(
-                message: message,
+              child: imboyVideoMessageBuilder(
+                context,
+                message,
+                index,
                 isSentByMe: isSentByMe,
+                groupStatus: groupStatus,
               ),
             );
           },
@@ -2596,21 +2606,37 @@ class ChatPageState extends ConsumerState<ChatPage>
             required bool isSentByMe,
             MessageGroupStatus? groupStatus,
           }) {
-            // A4（FCH-20261130-V3）：Vendor 的 FlyerChatAudioMessage（实为
-            // IMBoy 自有代码顶着 Flyer 包名，见
-            // RUN_ROOT/agents/A4/artifacts/vendor_diff_inventory.md）随 A1
-            // 删除依赖退出；正式 AudioMessage 路径改接线 IMBoy Builder。
-            // TODO(A2-integration)：A2 的 AudioMessageBuilder 接管正式
-            // AudioMessage 后，经 ChatUiMediaBuilderRegistry.registerAudio
-            // 注册工厂（播放状态/波形/已播未读/onPlayPause →
-            // voicePlaybackServiceProvider 全部收进 A2 工厂内）。
-            // 工厂未注册期间渲染不碰网络的静态占位（诚实降级）。
+            // A4 接线收口（FCH-20261130-V3）：正式 AudioMessage 路径直调
+            // A2 的 AudioMessageBuilder（audioMessage 双路径参数；
+            // 播放状态经 voicePlaybackServiceProvider，onPlayPauseCore 携带
+            // 真实消息 ID；旧 CustomMessage 路径仍走 VoiceMessageTypePlugin
+            // 不变）。依据 A2 RESULT a4_wiring_point（e70b46442）。
+            final playbackState = ref.watch(voicePlaybackServiceProvider);
+            bool isThis(String id) => playbackState.currentMessageId == id;
             return semanticMessage(
               isSentByMe: isSentByMe,
               kind: t.chat.voice,
-              child: ChatUiAudioMessageBridge(
-                message: message,
-                isSentByMe: isSentByMe,
+              child: imboy_audio.AudioMessageBuilder(
+                type: _chatType,
+                user: currentUser,
+                audioMessage: message,
+                isPlaying: isThis(message.id) && playbackState.isPlaying,
+                isPaused: isThis(message.id) && playbackState.isPaused,
+                currentPositionMs: isThis(message.id)
+                    ? playbackState.currentPosition
+                    : 0,
+                currentDurationMs: isThis(message.id)
+                    ? playbackState.currentDuration
+                    : 0,
+                onPlayPauseCore: (audioPath, msg, totalDuration) {
+                  ref
+                      .read(voicePlaybackServiceProvider.notifier)
+                      .play(
+                        path: audioPath,
+                        messageId: msg.id,
+                        durationMs: totalDuration.inMilliseconds,
+                      );
+                },
               ),
             );
           },
