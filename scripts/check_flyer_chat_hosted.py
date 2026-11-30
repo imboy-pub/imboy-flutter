@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""Flyer Chat hosted-dependency contract checker (A02 / FCH-20261130-V3).
+
+Verifies that the Flyer Chat UI stack is resolved from pub.dev hosted
+packages and that the local vendor copies are fully retired:
+
+  1. The 8 hosted targets are pinned to exact versions with
+     ``source: hosted`` and a recorded archive ``sha256`` (pubspec.lock).
+  2. ``dependency_overrides`` carries no Flyer Chat path override.
+  3. The 3 removed packages (audio / video / location) are absent from
+     pubspec.yaml declarations, overrides and pubspec.lock.
+  4. The 11 Flyer vendor directories under ``plugin/flutter_ui_vendor/``
+     are gone; the 12 unrelated vendor directories are intact.
+  5. No ``package:flyer_chat_{audio,video,location}_message/...``
+     import/export/part remains in lib/ test/ integration_test/.
+  6. No unrelated dependency drifted compared to the base pubspec.lock
+     (only the 8 hosted targets may change, only the 3 removed packages
+     may disappear).
+
+Usage:
+    python3 scripts/check_flyer_chat_hosted.py [--root DIR]
+        [--base-ref GIT-REF | --base-lock FILE] [--json]
+
+Exit code 0 = contract satisfied; 1 = violations found (printed in a
+structured list); 2 = usage/environment error.
+
+NOTE: on integration branches where the A2/A3 message-builder work has
+not landed yet, check 5 legitimately reports the surviving audio/video/
+location imports. That is expected intermediate state; the full-green
+gate runs on the integrated tree (A0/A07).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+# 8 hosted targets -> exact pinned version (pubspec.yaml dependencies +
+# pubspec.lock resolution must both match).
+HOSTED_TARGETS = {
+    "flutter_chat_core": "2.9.1",
+    "flutter_chat_ui": "2.12.0",
+    "cross_cache": "1.1.1",
+    "flyer_chat_file_message": "2.4.1",
+    "flyer_chat_image_message": "2.3.1",
+    "flyer_chat_system_message": "2.2.1",
+    "flyer_chat_text_message": "2.6.1",
+    "flyer_chat_text_stream_message": "2.3.1",
+}
+
+# Removed entirely: audio/video/location are carried by IMBoy-owned
+# message builders (message_audio_builder / message_video_builder /
+# message_location_builder).
+REMOVED_PACKAGES = (
+    "flyer_chat_audio_message",
+    "flyer_chat_video_message",
+    "flyer_chat_location_message",
+)
+
+FLYER_VENDOR_DIRS = (
+    "cross_cache",
+    "flutter_chat_core",
+    "flutter_chat_ui",
+    "flyer_chat_audio_message",
+    "flyer_chat_file_message",
+    "flyer_chat_image_message",
+    "flyer_chat_location_message",
+    "flyer_chat_system_message",
+    "flyer_chat_text_message",
+    "flyer_chat_text_stream_message",
+    "flyer_chat_video_message",
+)
+
+# Vendor packages that must NOT be touched by this migration.
+KEEP_VENDOR_DIRS = (
+    "emoji_picker_flutter",
+    "extended_image",
+    "feedback",
+    "flutter_easyloading",
+    "flutter_markdown_plus",
+    "flutter_rating_bar",
+    "flutter_slidable",
+    "highlight_text",
+    "intl_phone_number_input",
+    "wechat_assets_picker",
+    "wechat_camera_picker",
+    "wechat_picker_library",
+)
+
+VENDOR_ROOT = Path("plugin/flutter_ui_vendor")
+
+# Directories scanned for forbidden imports of the removed packages.
+IMPORT_SCAN_DIRS = ("lib", "test", "integration_test")
+
+_FORBIDDEN_IMPORT_RE = re.compile(
+    r"^\s*(?:import|export|part)\s+['\"]package:(%s)/" % "|".join(REMOVED_PACKAGES)
+)
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+class Violation(dict):
+    """A single contract violation (dict with code/detail keys)."""
+
+    def __init__(self, code: str, detail: str):
+        super().__init__(code=code, detail=detail)
+
+
+# ---------------------------------------------------------------------------
+# Minimal, dependency-free parsers for pubspec.yaml / pubspec.lock.
+# ---------------------------------------------------------------------------
+
+def pubspec_sections(text: str) -> dict[str, dict[str, str]]:
+    """Extract the flat ``key -> inline scalar`` entries of the top-level
+    pubspec sections we care about (dependencies, dependency_overrides,
+    dev_dependencies). Nested values map to ``"<nested>"``."""
+    sections: dict[str, dict[str, str]] = {}
+    current: str | None = None
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if not line.strip() or line.strip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        stripped = line.strip()
+        if indent == 0:
+            current = stripped.split(":", 1)[0]
+            sections.setdefault(current, {})
+            continue
+        if current not in ("dependencies", "dependency_overrides", "dev_dependencies"):
+            continue
+        if indent != 2 or ":" not in stripped:
+            continue
+        key, _, value = stripped.partition(":")
+        value = value.strip()
+        # Strip trailing YAML comments ("value  # note"), keeping values
+        # that merely contain '#' without a preceding space (rare).
+        value = re.sub(r"\s+#.*$", "", value)
+        sections[current][key] = value if value else "<nested>"
+    return sections
+
+
+def parse_pubspec_lock(text: str) -> dict[str, dict[str, str]]:
+    """Parse pubspec.lock into ``{package: {source, version, sha256, url,
+    dependency}}``. Values are unquoted. Returns {} on malformed input."""
+    packages: dict[str, dict[str, str]] = {}
+    current: str | None = None
+    in_description = False
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            continue
+        m = re.match(r"^  ([A-Za-z0-9_]+):\s*$", line)
+        if m:
+            current = m.group(1)
+            packages[current] = {}
+            in_description = False
+            continue
+        if current is None:
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        stripped = line.strip()
+        if stripped == "description:":
+            in_description = True
+            continue
+        if indent < 6:
+            in_description = False
+        if ":" not in stripped:
+            continue
+        key, _, value = stripped.partition(":")
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if in_description and indent >= 6:
+            if key in ("name", "sha256", "url"):
+                packages[current][key] = value
+        elif not in_description and indent == 4:
+            if key in ("source", "version", "dependency"):
+                packages[current][key] = value
+            elif key == "description":
+                in_description = True
+    return packages
+
+
+# ---------------------------------------------------------------------------
+# Individual contract checks. Each returns a list of Violation.
+# ---------------------------------------------------------------------------
+
+def check_lock_hosted(lock: dict[str, dict[str, str]]) -> list[Violation]:
+    out: list[Violation] = []
+    for pkg, version in sorted(HOSTED_TARGETS.items()):
+        entry = lock.get(pkg)
+        if entry is None:
+            out.append(Violation("LOCK-HOSTED-MISSING", f"{pkg}: absent from pubspec.lock"))
+            continue
+        if entry.get("source") != "hosted":
+            out.append(Violation(
+                "LOCK-HOSTED-SOURCE",
+                f"{pkg}: source={entry.get('source')!r}, expected 'hosted'"))
+        if entry.get("version") != version:
+            out.append(Violation(
+                "LOCK-HOSTED-VERSION",
+                f"{pkg}: version={entry.get('version')!r}, expected exact {version!r}"))
+        sha = entry.get("sha256", "")
+        if not _SHA256_RE.match(sha):
+            out.append(Violation(
+                "LOCK-HOSTED-SHA256",
+                f"{pkg}: sha256 missing or malformed ({sha[:16]!r}...)"))
+        url = entry.get("url", "")
+        if url and url.rstrip("/") != "https://pub.dev":
+            out.append(Violation(
+                "LOCK-HOSTED-URL",
+                f"{pkg}: hosted url={url!r}, expected https://pub.dev"))
+    return out
+
+
+def check_no_overrides(sections: dict[str, dict[str, str]]) -> list[Violation]:
+    out: list[Violation] = []
+    overrides = sections.get("dependency_overrides", {})
+    banned = set(HOSTED_TARGETS) | set(REMOVED_PACKAGES)
+    for pkg in sorted(banned):
+        if pkg in overrides:
+            out.append(Violation(
+                "OVERRIDE-PRESENT",
+                f"dependency_overrides still declares {pkg} "
+                f"({overrides[pkg]!r}); path overrides must be removed"))
+    return out
+
+
+def check_declared_dependencies(sections: dict[str, dict[str, str]]) -> list[Violation]:
+    out: list[Violation] = []
+    deps = sections.get("dependencies", {})
+    for pkg, version in sorted(HOSTED_TARGETS.items()):
+        got = deps.get(pkg)
+        if got is None:
+            out.append(Violation(
+                "DECL-MISSING", f"dependencies does not declare {pkg}"))
+        elif got != version:
+            out.append(Violation(
+                "DECL-NOT-EXACT",
+                f"dependencies declares {pkg}: {got!r}, expected exact pin {version!r}"))
+    for pkg in REMOVED_PACKAGES:
+        if pkg in deps:
+            out.append(Violation(
+                "DECL-REMOVED-PRESENT",
+                f"dependencies still declares removed package {pkg}"))
+    return out
+
+
+def check_removed_from_lock(lock: dict[str, dict[str, str]]) -> list[Violation]:
+    out: list[Violation] = []
+    for pkg in REMOVED_PACKAGES:
+        if pkg in lock:
+            out.append(Violation(
+                "LOCK-REMOVED-PRESENT",
+                f"{pkg} still resolves in pubspec.lock "
+                f"(source={lock[pkg].get('source')!r})"))
+    return out
+
+
+def check_vendor_dirs(root: Path) -> list[Violation]:
+    out: list[Violation] = []
+    vendor_root = root / VENDOR_ROOT
+    if not vendor_root.is_dir():
+        out.append(Violation(
+            "VENDOR-ROOT-MISSING", f"{VENDOR_ROOT} does not exist"))
+        return out
+    present = {p.name for p in vendor_root.iterdir() if p.is_dir()}
+    for d in FLYER_VENDOR_DIRS:
+        if d in present:
+            out.append(Violation(
+                "VENDOR-DIR-PRESENT",
+                f"vendor dir {VENDOR_ROOT / d} still exists; it must be deleted"))
+    for d in KEEP_VENDOR_DIRS:
+        if d not in present:
+            out.append(Violation(
+                "VENDOR-KEEP-MISSING",
+                f"unrelated vendor dir {VENDOR_ROOT / d} is missing; "
+                "this migration must not delete it"))
+    unknown = present - set(FLYER_VENDOR_DIRS) - set(KEEP_VENDOR_DIRS)
+    for d in sorted(unknown):
+        out.append(Violation(
+            "VENDOR-DIR-UNKNOWN",
+            f"unrecognized vendor dir {VENDOR_ROOT / d}; contract lists only "
+            "the 11 Flyer dirs (deleted) and the 12 preserved dirs"))
+    return out
+
+
+def check_forbidden_imports(root: Path) -> list[Violation]:
+    out: list[Violation] = []
+    for scan_dir in IMPORT_SCAN_DIRS:
+        base = root / scan_dir
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*.dart")):
+            try:
+                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError as exc:
+                out.append(Violation(
+                    "IMPORT-SCAN-IO", f"{path.relative_to(root)}: unreadable ({exc})"))
+                continue
+            for lineno, line in enumerate(lines, 1):
+                m = _FORBIDDEN_IMPORT_RE.match(line)
+                if m:
+                    out.append(Violation(
+                        "REMOVED-PACKAGE-IMPORT",
+                        f"{path.relative_to(root)}:{lineno}: {line.strip()}"))
+    return out
+
+
+def check_lock_drift(base_lock: dict[str, dict[str, str]],
+                     new_lock: dict[str, dict[str, str]]) -> list[Violation]:
+    """Compare dependency sets; only the 8 hosted targets may change
+    (version/source/sha) and only the 3 removed packages may disappear."""
+    out: list[Violation] = []
+    allowed_changed = set(HOSTED_TARGETS)
+    allowed_removed = set(REMOVED_PACKAGES)
+
+    def fingerprint(entry: dict[str, str]) -> tuple:
+        return (entry.get("source"), entry.get("version"), entry.get("sha256"))
+
+    added = sorted(set(new_lock) - set(base_lock))
+    for pkg in added:
+        if pkg not in allowed_changed:
+            out.append(Violation(
+                "DRIFT-ADDED", f"unexpected new dependency in lock: {pkg} "
+                f"({new_lock[pkg].get('version')!r})"))
+    removed = sorted(set(base_lock) - set(new_lock))
+    for pkg in removed:
+        if pkg not in allowed_removed:
+            out.append(Violation(
+                "DRIFT-REMOVED", f"unexpected dependency removed from lock: {pkg} "
+                f"(was {base_lock[pkg].get('version')!r})"))
+    for pkg in sorted(set(base_lock) & set(new_lock)):
+        if fingerprint(base_lock[pkg]) != fingerprint(new_lock[pkg]):
+            if pkg not in allowed_changed:
+                out.append(Violation(
+                    "DRIFT-CHANGED",
+                    f"unexpected dependency change for {pkg}: "
+                    f"{base_lock[pkg].get('source')}/{base_lock[pkg].get('version')} -> "
+                    f"{new_lock[pkg].get('source')}/{new_lock[pkg].get('version')}"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Orchestration
+# ---------------------------------------------------------------------------
+
+def resolve_base_lock(root: Path, base_ref: str | None,
+                      base_lock_file: str | None) -> tuple[str | None, str]:
+    """Return (base lock text or None, human-readable origin)."""
+    if base_lock_file:
+        return Path(base_lock_file).read_text(encoding="utf-8"), f"--base-lock {base_lock_file}"
+    if base_ref:
+        text = subprocess.run(
+            ["git", "show", f"{base_ref}:pubspec.lock"], cwd=root,
+            capture_output=True, text=True, check=False).stdout
+        return (text or None), f"--base-ref {base_ref}"
+    # Auto: merge-base of HEAD and main; fall back to HEAD~1.
+    for args in (["git", "merge-base", "HEAD", "main"], ["git", "rev-parse", "HEAD~1"]):
+        proc = subprocess.run(args, cwd=root, capture_output=True, text=True, check=False)
+        if proc.returncode == 0 and proc.stdout.strip():
+            ref = proc.stdout.strip()
+            proc = subprocess.run(
+                ["git", "show", f"{ref}:pubspec.lock"], cwd=root,
+                capture_output=True, text=True, check=False)
+            if proc.returncode == 0 and proc.stdout.strip():
+                return proc.stdout, f"git show {ref}:pubspec.lock"
+    return None, "unavailable"
+
+
+def run_checks(root: Path, base_lock_text: str | None = None) -> list[Violation]:
+    """Run every contract check; ``base_lock_text`` may be pre-supplied
+    (used by the unittest fixtures). Returns the violation list."""
+    violations: list[Violation] = []
+
+    pubspec_path = root / "pubspec.yaml"
+    lock_path = root / "pubspec.lock"
+    if not pubspec_path.is_file() or not lock_path.is_file():
+        return [Violation("TREE-INCOMPLETE",
+                          f"{root} lacks pubspec.yaml/pubspec.lock")]
+
+    sections = pubspec_sections(pubspec_path.read_text(encoding="utf-8"))
+    lock = parse_pubspec_lock(lock_path.read_text(encoding="utf-8"))
+
+    violations += check_lock_hosted(lock)
+    violations += check_no_overrides(sections)
+    violations += check_declared_dependencies(sections)
+    violations += check_removed_from_lock(lock)
+    violations += check_vendor_dirs(root)
+    violations += check_forbidden_imports(root)
+
+    if base_lock_text is None:
+        base_lock_text, _origin = resolve_base_lock(root, None, None)
+    if base_lock_text:
+        violations += check_lock_drift(
+            parse_pubspec_lock(base_lock_text), lock)
+    # A missing base lock only skips the drift check (fixture trees); the
+    # caller sees a note on stdout but it is not a contract violation.
+    return violations
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--root", default=None,
+                        help="repository root (default: repo containing this script)")
+    parser.add_argument("--base-ref", default=None,
+                        help="git ref to read the base pubspec.lock from")
+    parser.add_argument("--base-lock", default=None,
+                        help="path to a base pubspec.lock file")
+    parser.add_argument("--json", action="store_true",
+                        help="emit violations as JSON")
+    args = parser.parse_args(argv)
+
+    if args.base_ref and args.base_lock:
+        parser.error("--base-ref and --base-lock are mutually exclusive")
+
+    root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[1]
+    base_lock_text, origin = resolve_base_lock(root, args.base_ref, args.base_lock)
+
+    violations = run_checks(root, base_lock_text)
+
+    print(f"check_flyer_chat_hosted: root={root}")
+    print(f"base pubspec.lock origin: {origin}")
+    if not violations:
+        print("OK: flyer chat hosted contract satisfied "
+              f"({len(HOSTED_TARGETS)} hosted pins, "
+              f"{len(REMOVED_PACKAGES)} packages removed, "
+              f"{len(FLYER_VENDOR_DIRS)} vendor dirs retired, "
+              f"{len(KEEP_VENDOR_DIRS)} vendor dirs preserved)")
+        return 0
+
+    print(f"VIOLATIONS: {len(violations)}")
+    if args.json:
+        print(json.dumps(violations, indent=2))
+    else:
+        by_code: dict[str, list[str]] = {}
+        for v in violations:
+            by_code.setdefault(v["code"], []).append(v["detail"])
+        for code in sorted(by_code):
+            print(f"[{code}] x{len(by_code[code])}")
+            for detail in by_code[code]:
+                print(f"  - {detail}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
