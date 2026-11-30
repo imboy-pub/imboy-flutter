@@ -13,7 +13,7 @@ Public API:
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 #: Fingerprint fields binding an attempt sequence together. Any change of
 #: these between attempts means a NEW sequence must be started; merging such
@@ -134,10 +134,20 @@ def _attempt_parsed(attempt: Dict[str, Any]) -> Dict[str, Any]:
     return parsed
 
 
-def _is_infra_attempt(parsed: Dict[str, Any]) -> bool:
+def _is_infra_attempt(parsed: Dict[str, Any], attempt: Optional[Dict[str, Any]] = None) -> bool:
     if parsed.get("reason_code") in _INFRA_REASON_CODES:
         return True
-    return parsed.get("failure_class") == "infra"
+    if parsed.get("failure_class") == "infra":
+        return True
+    # A multi-target batch whose process anomaly cannot be attributed to any
+    # target is infrastructure trouble by definition: every attempt of that
+    # batch stays retryable under the existing bounded-retry contract, while
+    # its verdict stays BLOCKED (never green). Attributed batch attempts and
+    # all single-target attempts keep their parsed classification.
+    observation = attempt.get("batch_observation") if isinstance(attempt, dict) else None
+    if isinstance(observation, dict) and observation.get("attribution_complete") is False:
+        return True
+    return False
 
 
 def classify_attempts(attempts: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
@@ -198,8 +208,9 @@ def classify_attempts(attempts: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     # Only a retryable infrastructure failure may precede another attempt.
     # A zero/all-skipped run or an already successful run cannot be replaced
     # by a later green attempt; that would erase evidence rather than retry it.
-    if any(parsed.get("test_status") != "BLOCKED" or not _is_infra_attempt(parsed)
-           for parsed in parsed_list[:-1]):
+    if any(parsed.get("test_status") != "BLOCKED"
+           or not _is_infra_attempt(parsed, attempt_list[index])
+           for index, parsed in enumerate(parsed_list[:-1])):
         return {"test_status": "BLOCKED", "reason_code": "RETRY_NOT_ALLOWED",
                 "attempt_count": attempt_count}
 
@@ -213,7 +224,8 @@ def classify_attempts(attempts: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         None,
     )
     if first_success is not None:
-        if any(_is_infra_attempt(parsed) for parsed in parsed_list[:first_success]):
+        if any(_is_infra_attempt(parsed, attempt_list[index])
+               for index, parsed in enumerate(parsed_list[:first_success])):
             return {
                 "test_status": "FLAKY",
                 "reason_code": "INFRA_FAIL",
@@ -228,8 +240,8 @@ def classify_attempts(attempts: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
 
     # No success at all: count the leading run of retryable infra attempts.
     infra_run = 0
-    for parsed in parsed_list:
-        if _is_infra_attempt(parsed):
+    for index, parsed in enumerate(parsed_list):
+        if _is_infra_attempt(parsed, attempt_list[index]):
             infra_run += 1
         else:
             break

@@ -27,6 +27,15 @@ Key invariants (mirrored from the contract):
   ``malformed_lines``; unknown event types (e.g. ``type=comment``) are
   ignored silently.
 
+Batch scope (``batch_scope=True``) parses one target's attributed stream from a
+multi-target batch process. Batch-level observations (``start``/``done`` and
+unattributed ``error`` events) belong to the batch receipt, never to each
+target, so they are excluded from the stream by ``split_batch_machine_events``.
+Completion is therefore judged by event pairing (``unterminated_tests``)
+instead of the process ``done`` event, and the process exit code is adjudicated
+at batch level (``parse_batch_observation``), not per target. Single-target
+semantics are unchanged.
+
 Python 3.9 stdlib only.
 """
 
@@ -86,6 +95,7 @@ class ParsedResult:
     done_event_seen: bool = False
     process_exit_code: Optional[int] = None
     invalid_events: int = 0
+    unterminated_tests: int = 0
 
     @property
     def actually_run(self) -> int:
@@ -111,6 +121,7 @@ class ParsedResult:
             "done_event_seen": self.done_event_seen,
             "process_exit_code": self.process_exit_code,
             "invalid_events": self.invalid_events,
+            "unterminated_tests": self.unterminated_tests,
             "passed": self.passed,
             "actually_run": self.actually_run,
         }
@@ -128,6 +139,7 @@ def parse_machine_events(
     lines: Sequence[str],
     process_exit_code: Optional[int] = None,
     process_stderr_tail: Optional[str] = None,
+    batch_scope: bool = False,
 ) -> ParsedResult:
     """Parse machine-event lines (one JSON object per line) into ParsedResult.
 
@@ -135,6 +147,12 @@ def parse_machine_events(
     A successful event stream cannot hide a nonzero process exit. Omitting
     the exit code is supported for offline event inspection; execution
     reconciliers must require the actual process receipt before accepting PASS.
+
+    With ``batch_scope=True`` the stream is one target's slice of a multi-target
+    batch process: the batch-level ``done`` event never appears here, so
+    completion is judged by ``testStart``/``testDone`` pairing and the caller
+    must pass no process exit code (it is adjudicated by
+    ``parse_batch_observation`` on the batch receipt).
     """
     executed = 0
     skipped = 0
@@ -290,16 +308,33 @@ def parse_machine_events(
                 interrupted = True
         # start and unknown types (e.g. type=comment) are ignored.
 
-    invalid_events += len(set(test_names) - terminal_ids)
+    unterminated_tests = len(set(test_names) - terminal_ids)
+    if not batch_scope:
+        # Single-target streams keep folding unpaired starts into invalid
+        # events; batch-scope streams surface them as a dedicated signal
+        # because their process-level ``done`` event lives in the batch
+        # receipt, not in the target slice.
+        invalid_events += unterminated_tests
 
     # reason_code decision order (see Step 3 contract); statuses map from §4.1.
+    # In batch scope the process-level ``done`` event lives in the batch
+    # receipt, so "missing done" never fires here; completion is judged by
+    # ``testStart``/``testDone`` pairing instead.
+    runner_died = interrupted or not done_event_seen
     if business_fail:
         # Assertions remain terminal even if the runner subsequently crashes;
         # otherwise an assertion could be retried as an infrastructure fault.
         reason_code = "BUSINESS_ASSERTION_FAIL"
         failure_class = "business"
         test_status = "FAIL"
-    elif interrupted or not done_event_seen:
+    elif batch_scope and unterminated_tests:
+        # The attributed slice ends mid-test: the target's own observation is
+        # truncated (the process died inside it), so this target cannot be
+        # certified; retryable infrastructure, never a silent pass.
+        reason_code = "RUNNER_CRASH"
+        failure_class = "infra"
+        test_status = "BLOCKED"
+    elif runner_died and not batch_scope:
         reason_code = "RUNNER_CRASH"
         failure_class = "infra"
         test_status = "BLOCKED"
@@ -370,4 +405,111 @@ def parse_machine_events(
         done_event_seen=done_event_seen,
         process_exit_code=process_exit_code,
         invalid_events=invalid_events,
+        unterminated_tests=unterminated_tests,
     )
+
+
+@dataclass
+class BatchObservation:
+    """Process-level observations of one multi-target batch execution.
+
+    These facts belong to the batch receipt: they describe the process that
+    carried the targets, never any individual target. ``attributed_failure_targets``
+    and ``attribution_complete`` are filled by the execution runner after
+    parsing every target slice; both are re-derivable from saved evidence, so
+    the summary side can recompute them instead of trusting status fields.
+    """
+
+    process_exit_code: Optional[int] = None
+    done_event_seen: bool = False
+    done_success: Optional[bool] = None
+    interrupted: bool = False
+    unattributed_error_count: int = 0
+    unattributed_test_events: int = 0
+    malformed_lines: int = 0
+    attributed_failure_targets: Optional[List[str]] = None
+    attribution_complete: Optional[bool] = None
+
+    @property
+    def dirty(self) -> bool:
+        """True when the process needs a target-level attribution account."""
+        return bool(
+            (self.process_exit_code is not None and self.process_exit_code != 0)
+            or not self.done_event_seen
+            or self.done_success is not True
+            or self.interrupted
+            or self.unattributed_error_count
+            or self.unattributed_test_events
+            or self.malformed_lines
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "process_exit_code": self.process_exit_code,
+            "done_event_seen": self.done_event_seen,
+            "done_success": self.done_success,
+            "interrupted": self.interrupted,
+            "unattributed_error_count": self.unattributed_error_count,
+            "unattributed_test_events": self.unattributed_test_events,
+            "malformed_lines": self.malformed_lines,
+            "attributed_failure_targets": self.attributed_failure_targets,
+            "attribution_complete": self.attribution_complete,
+        }
+
+
+def parse_batch_observation(
+    lines: Sequence[str],
+    process_exit_code: Optional[int] = None,
+) -> BatchObservation:
+    """Parse the batch-level (unattributed) slice of one batch process.
+
+    ``lines`` are the events ``split_batch_machine_events`` could not attribute
+    to a single target: ``start``, ``done``, stray ``error`` events and any
+    visible test events without a known suite. They are evidence about the
+    process, and a dirty process is only excused when attributed target-level
+    failures explain it (checked by the execution runner and re-verified by
+    the summary side).
+    """
+    observation = BatchObservation(process_exit_code=process_exit_code)
+    test_starts: set = set()
+    for raw in lines:
+        if not isinstance(raw, str):
+            observation.malformed_lines += 1
+            continue
+        text = raw.strip()
+        if not text:
+            continue
+        try:
+            event = json.loads(text)
+        except (ValueError, TypeError):
+            observation.malformed_lines += 1
+            continue
+        if not isinstance(event, dict):
+            observation.malformed_lines += 1
+            continue
+        etype = event.get("type")
+        if etype == "done":
+            if observation.done_event_seen:
+                observation.unattributed_error_count += 1
+            observation.done_event_seen = True
+            if event.get("success") is False:
+                observation.done_success = False
+            elif event.get("success") is not True:
+                observation.interrupted = True
+            else:
+                observation.done_success = True
+        elif etype == "error":
+            observation.unattributed_error_count += 1
+        elif etype in ("testStart",):
+            test_starts.add(event.get("test", {}).get("id") if isinstance(event.get("test"), dict) else None)
+            observation.unattributed_test_events += 1
+        elif etype in ("testDone",):
+            test_id = event.get("testID")
+            observation.unattributed_test_events += 1
+            if test_id in test_starts:
+                test_starts.discard(test_id)
+    # Started-but-unterminated unattributed tests cannot certify anything;
+    # they count as both unattributed events and process anomalies.
+    if test_starts:
+        observation.unattributed_error_count += len(test_starts)
+    return observation

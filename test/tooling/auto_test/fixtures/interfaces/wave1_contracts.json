@@ -47,7 +47,9 @@
       "executed==0 never maps to PASS regardless of exit code",
       "done.success=false + isFailure=true error => FAIL zero-retry",
       "missing done event or error with isFailure=false on loading => RUNNER_CRASH",
-      "retry classification needs attempt sequence keyed by (app_head,backend_head,target_sha,config_sha,fixture_fp,device_fp)"
+      "retry classification needs attempt sequence keyed by (app_head,backend_head,target_sha,config_sha,fixture_fp,device_fp)",
+      "batch scope: a target slice is judged by its own event pairing; the batch-level done event and the process exit code belong to the batch observation (parse_batch_observation), never to a target",
+      "batch scope: an unexplained process anomaly blocks the whole batch as RUNNER_CRASH and stays retryable; an anomaly explained by target-owned failure evidence leaves healthy paired slices untouched"
     ]
   },
   "requirements_policy": {

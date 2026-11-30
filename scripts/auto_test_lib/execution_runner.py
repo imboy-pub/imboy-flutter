@@ -26,7 +26,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from .machine_events import parse_machine_events
+from .machine_events import parse_batch_observation, parse_machine_events
 from .result import classify_attempts, overall_exit_code
 from .w09_fixture import W09Fixture, FixtureFailure, TARGET as W09_TARGET, TARGETS as W09_TARGETS, FIXTURE as W09_FIXTURE
 from .web_control_fixture import WebControlFixture, TARGETS as WEB_CONTROL_TARGETS, FIXTURE as WEB_CONTROL_FIXTURE, PLATFORMS as WEB_CONTROL_PLATFORMS
@@ -40,6 +40,35 @@ IDENTITY = ('id', 'commit', 'profile', 'suite', 'target', 'platform',
 GOOD_UPSTREAM = {'PASS', 'success', 'passed'}
 COUNT_KEYS = ('passed', 'failed', 'skipped', 'executed', 'actually_run')
 HOST_BATCH_MAX_TARGETS = 64
+
+
+def _host_batch_max_targets():
+    """Batch-size ceiling; env override exists for measured sizing experiments."""
+    raw = os.environ.get('IMBOY_EXECUTION_HOST_BATCH_MAX')
+    if not raw:
+        return HOST_BATCH_MAX_TARGETS
+    try:
+        value = int(raw)
+    except ValueError:
+        return HOST_BATCH_MAX_TARGETS
+    return min(max(value, 1), HOST_BATCH_MAX_TARGETS)
+
+
+def _owns_failure_evidence(parsed):
+    """True when a target's own stream carries the failure it is charged with.
+
+    Batch-level process anomalies (exit code, batch ``done``, unattributed
+    errors) never count: they are adjudicated by the batch observation, not
+    owned by any single target. Targets that never started (ZERO_EXECUTED)
+    and all-skip observations are not failure owners either.
+    """
+    if not isinstance(parsed, dict):
+        return False
+    if parsed.get('test_status') == 'FAIL':
+        return True
+    return parsed.get('test_status') == 'BLOCKED' and parsed.get('reason_code') in (
+        'BUSINESS_ASSERTION_FAIL', 'INFRA_FAIL', 'RUNNER_CRASH', 'TEST_ERROR',
+        'INVALID_MACHINE_EVENTS', 'ENV_MISSING')
 
 
 def _write_json(path, value):
@@ -96,23 +125,51 @@ def _verdict(attempts):
     if verdict['test_status'] in ('PASS', 'FLAKY', 'PASS_WITH_SKIPS'):
         # The parser's cached exit code and the process receipt are independent
         # fields. Both must exist and agree; checking just the parsed claim lets
-        # a crash be hidden by an otherwise successful machine stream.
+        # a crash be hidden by an otherwise successful machine stream. Batch
+        # attempts carry the real exit code on the attempt and its attested
+        # batch observation instead of the target-level parsed result.
         for attempt in attempts:
             parsed = attempt.get('parsed', {})
+            observation = attempt.get('batch_observation')
             code = attempt.get('process_exit_code')
-            if (type(code) is not int or type(parsed.get('process_exit_code')) is not int or
-                    not all(isinstance(attempt.get(key), str) and attempt[key].strip()
-                            for key in ('log', 'evidence', 'process_receipt')) or
+            if observation is not None:
+                if (not isinstance(observation, dict) or
+                        type(observation.get('process_exit_code')) is not int or
+                        type(observation.get('attribution_complete')) is not bool):
+                    return dict(verdict, test_status='BLOCKED', reason_code='INCOMPLETE_EVIDENCE')
+                if code != observation['process_exit_code']:
+                    return dict(verdict, test_status='BLOCKED', reason_code='PROCESS_RECEIPT_MISMATCH')
+            elif (type(code) is not int or type(parsed.get('process_exit_code')) is not int):
+                return dict(verdict, test_status='BLOCKED', reason_code='INCOMPLETE_EVIDENCE')
+            if (not all(isinstance(attempt.get(key), str) and attempt[key].strip()
+                        for key in ('log', 'evidence', 'process_receipt')) or
                     not all(isinstance(attempt.get(key), str) and
                             re.fullmatch(r'[a-f0-9]{64}', attempt[key])
                             for key in ('log_sha256', 'evidence_sha256', 'process_receipt_sha256')) or
                     not isinstance(attempt.get('command'), list) or not attempt['command'] or
                     not all(isinstance(arg, str) and arg for arg in attempt['command'])):
                 return dict(verdict, test_status='BLOCKED', reason_code='INCOMPLETE_EVIDENCE')
-            if code != parsed['process_exit_code']:
+            if observation is None and code != parsed['process_exit_code']:
                 return dict(verdict, test_status='BLOCKED', reason_code='PROCESS_RECEIPT_MISMATCH')
+        observation = attempts[-1].get('batch_observation')
         parsed = attempts[-1]['parsed']
-        if (parsed.get('process_exit_code') != 0 or not parsed.get('done_event_seen') or
+        if observation is not None:
+            if observation.get('attribution_complete') is False:
+                # The batch process anomaly could not be charged to any
+                # target: nothing in this batch may claim success.
+                verdict.update(test_status='BLOCKED', reason_code='RUNNER_CRASH')
+            elif (any(type(parsed.get(key)) is not int or parsed[key] < 0
+                      for key in ('executed', 'skipped', 'failed')) or
+                    parsed.get('executed', 0) <= 0 or parsed.get('failed', 0) or
+                    parsed.get('skipped', 0) > parsed.get('executed', 0) or
+                    parsed.get('invalid_events', 0) or parsed.get('unterminated_tests', 0)):
+                verdict.update(test_status='BLOCKED', reason_code='INCOMPLETE_EVIDENCE')
+            elif parsed.get('skipped', 0):
+                verdict.update(test_status='BLOCKED', reason_code='UNEXPECTED_SKIP')
+            elif any(a.get('execution_errors') for a in attempts):
+                reason = next(a['execution_errors'][0] for a in attempts if a.get('execution_errors'))
+                verdict.update(test_status='BLOCKED', reason_code=reason)
+        elif (parsed.get('process_exit_code') != 0 or not parsed.get('done_event_seen') or
                 any(type(parsed.get(key)) is not int or parsed[key] < 0
                     for key in ('executed', 'skipped', 'failed')) or
                 parsed.get('executed', 0) <= 0 or parsed.get('failed', 0) or
@@ -306,8 +363,16 @@ def reconcile(plan, results, upstream=None, *, worker_platform=None, worker_suit
             'status_counts': dict(Counter(r.get('status') for r in rows)), 'results': rows}
 
 
-def split_machine_events(root, targets, lines, aliases=None):
-    """Attribute events by suite.path and test.suiteID, never test-name guessing."""
+def _split_streams(root, targets, lines, aliases=None, *, batch_scope=False):
+    """Attribute events by suite.path and test.suiteID, never test-name guessing.
+
+    Returns ``(streams, batch_lines)``. ``batch_lines`` holds process-level
+    events (``start``/``done``, unattributed ``error`` events and visible test
+    events without a known suite). In single-target scope those lines are part
+    of the target's own observation, so callers merge them back into every
+    stream; in batch scope they stay separate batch evidence and are parsed by
+    ``parse_batch_observation`` instead of being charged to each target.
+    """
     root = Path(root).resolve()
     aliases = aliases or {}
     streams = {target: [] for target in targets}
@@ -347,10 +412,31 @@ def split_machine_events(root, targets, lines, aliases=None):
         elif kind in ('start', 'done') or kind == 'error':
             global_lines.append(raw)
         elif kind in ('testStart', 'testDone'):
-            # A visible case without a known suite cannot certify any target.
-            global_lines.append(json.dumps({'type': 'error', 'message': 'Unattributed machine test event',
-                                            'isFailure': False}))
+            if batch_scope:
+                # Keep the raw event: the batch observation counts it as an
+                # unattributed test event instead of inventing error evidence.
+                global_lines.append(raw)
+            else:
+                # A visible case without a known suite cannot certify any target.
+                global_lines.append(json.dumps({'type': 'error', 'message': 'Unattributed machine test event',
+                                                'isFailure': False}))
+    return streams, global_lines
+
+
+def split_machine_events(root, targets, lines, aliases=None):
+    """Per-target streams including batch-level lines (single-target contract)."""
+    streams, global_lines = _split_streams(root, targets, lines, aliases)
     return {target: stream + global_lines for target, stream in streams.items()}
+
+
+def split_batch_machine_events(root, targets, lines, aliases=None):
+    """Split one multi-target batch into pure target slices plus batch lines.
+
+    The batch-level ``done`` event must never become per-target completion
+    proof, and a process exit code is a fact about the batch, so healthy
+    slices stay unpolluted and unattributable anomalies remain adjudicable.
+    """
+    return _split_streams(root, targets, lines, aliases, batch_scope=True)
 
 
 def _validate_execution_context(value):
@@ -595,8 +681,14 @@ def execute_process(command, env, evidence_dir, *, cwd=None, timeout=900, log_pa
     return _persist_process_receipt(receipt, evidence_dir)
 
 
-def _record_attempt(root, plan, instance, receipt, lines):
-    parsed = parse_machine_events(lines, receipt.get('exit_code')).to_dict()
+def _record_attempt(root, plan, instance, receipt, lines, batch_observation=None):
+    if batch_observation is not None:
+        # Batch slice: completion is judged by event pairing inside the
+        # target's own stream; the process exit code is adjudicated by the
+        # attested batch observation, never folded into the target result.
+        parsed = parse_machine_events(lines, None, batch_scope=True).to_dict()
+    else:
+        parsed = parse_machine_events(lines, receipt.get('exit_code')).to_dict()
     meta = receipt.get('execution_context')
     execution_errors = []
     try:
@@ -642,7 +734,7 @@ def _record_attempt(root, plan, instance, receipt, lines):
     evidence = Path(receipt['machine']).parent / (
         'target-' + hashlib.sha256(instance['id'].encode()).hexdigest()[:20] + '.jsonl')
     evidence.write_text('\n'.join(line.rstrip('\r\n') for line in lines) + '\n', encoding='utf-8')
-    return {'fingerprint': fingerprint, 'parsed': parsed,
+    attempt = {'fingerprint': fingerprint, 'parsed': parsed,
             'instance': json.loads(json.dumps(instance)),
             'execution_context': json.loads(json.dumps(meta)),
             'log': receipt.get('log'), 'log_sha256': receipt.get('log_sha256'),
@@ -658,6 +750,9 @@ def _record_attempt(root, plan, instance, receipt, lines):
             'native_evidence': receipt.get('native_evidence'),
             'native_evidence_sha256': receipt.get('native_evidence_sha256'),
             'related_evidence': related, 'execution_errors': execution_errors}
+    if batch_observation is not None:
+        attempt['batch_observation'] = json.loads(json.dumps(batch_observation))
+    return attempt
 
 
 def _finish(plan, instance, attempts):
@@ -810,11 +905,18 @@ def _check_snapshot(root, plan):
     if not plan.get('source_fingerprint'):
         return None
     from .execution_catalog import build_plan
-    current = build_plan(root, profile=plan['profile'], **plan.get('selectors', {}))
-    matches = (current.get('commit') == plan.get('commit') and
-               current.get('source_fingerprint') == plan['source_fingerprint'] and
+    # A derived re-verification plan must still match the parent snapshot on
+    # the current source, and may only narrow the parent selection.
+    reference = plan['parent'] if plan.get('kind') == 'reverify' else plan
+    current = build_plan(root, profile=reference['profile'], **reference.get('selectors', {}))
+    matches = (current.get('commit') == reference.get('commit') and
+               current.get('source_fingerprint') == reference['source_fingerprint'] and
                [(i['id'], i['selected']) for i in current['instances']] ==
-               [(i['id'], i['selected']) for i in plan['instances']])
+               [(i['id'], i['selected']) for i in reference['instances']])
+    if plan.get('kind') == 'reverify':
+        declared = {i['id']: i['selected'] for i in current['instances']}
+        matches = matches and all(declared.get(i['id']) is True
+                                  for i in plan['instances'] if i.get('selected'))
     return None if matches else 'STALE_PLAN'
 
 
@@ -828,12 +930,33 @@ def _target_hashes(root, instances):
     return result
 
 
+def _adjudicate_batch(observation, attributed):
+    """Decide whether a batch process anomaly is fully charged to targets.
+
+    Clean processes are trivially complete. Dirty ones are only excused when
+    unattributed noise is absent and at least one target's own stream carries
+    failure evidence; otherwise nothing in the batch may claim success.
+    """
+    dirty = ((observation.get('process_exit_code') is not None and observation['process_exit_code'] != 0) or
+             not observation.get('done_event_seen') or
+             observation.get('done_success') is not True or
+             observation.get('interrupted') or
+             observation.get('unattributed_error_count') or
+             observation.get('unattributed_test_events') or
+             observation.get('malformed_lines'))
+    if not dirty:
+        return True
+    return (not (observation.get('unattributed_error_count') or
+                 observation.get('unattributed_test_events') or
+                 observation.get('malformed_lines')) and bool(attributed))
+
+
 def _execution_batches(groups):
     """Bound host process work without changing selected execution identities."""
     for group in groups:
         if not group:
             continue
-        size = HOST_BATCH_MAX_TARGETS if _runner_name(group[0]) == 'flutter-machine' else len(group)
+        size = _host_batch_max_targets() if _runner_name(group[0]) == 'flutter-machine' else len(group)
         for start in range(0, len(group), size):
             yield group[start:start + size]
 
@@ -1051,10 +1174,36 @@ def run_plan(root, plan, artifact_dir, *, env=None, worker_platform=None, covera
                     receipt['coverage_sha256'] = _file_sha256(output / 'lcov.info')
                 if invocation.get('evidence_kind') == 'junit':
                     receipt['lines'] = _patrol_events(adapters, root, invocation, receipt, group[0]['target'])
-                streams = split_machine_events(root, [i['target'] for i in pending], receipt['lines'], aliases)
+                batch_targets = [i['target'] for i in pending]
+                batch_observation = None
+                if runner == 'flutter-machine' and len(pending) > 1:
+                    # A multi-target process is one observation about many
+                    # targets: split it into pure target slices plus batch
+                    # evidence, then adjudicate the process anomaly against
+                    # target-owned failure evidence instead of condemning the
+                    # whole batch with the process exit code.
+                    streams, batch_lines = split_batch_machine_events(root, batch_targets, receipt['lines'], aliases)
+                    observation = parse_batch_observation(batch_lines, receipt.get('exit_code')).to_dict()
+                    attributed = sorted(target for target in batch_targets
+                                        if _owns_failure_evidence(parse_machine_events(
+                                            streams[target], None, batch_scope=True).to_dict()))
+                    observation['attributed_failure_targets'] = attributed
+                    observation['attribution_complete'] = _adjudicate_batch(observation, attributed)
+                    observation_base = Path(receipt['machine']).parent / 'batch-observation'
+                    lines_path = observation_base.with_suffix('.jsonl')
+                    lines_path.write_text('\n'.join(line.rstrip('\r\n') for line in batch_lines) + '\n',
+                                          encoding='utf-8')
+                    meta_path = observation_base.with_suffix('.json')
+                    _write_json(meta_path, observation)
+                    batch_observation = dict(observation)
+                    batch_observation.update({'path': str(meta_path), 'sha256': _file_sha256(meta_path),
+                                              'lines_sha256': _file_sha256(lines_path)})
+                else:
+                    streams = split_machine_events(root, batch_targets, receipt['lines'], aliases)
                 retry = []
                 for instance in pending:
-                    attempt = _record_attempt(root, plan, instance, receipt, streams[instance['target']])
+                    attempt = _record_attempt(root, plan, instance, receipt, streams[instance['target']],
+                                              batch_observation)
                     if not fixture_ok:
                         attempt['execution_errors'].append(fixture_prefix + '_CLEANUP_OR_EXIT_FAILED')
                     if not preparation_ok:
@@ -1062,7 +1211,16 @@ def run_plan(root, plan, artifact_dir, *, env=None, worker_platform=None, covera
                     if instance.get('coverage') and not receipt.get('coverage') and attempt['parsed'].get('test_status') == 'PASS':
                         attempt['execution_errors'].append('MISSING_COVERAGE_RESULT')
                     attempt_records[instance['id']].append(attempt)
-                    if attempt['parsed'].get('failure_class') == 'infra' and attempt['parsed']['test_status'] == 'BLOCKED':
+                    observation = attempt.get('batch_observation')
+                    if (attempt['parsed'].get('failure_class') == 'infra' and
+                            attempt['parsed']['test_status'] == 'BLOCKED'):
+                        retry.append(instance)
+                    elif (observation is not None and
+                          observation.get('attribution_complete') is False):
+                        # Unattributable batch anomaly: the bounded infra retry
+                        # contract applies to every target of this attempt,
+                        # including slices that merely look green — their PASS
+                        # is provisional until the process anomaly is explained.
                         retry.append(instance)
                 pending = retry
                 if not pending:

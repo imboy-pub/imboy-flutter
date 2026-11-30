@@ -29,6 +29,8 @@ def register_cli(subparsers):
         parser.add_argument('--variant', action='append', default=[])
         if command == 'execution-plan':
             parser.add_argument('--output')
+            parser.add_argument('--from-summary', help='Prior execution summary whose uncertified obligations are re-selected')
+            parser.add_argument('--parent-plan', help='Frozen parent plan the re-verification binds to')
         else:
             parser.add_argument('--plan', help='Previously frozen plan; selection flags cannot replace it')
             parser.add_argument('--artifact-dir')
@@ -99,6 +101,73 @@ def artifact_path(value, recorded_root, actual_root):
     return actual
 
 
+def _verify_batch_observation(attempt, observation, receipt, machine_path, payload,
+                              recorded_root, root):
+    """Re-derive a batch attempt's process observation from saved evidence.
+
+    The observation file, its raw batch-lines file and every target slice are
+    digest-pinned artifacts; the summary side recomputes the parsed process
+    facts and the attributed-failure set instead of trusting execution-side
+    status fields. Sibling rows of the same batch (same observation file)
+    carry the slices needed for the attribution cross-check; a partial
+    artifact cannot certify anything and stays blocked.
+    """
+    from .machine_events import parse_batch_observation, parse_machine_events
+    from .execution_runner import _owns_failure_evidence
+    meta_path = artifact_path(observation.get('path'), recorded_root, root)
+    if hashlib.sha256(meta_path.read_bytes()).hexdigest() != observation.get('sha256'):
+        raise ValueError('batch observation digest mismatch')
+    lines_path = artifact_path(str(Path(str(meta_path)).with_suffix('.jsonl')), recorded_root, root)
+    if hashlib.sha256(lines_path.read_bytes()).hexdigest() != observation.get('lines_sha256'):
+        raise ValueError('batch observation lines digest mismatch')
+    batch_lines = lines_path.read_text(encoding='utf-8', errors='replace').splitlines()
+    raw_content = machine_path.read_text(encoding='utf-8', errors='replace').splitlines()
+    available = Counter(line.strip() for line in raw_content if line.strip())
+    for line in batch_lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if not available.get(stripped):
+            raise ValueError('batch observation lines are not a subset of the raw machine stream')
+        available[stripped] -= 1
+    stored = {key: value for key, value in observation.items()
+              if key not in ('path', 'sha256', 'lines_sha256')}
+    recomputed = parse_batch_observation(
+        batch_lines, stored.get('process_exit_code')).to_dict()
+    adjudication = ('attributed_failure_targets', 'attribution_complete')
+    if any(key not in stored for key in recomputed if key not in adjudication):
+        raise ValueError('batch observation is missing parser-derived fields')
+    if {key: stored[key] for key in recomputed if key not in adjudication} != \
+            {key: recomputed[key] for key in recomputed if key not in adjudication}:
+        raise ValueError('batch observation contradicts its saved batch lines')
+    if not isinstance(stored.get('attributed_failure_targets'), list) or \
+            type(stored.get('attribution_complete')) is not bool:
+        raise ValueError('batch observation is missing adjudication fields')
+    if stored.get('process_exit_code') != attempt.get('process_exit_code'):
+        raise ValueError('batch observation exit code contradicts the saved attempt')
+    # Cross-check the derived attribution against every sibling slice saved
+    # in this collection. Missing slices make the attribution unverifiable.
+    attributed = set()
+    for sibling in payload.get('results', []) if isinstance(payload, dict) else []:
+        if not isinstance(sibling, dict) or not isinstance(sibling.get('attempts'), list):
+            continue
+        for sibling_attempt in sibling['attempts']:
+            if not isinstance(sibling_attempt, dict):
+                continue
+            sibling_observation = sibling_attempt.get('batch_observation')
+            if not isinstance(sibling_observation, dict) or \
+                    sibling_observation.get('path') != observation.get('path'):
+                continue
+            slice_path = artifact_path(sibling_attempt.get('evidence'), recorded_root, root)
+            parsed_slice = parse_machine_events(
+                slice_path.read_text(encoding='utf-8', errors='replace').splitlines(),
+                None, batch_scope=True).to_dict()
+            if _owns_failure_evidence(parsed_slice):
+                attributed.add(sibling['target'])
+    if sorted(attributed) != sorted(stored.get('attributed_failure_targets') or []):
+        raise ValueError('batch attribution contradicts the saved target slices')
+
+
 def verify_result_files(row, payload, candidate):
     """Successful receipts need the actual downloaded files, not just path strings."""
     if row.get('status') not in ('PASS', 'FLAKY', 'PASS_WITH_SKIPS') and not row.get('attempts'):
@@ -159,8 +228,15 @@ def verify_result_files(row, payload, candidate):
             machine = artifact_path(receipt.get('machine'), recorded_root, root)
             if hashlib.sha256(machine.read_bytes()).hexdigest() != receipt.get('machine_sha256'):
                 raise ValueError('raw machine stream digest mismatch')
-            parsed = parse_machine_events(resolved['evidence'].read_text(encoding='utf-8').splitlines(),
-                                          attempt['process_exit_code']).to_dict()
+            observation = attempt.get('batch_observation')
+            if observation is not None:
+                _verify_batch_observation(attempt, observation, receipt, machine, payload,
+                                          recorded_root, root)
+                parsed = parse_machine_events(resolved['evidence'].read_text(encoding='utf-8').splitlines(),
+                                              None, batch_scope=True).to_dict()
+            else:
+                parsed = parse_machine_events(resolved['evidence'].read_text(encoding='utf-8').splitlines(),
+                                              attempt['process_exit_code']).to_dict()
             if parsed != attempt.get('parsed'):
                 raise ValueError('parsed result differs from collected machine events')
             for evidence in attempt.get('related_evidence', []):
@@ -277,19 +353,86 @@ def load_gates(paths, plan):
     return gates
 
 
+#: Attribution buckets for CI summaries. Every status/reason pair maps to one
+#: bucket; leftovers fall into "other" so nothing can silently disappear.
+ATTRIBUTION_BUCKETS = (
+    ('business_assertion', {'BUSINESS_ASSERTION_FAIL'}),
+    ('timeout_infra', {'INFRA_FAIL', 'INFRA_RETRY_EXHAUSTED', 'RUNNER_TIMEOUT'}),
+    ('process_crash', {'RUNNER_CRASH'}),
+    ('not_executed', {'ZERO_EXECUTED', 'MISSING_RESULT', 'ALL_SKIPPED', 'PLANNED'}),
+    ('environment', {'ENV_MISSING'}),
+    ('evidence_fault', {'INCOMPLETE_EVIDENCE', 'INVALID_MACHINE_EVENTS',
+                        'ARTIFACT_EVIDENCE_MISSING_OR_INVALID', 'PROCESS_RECEIPT_MISMATCH',
+                        'RESULT_COUNT_MISMATCH', 'STALE_PLAN_RESULT', 'RESULT_INSTANCE_MISMATCH',
+                        'MISSING_COVERAGE_RESULT', 'PRODUCT_EVIDENCE_MISSING'}),
+)
+
+
+def attribution_breakdown(rows):
+    """Bucket every non-PASS obligation by its failure attribution."""
+    buckets = Counter()
+    details = []
+    for row in rows:
+        if row.get('status') == 'PASS':
+            continue
+        reason = str(row.get('reason_code') or row.get('status') or 'UNKNOWN')
+        for name, codes in ATTRIBUTION_BUCKETS:
+            if reason in codes:
+                buckets[name] += 1
+                break
+        else:
+            buckets['other'] += 1
+        if row.get('status') == 'FAIL':
+            attempts = row.get('attempts') or []
+            first = ((attempts[0].get('parsed') or {}).get('first_failure') or {}) if attempts else {}
+            command = (attempts[-1].get('command') or []) if attempts else []
+            repro = ' '.join(str(part) for part in command[:3] + [row.get('target', '')]) if command else ''
+            details.append({'target': row.get('target'), 'reason_code': reason,
+                            'first_failure': first, 'repro': repro,
+                            'attempt_count': len(attempts)})
+    return {'buckets': dict(buckets), 'business_failures': details}
+
+
 def print_summary(summary):
     status = summary.get('status', summary.get('test_status', 'BLOCKED'))
     rows = summary.get('results', [])
     counts = Counter(row.get('status', 'UNKNOWN') for row in rows)
+    breakdown = attribution_breakdown(rows)
     print(json.dumps({'status': status, 'reason_code': summary.get('reason_code'),
-                      'counts': dict(counts), 'exit_code': summary.get('exit_code')}, ensure_ascii=False))
+                      'counts': dict(counts), 'exit_code': summary.get('exit_code'),
+                      'scope': summary.get('scope'),
+                      'complete_regression': summary.get('complete_regression', False),
+                      'attribution': breakdown}, ensure_ascii=False))
     if os.environ.get('GITHUB_STEP_SUMMARY'):
+        partial = summary.get('scope') == 'reverify' or not summary.get('complete_regression', False)
+        headline = 'Partial reconciliation — never claim a full regression pass' if partial else 'Full regression'
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as stream:
-            stream.write(f'## Test reconciliation: {status}\n\n')
+            stream.write(f'## Test reconciliation: {status} ({headline})\n\n')
             stream.write('Planning and static inventory checks are separate from executed test evidence.\n\n')
             for name, count in sorted(counts.items()):
                 stream.write(f'- {name}: {count}\n')
-            stream.write('\n')
+            stream.write('\n### Failure attribution\n\n')
+            stream.write('| bucket | targets |\n|---|---|\n')
+            for name, count in sorted(breakdown['buckets'].items()):
+                stream.write(f'| {name} | {count} |\n')
+            if breakdown['business_failures']:
+                stream.write('\n### Business failures (first evidence, deterministic repro)\n\n')
+                for item in breakdown['business_failures'][:20]:
+                    attempt_note = f' (attempt {item["attempt_count"]})' if item['attempt_count'] > 1 else ''
+                    message = str((item.get('first_failure') or {}).get('message') or '').strip().splitlines()
+                    stream.write(f'- `{item["target"]}`{attempt_note} — {item["reason_code"]}\n')
+                    if message:
+                        stream.write(f'  - {message[0][:300]}\n')
+                    if item.get('repro'):
+                        stream.write(f'  - repro: `{item["repro"]}`\n')
+            stream.write('\n### Targeted re-verification\n\n')
+            stream.write('```bash\n')
+            stream.write('python3 scripts/auto_test.py execution-plan '
+                         '--from-summary <summary.json> --parent-plan <plan.json> --output reverify-plan.json\n')
+            stream.write('python3 scripts/auto_test.py execution-run --plan reverify-plan.json --artifact-dir ... \n')
+            stream.write('```\n\n')
+            stream.write('A reverify summary is partial by contract (`scope: reverify`, '
+                         '`complete_regression: false`); only a fresh full plan certifies full regression.\n\n')
 
 
 def coverage_metrics(path, minimum):
@@ -370,6 +513,84 @@ def validate_saved_plan(root, plan, catalog):
     return plan
 
 
+def _parent_plan_digest(parent):
+    return hashlib.sha256(json.dumps(parent, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def build_reverify_plan(root, args, catalog):
+    """Derive a machine-readable re-verification plan from a prior summary.
+
+    The plan re-selects exactly the obligations the parent run could not
+    certify (FAIL/BLOCKED/FLAKY/never-executed) on the same frozen source.
+    Identity is bound to the parent plan digest; a source change invalidates
+    the parent snapshot instead. The scope stays ``reverify`` with
+    ``full_regression`` false, so no summary can present it as a full pass.
+    """
+    if not getattr(args, 'from_summary', None) or not getattr(args, 'parent_plan', None):
+        raise ValueError('--from-summary requires --parent-plan (and vice versa)')
+    if args.platform or args.product_profile or args.suite or args.target or args.variant or args.profile != 'pr':
+        raise ValueError('--from-summary cannot be combined with selection arguments')
+    parent = read_json(args.parent_plan)
+    validate_saved_plan(root, parent, catalog)
+    summary = read_json(args.from_summary)
+    for key in ('commit', 'profile', 'source_fingerprint'):
+        if summary.get(key) != parent.get(key):
+            raise ValueError(f'REVERIFY_SOURCE_MISMATCH: summary {key} differs from the parent plan; '
+                             'fix the source and run a fresh full plan instead')
+    instances, selected_ids = [], []
+    for row in parent.get('instances', []):
+        item = dict(row)
+        reported = next((candidate for candidate in (summary.get('results') or [])
+                         if isinstance(candidate, dict) and candidate.get('id') == row.get('id')), None)
+        status = (reported or {}).get('status', 'MISSING_RESULT')
+        if row.get('selected') and status != 'PASS':
+            selected_ids.append(row['id'])
+        else:
+            item['selected'] = False
+        instances.append(item)
+    if not selected_ids:
+        raise ValueError('EMPTY_REVERIFY_PLAN: the parent summary certifies every obligation')
+    return dict(parent, kind='reverify', scope='reverify', full_regression=False,
+                instances=instances, parent=parent,
+                reverify={'parent_plan_sha256': _parent_plan_digest(parent),
+                          'from_summary': str(args.from_summary),
+                          'selected_instance_ids': selected_ids})
+
+
+def validate_reverify_plan(root, plan, catalog):
+    """Execute-side validation of a derived re-verification plan.
+
+    The parent snapshot is regenerated from the checked-out source exactly
+    like a fresh plan; the derived subset may only narrow that snapshot and
+    must never mutate instance contracts or claim full regression.
+    """
+    parent = plan.get('parent')
+    if not isinstance(parent, dict):
+        raise ValueError('REVERIFY_PLAN_INVALID: missing parent plan')
+    validate_saved_plan(root, parent, catalog)
+    for key in ('commit', 'profile', 'source_fingerprint', 'gates'):
+        if plan.get(key) != parent.get(key):
+            raise ValueError(f'REVERIFY_PLAN_{key.upper()}_MISMATCH')
+    if plan.get('scope') != 'reverify' or plan.get('full_regression'):
+        raise ValueError('REVERIFY_PLAN_MUST_STAY_PARTIAL')
+    if (plan.get('reverify') or {}).get('parent_plan_sha256') != _parent_plan_digest(parent):
+        raise ValueError('REVERIFY_PARENT_BINDING_MISMATCH')
+    parent_by_id = {i['id']: i for i in parent['instances']}
+    if len(parent_by_id) != len(parent['instances']) or \
+            {i['id'] for i in plan['instances']} != set(parent_by_id):
+        raise ValueError('REVERIFY_INSTANCE_SET_MISMATCH')
+    for item in plan['instances']:
+        source = parent_by_id[item['id']]
+        strip = lambda row: {key: value for key, value in row.items() if key != 'selected'}
+        if strip(item) != strip(source):
+            raise ValueError('REVERIFY_INSTANCE_MUTATION: ' + item['id'])
+        if item.get('selected') and not source.get('selected'):
+            raise ValueError('REVERIFY_SELECTION_EXPANDS_PARENT: ' + item['id'])
+    if not any(i.get('selected') for i in plan['instances']):
+        raise ValueError('EMPTY_REVERIFY_PLAN')
+    return plan
+
+
 def run_cli(args, root: Path, reports: Path):
     from . import execution_catalog as catalog
     try:
@@ -410,7 +631,10 @@ def run_cli(args, root: Path, reports: Path):
             return code
         if args.command == 'execution-summary':
             from .execution_runner import reconcile
-            plan = validate_saved_plan(root, read_json(args.plan), catalog)
+            loaded = read_json(args.plan)
+            plan = (validate_reverify_plan(root, loaded, catalog)
+                    if isinstance(loaded, dict) and loaded.get('kind') == 'reverify'
+                    else validate_saved_plan(root, loaded, catalog))
             from .execution_gates import merge_gate_statuses
             upstream = merge_gate_statuses(load_gates(args.results, plan), upstream_statuses(args.upstream, args.upstream_env))
             for gate in plan.get('gates', []):
@@ -436,10 +660,23 @@ def run_cli(args, root: Path, reports: Path):
                 path.write_text(catalog.render_catalog_markdown(ownership, plan, catalog.load_contract(root)), encoding='utf-8')
             print('Static ownership valid; no business tests executed. ' + json.dumps(ownership['counts'], ensure_ascii=False))
             return 0
+        if getattr(args, 'from_summary', None) or getattr(args, 'parent_plan', None):
+            plan = build_reverify_plan(root, args, catalog)
+            if args.output:
+                write_json(Path(args.output), plan)
+                selected = sum(bool(row.get('selected')) for row in plan['instances'])
+                print(f'REVERIFY PLANNED: {selected} of {len(plan["instances"])} instances; '
+                      f'partial scope bound to parent plan {plan["reverify"]["parent_plan_sha256"][:12]}. {args.output}')
+            else:
+                print(json.dumps(plan, indent=2, ensure_ascii=False))
+            return 0
         if getattr(args, 'plan', None):
             if args.platform or args.product_profile or args.suite or args.target or args.variant or args.profile != 'pr':
                 raise ValueError('--plan cannot be combined with selection arguments')
-            plan = validate_saved_plan(root, read_json(args.plan), catalog)
+            loaded = read_json(args.plan)
+            plan = (validate_reverify_plan(root, loaded, catalog)
+                    if isinstance(loaded, dict) and loaded.get('kind') == 'reverify'
+                    else validate_saved_plan(root, loaded, catalog))
         else:
             plan = catalog.build_plan(root, profile=args.profile,
                                       platforms=args.platform or None, products=args.product_profile or None,
