@@ -14,6 +14,7 @@ import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/plugins/contracts/message_type_plugin.dart';
 import 'package:imboy/service/message_type_constants.dart';
+import 'package:imboy/service/message_type_normalizer.dart';
 import 'package:imboy/theme/default/app_colors.dart';
 import 'package:imboy/theme/default/font_types.dart';
 import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart';
@@ -25,13 +26,47 @@ class LocationMessageBuilder extends StatefulWidget {
 
   final void Function()? onPlay;
 
+  /// 缩略图 ImageProvider 注入点（测试/A4 覆写用）；缺省
+  /// `cachedImageProvider(thumb, w: 屏宽)` 走 view_url 授权缓存加载。
+  final ImageProvider<Object>? thumbnailProvider;
+
+  /// 地图选择弹层回调注入点；缺省 [LocationMessageBuilderState._showMapsSheet]
+  /// （map_launcher 地图选择/打开）。
+  final void Function(BuildContext context, CustomMessage msg)? onShowMapsSheet;
+
   const LocationMessageBuilder({
     super.key,
     required this.user,
     this.message,
     this.info,
     this.onPlay,
+    this.thumbnailProvider,
+    this.onShowMapsSheet,
   });
+
+  /// Chat Core 消息类型对接工厂（A05）。
+  ///
+  /// `flyer_chat_location_message` 包移除后，位置消息在 Chat Core 侧仍是
+  /// `CustomMessage`（msg_type=location，wire format / metadata 不变）。
+  /// A4 未来如需独立的 `locationMessageBuilder` 分支（或 customMessageBuilder
+  /// 之外的注册路径），调用本工厂即可；非位置消息返回 null，调用方继续走
+  /// 其它分支。UI 逻辑不重写，仍由 [LocationMessageBuilder] 承载。
+  static LocationMessageBuilder? fromChatCoreMessage(
+    Message message,
+    User user,
+  ) {
+    if (message is! CustomMessage) {
+      return null;
+    }
+    final msgType = MessageTypeNormalizer.renderType(
+      effectiveMsgType: message.metadata?['effective_msg_type']?.toString(),
+      rawMsgType: message.metadata?['msg_type']?.toString(),
+    );
+    if (msgType != MessageType.location) {
+      return null;
+    }
+    return LocationMessageBuilder(message: message, user: user);
+  }
 
   @override
   LocationMessageBuilderState createState() => LocationMessageBuilderState();
@@ -191,7 +226,9 @@ class LocationMessageBuilderState extends State<LocationMessageBuilder> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           GestureDetector(
-            onTap: () => _showMapsSheet(context, msg),
+            onTap: () => widget.onShowMapsSheet != null
+                ? widget.onShowMapsSheet!(context, msg)
+                : _showMapsSheet(context, msg),
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: 12.0,
@@ -235,10 +272,12 @@ class LocationMessageBuilderState extends State<LocationMessageBuilder> {
                 children: [
                   OctoImage(
                     fit: BoxFit.cover,
-                    image: cachedImageProvider(
-                      thumb,
-                      w: MediaQuery.of(context).size.width,
-                    ),
+                    image:
+                        widget.thumbnailProvider ??
+                        cachedImageProvider(
+                          thumb,
+                          w: MediaQuery.of(context).size.width,
+                        ),
                     errorBuilder: (context, error, stacktrace) => Container(
                       color: isDark
                           ? AppColors.placeholderSurfaceDark
