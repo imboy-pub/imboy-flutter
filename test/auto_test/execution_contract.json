@@ -4227,6 +4227,12 @@
         "Bare test() entrypoints without the integration binding cannot report results under flutter-device (flutter test --machine -d), so the honest ownership is the host unit suite, matching the classifier's own host-Dart fallback and the existing host-suite override precedent for integration_test/ paths.",
         "The previous file header claimed a real-device window and the platform native KDF branch; both claims were stale (KDF is pure-Dart PBKDF2) and the header was corrected in the same change."
       ]
+    },
+    "test/__init__.py": {
+      "kind": "driver",
+      "basis": [
+        "Package marker so CPython stdlib 'test' does not shadow the repo test/ package for 'python3 -m unittest test.tooling.*'; contains no test declarations and is inert to flutter test."
+      ]
     }
   },
   "profiles": {
