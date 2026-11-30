@@ -29,6 +29,10 @@ import 'package:imboy/modules/customer_service/infrastructure/cs_asset_put_trans
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:imboy/component/http/http_client.dart';
+import 'package:imboy/service/asset_url_resolver.dart' show S3DirectHttp;
+
+import 'cs_s3_direct_fixture.dart';
+
 import 'package:imboy/modules/customer_service/domain/cs_seat_session_machine.dart';
 import 'package:imboy/modules/customer_service/domain/cs_session_flow.dart';
 import 'package:imboy/modules/customer_service/infrastructure/cs_api.dart';
@@ -106,16 +110,11 @@ class _RouteAdapter implements HttpClientAdapter {
     }
     final (status, body) = _match(options.uri.toString());
     if (status == 200 && options.uri.path.endsWith('/content')) {
-      final bytes = utf8.encode(body['payload'] as String);
-      return ResponseBody.fromBytes(
-        bytes,
-        200,
-        headers: {
-          'x-asset-id': [options.uri.path.split('/').reversed.elementAt(1)],
-          'x-asset-sha256': [sha256.convert(bytes).toString()],
-          'content-length': ['${bytes.length}'],
-          'content-type': ['application/octet-stream'],
-        },
+      // V3 直连（合同 B01 §1）：content 端点改发 grant envelope，字节经
+      // S3DirectHttp 无凭据直取（夹具按 URL 返回）。
+      return csAssetGrantResponse(
+        options.uri.path.split('/').reversed.elementAt(1),
+        utf8.encode(body['payload'] as String),
       );
     }
     final payload = body['payload'];
@@ -194,6 +193,8 @@ CsSessionFlow newFlow({
 
 void main() {
   setUp(() async {
+    installCsS3DirectFixture();
+    addTearDown(() => S3DirectHttp.adapterOverride = null);
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
     await StorageService.init();

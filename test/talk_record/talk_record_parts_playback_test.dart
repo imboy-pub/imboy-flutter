@@ -541,4 +541,182 @@ void main() {
       await expectLater(gateway.openTicket('123'), throwsStateError);
     },
   );
+
+  group('V3 direct presigned parts (B08)', () {
+    final futureSec =
+        DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch ~/
+        1000;
+
+    test(
+      'presigned part URLs and int expires_at (contract B01 §1) accepted',
+      () async {
+        final api = _Api();
+        final direct =
+            'https://s3.example.test/bucket/tr/aac_0.aac'
+            '?X-Amz-Algorithm=AWS4-HMAC-SHA256'
+            '&X-Amz-Credential=ak%2F20261130%2Fgarage%2Fs3%2Faws4_request'
+            '&X-Amz-Signature=aa';
+        final direct2 = direct.replaceAll('aac_0', 'aac_1');
+        when(() => api.playbackParts('123')).thenAnswer(
+          (_) async => {
+            'record_id': '123',
+            // 合同新增键：expires_at = unix 秒 int。
+            'expires_at': futureSec,
+            'parts': [
+              {'seq': 0, 'offset_ms': 0, 'duration_ms': 1000, 'url': direct},
+              {
+                'seq': 1,
+                'offset_ms': 1000,
+                'duration_ms': 1500,
+                'url': direct2,
+              },
+            ],
+          },
+        );
+        final ticket = await TalkRecordApiPartsPlaybackGateway(api)
+            .openTicket('123');
+        expect(ticket.parts.map((p) => p.url), [direct, direct2]);
+        expect(ticket.expiresAt.millisecondsSinceEpoch ~/ 1000, futureSec);
+      },
+    );
+
+    test(
+      'cross-sequence presigned part (path mismatch) is still rejected',
+      () async {
+        final api = _Api();
+        when(() => api.playbackParts('123')).thenAnswer(
+          (_) async => {
+            'record_id': '123',
+            'expires_at': futureSec,
+            'parts': [
+              {
+                'seq': 0,
+                'offset_ms': 0,
+                'duration_ms': 1000,
+                'url':
+                    'https://s3.example.test/b/a?X-Amz-Algorithm=x'
+                    '&X-Amz-Credential=c&X-Amz-Signature=s',
+              },
+            ],
+          },
+        );
+        await expectLater(
+          TalkRecordApiPartsPlaybackGateway(api).openTicket('123'),
+          throwsStateError,
+        );
+      },
+    );
+  });
+
+  group('V3 Range failure resume by playback position (contract B01 §3)', () {
+    test(
+      'expired-ticket failure re-mints and resumes at current position',
+      () async {
+        final p = container.read(talkRecordPlayerProvider.notifier);
+        // parts TTL 30s < renewLead 60s → 打开后票据立即处于续签窗口，
+        // 播放器 4xx/源失败按「URL 失效」签名处理。
+        parts.ttl = const Duration(seconds: 30);
+        parts.singlePart = true;
+        p.attach(
+          recordId: '123',
+          durationMs: 1000,
+          playbackAllowed: true,
+          useParts: true,
+        );
+        await p.play();
+        expect(parts.calls, 1);
+        expect(backend.activeUrl, 'first');
+        // 模拟播放器已推进 + 源失败（直连 presigned 400 "Date is too old"）。
+        backend.events.add(
+          const TalkRecordPlayerBackendState(
+            positionMs: 320,
+            playing: true,
+            failed: true,
+          ),
+        );
+        await pumpEventQueue();
+        // 自动恢复：重新 openTicket → 按当前位置热载 → 继续播放，无 failure。
+        expect(parts.calls, 2);
+        expect(container.read(talkRecordPlayerProvider).failure, isFalse);
+        expect(container.read(talkRecordPlayerProvider).playing, isTrue);
+        // resume 位置：全局 320ms → 单段内 320ms。
+        expect(backend.loads.last, ('first', 320));
+        expect(backend.plays, greaterThanOrEqualTo(2));
+      },
+    );
+
+    test(
+      'fresh-ticket failure keeps stop semantics (no auto re-mint)',
+      () async {
+        final p = container.read(talkRecordPlayerProvider.notifier);
+        parts.ttl = const Duration(minutes: 5);
+        parts.singlePart = true;
+        p.attach(
+          recordId: '123',
+          durationMs: 1000,
+          playbackAllowed: true,
+          useParts: true,
+        );
+        await p.play();
+        expect(parts.calls, 1);
+        backend.events.add(
+          const TalkRecordPlayerBackendState(
+            positionMs: 100,
+            playing: true,
+            failed: true,
+          ),
+        );
+        await pumpEventQueue();
+        // 新鲜票据上的失败（撤权断流/解码错误）不自动重 mint。
+        expect(parts.calls, 1);
+        expect(container.read(talkRecordPlayerProvider).failure, isTrue);
+        // 手动重试仍可用。
+        await p.play();
+        expect(parts.calls, 2);
+      },
+    );
+
+    test(
+      'auto-resume budget is bounded and reset by user interaction',
+      () async {
+        final p = container.read(talkRecordPlayerProvider.notifier);
+        parts.ttl = const Duration(seconds: 30);
+        parts.singlePart = true;
+        p.attach(
+          recordId: '123',
+          durationMs: 1000,
+          playbackAllowed: true,
+          useParts: true,
+        );
+        await p.play();
+        // 让 openTicket 在恢复时失败 → 自动恢复走停止路径。
+        parts.fail = true;
+        backend.events.add(
+          const TalkRecordPlayerBackendState(
+            positionMs: 300,
+            playing: true,
+            failed: true,
+          ),
+        );
+        await pumpEventQueue();
+        expect(container.read(talkRecordPlayerProvider).failure, isTrue);
+        parts.fail = false;
+        // 预算耗尽后的失败不触发自动恢复（calls 保持 2）。
+        parts.ttl = const Duration(seconds: 30);
+        backend.events.add(
+          const TalkRecordPlayerBackendState(
+            positionMs: 300,
+            playing: false,
+            failed: true,
+          ),
+        );
+        await pumpEventQueue();
+        expect(parts.calls, 2);
+        // 用户交互（play）重置预算 → 恢复可用。
+        await p.play();
+        expect(parts.calls, 3);
+        expect(container.read(talkRecordPlayerProvider).failure, isFalse);
+      },
+    );
+  });
 }
