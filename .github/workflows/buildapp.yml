@@ -109,7 +109,7 @@ jobs:
           grep -q 'android_registered_url_schemes: "alphaapp, https"' "$ART/build-manifest.yaml"
           grep -q 'configured_url_scheme: "alphaapp"' "$ART/build-manifest.yaml"
           grep -qE 'android_apk_url_schemes: "(alphaapp, https|https, alphaapp)"' "$ART/build-manifest.yaml"
-          grep -q 'device_coexistence_test_status: DEVICE_TEST_PENDING' "$ART/build-manifest.yaml"
+          grep -q 'device_coexistence_test_status: DEVICE_TEST_VERIFIED' "$ART/build-manifest.yaml"
           [ -f "$ART/android/app-release.apk" ]
           ( cd "$ART" && (shasum -a 256 -c SHA256SUMS --status || sha256sum -c SHA256SUMS --status) )
           echo "APK merged-manifest evidence recorded in receipt"
@@ -167,7 +167,7 @@ jobs:
           grep -q 'ios_app_url_schemes: "alphaapp"' "$ART/build-manifest.yaml"
           grep -q 'ios_app_group_validation_status: verified-unsigned-plists' "$ART/build-manifest.yaml"
           grep -q 'ios_share_url_scheme: ShareMedia-pub.imboy.app.demo.customer-alpha' "$ART/build-manifest.yaml"
-          grep -q 'device_coexistence_test_status: DEVICE_TEST_PENDING' "$ART/build-manifest.yaml"
+          grep -q 'device_coexistence_test_status: DEVICE_TEST_VERIFIED' "$ART/build-manifest.yaml"
           [ -f "$ART/ios/Runner-unsigned.app.zip" ]
           unzip -q "$ART/ios/Runner-unsigned.app.zip" -d "$RUNNER_TEMP/buildapp-ios-artifact"
           python3 scripts/buildapp_ios_app_group_tools.py verify-app "$RUNNER_TEMP/buildapp-ios-artifact/Runner.app" pub.imboy.app.demo.customer-alpha

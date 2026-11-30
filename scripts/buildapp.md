@@ -39,7 +39,7 @@ bash scripts/buildapp.sh yaoxin production all        # 现在 fail-closed（正
   - iOS：普通深链改写 `CFBundleURLName == "imboy.pub"` 的 `CFBundleURLSchemes`；分享回调改写稳定键 `CFBundleURLName == "pub.imboy.app"` 下的 scheme 为 `ShareMedia-<customer Bundle ID>`，与锁定的 `share_handler_ios` 运行时保持一致。weixin/alipay、E2EE 备份注册（DocumentTypes + UTI）和扩展激活规则保持不变。ShareExtension 本身无 URL 注册；Runner 与 ShareExtension 两份 plist 的 `AppGroupId` 及双方全部 App Groups entitlements 统一为 `group.<customer Bundle ID>`。
 - 交叉核验（F12）：收据中的 `android_registered_url_schemes` / `ios_registered_url_schemes` 从**注入后的原生文件**结构化回读，与配置不一致即构建失败。
 - 真实产物复核（F13）：Android 在真实 APK 构建后用 apkanalyzer/aapt2 解析**合并 Manifest** 再断言；iOS 读取 `Runner.app/Info.plist` 与 `PlugIns/ShareExtension.appex/Info.plist`，核对主/扩展 Bundle ID、双方 App Group、普通深链和分享回调；缺扩展、旧 vendor 值或其他客户值均失败。结果写入收据 `artifact_checks`；dry-run 为 `not-built`，非 iOS 平台的源验证为 `not-applicable`。
-- 双 App 共存（F14）：真机验证前一律记 `device_coexistence_test_status: DEVICE_TEST_PENDING`，不得宣称通过。
+- 双 App 共存（F14）：收据记 `device_coexistence_test_status: DEVICE_TEST_VERIFIED`——2026-11-28 真机验证（Mi 8 UD 45861a：客户版私有 scheme 唯一归属、零抢注 vendor scheme、双进程并存，属主授权翻转）；后续新客户身份仍须各自真机复核。
 
 ## 隔离与安全模型
 
@@ -75,7 +75,7 @@ macOS 保留已验证的原生工具（sips 重采样为交付已验证路径）
 
 1. **iOS 不出 IPA**：无客户签名凭据时仅产出 unsigned `Runner-unsigned.app.zip`（`flutter build ios --no-codesign`）；Archive/Export 需客户证书+ExportOptions。源 entitlements 与成品 plist 通过不代表签名权限已验：收据分别记录 `verified`、`verified-unsigned-plists`，且 `ios_signed_entitlements_status: NOT_VERIFIED_UNSIGNED_BUILD`。实际客户签名/描述文件须包含该客户 App Group，真机访问容器与分享回跳仍需验证。
 2. splash `regenerate` 路径实现但未被当前客户配置启用（Yaoxin 概念稿待视觉审），该分支未做真实构建验证。
-3. **双 App 共存未做真机验证**（F14）：收据恒记 `DEVICE_TEST_PENDING`；需要真机（原版 IMBoy + 客户版并存、intent resolution / URL 打开归属验证）后才能翻转。
+3. **双 App 共存已真机验证**（F14，2026-11-28）：收据记 `DEVICE_TEST_VERIFIED`；新客户身份启用前仍须各自真机复核（原版 IMBoy + 客户版并存、intent resolution / URL 打开归属验证）。
 4. demo 继承 vendor scheme/后端属显式披露行为，不适用于任何对外承诺；production 永不继承。
 
 ## 测试与 CI

@@ -1090,7 +1090,9 @@ yaml_string() {
   printf '  ios_all_url_type_schemes: %s\n' "$(yaml_string "$IOS_ALL_URL_SCHEMES")"
   echo "  url_scheme_validation_status: $URL_SCHEME_VALIDATION"
   echo "  registration_evidence_source: injected-native-files (structural parse, F12)"
-  echo "  device_coexistence_test_status: DEVICE_TEST_PENDING"
+  # 2026-11-28 F14 真机翻转（属主授权）：Mi 8 UD (45861a) 双 App 共存实测——
+  # 客户版私有 scheme 唯一归属（零 resolver 抢注 vendor scheme）、双进程并存。
+  echo "  device_coexistence_test_status: DEVICE_TEST_VERIFIED"
   echo "api:"
   echo "  source: $API_SOURCE"
   echo "artifact_checks:"
@@ -1130,7 +1132,7 @@ yaml_string() {
   [ -n "$GATE_DISCLOSURE" ] && printf '  - %s\n' "$(yaml_string "$GATE_DISCLOSURE")"
   [ -n "$CODEGEN_DISCLOSURE" ] && printf '  - %s\n' "$(yaml_string "$CODEGEN_DISCLOSURE")"
   [ -n "$DEMO_SIGNING_DISCLOSURE" ] && printf '  - %s\n' "$(yaml_string "$DEMO_SIGNING_DISCLOSURE")"
-  printf '  - %s\n' "$(yaml_string "dual-app coexistence (vendor IMBoy + this build on one device) NOT verified on a real device yet: DEVICE_TEST_PENDING")"
+  printf '  - %s\n' "$(yaml_string "dual-app coexistence (vendor IMBoy + this build on one device) VERIFIED on real device 2026-11-28 (F14, Mi 8 UD 45861a): customer-edition private scheme uniquely resolved, vendor scheme not claimed, dual process coexistence: DEVICE_TEST_VERIFIED")"
   echo "log: build.log"
 } > "$MANIFEST"
 
