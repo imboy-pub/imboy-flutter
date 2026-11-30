@@ -22,6 +22,9 @@ Map<String, dynamic> archiveRowToOfflineShape(Map<String, dynamic> row) {
   }
 
   if (type == 'C2G') {
+    out.remove('offline_edit');
+    final edit = _groupEditArchiveMarker(row);
+    if (edit != null) out['offline_edit'] = edit;
     final to = out['to'];
     if (to == null || to.toString().isEmpty) {
       final gid = row['group_id'];
@@ -32,3 +35,21 @@ Map<String, dynamic> archiveRowToOfflineShape(Map<String, dynamic> row) {
   }
   return out;
 }
+
+Object? _groupEditArchiveMarker(Map<String, dynamic> row) =>
+    switch (row['history_action']) {
+      'group_edit' => true,
+      'group_edit_revoked' => 'revoked',
+      'group_edit_skipped' => 'skipped',
+      _ => null,
+    };
+
+bool _isGroupArchiveRevokeControl(Map<String, dynamic> row) => const {
+  'group_revoke_action',
+  'group_revoke_skipped',
+}.contains(row['history_action']);
+
+bool _requiresGroupArchive(Map<String, dynamic> row) =>
+    _isGroupArchiveRevokeControl(row) ||
+    (row['type'] == 'C2G' &&
+        (row['history_action'] == 'revoke' || row.containsKey('offline_edit')));

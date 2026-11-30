@@ -163,6 +163,7 @@ class MessageQueryReader {
     String? senderId,
     DateTime? startDate,
     DateTime? endDate,
+    Transaction? txn,
   }) async {
     page = page > 1 ? page : 1;
     int offset = (page - 1) * size;
@@ -212,7 +213,8 @@ class MessageQueryReader {
 
     func_helper.iPrint('searchLeading_tag query started');
 
-    List<Map<String, dynamic>> maps = await db.query(
+    final query = txn?.query ?? db.query;
+    final maps = await query(
       tableName,
       columns: _readColumns,
       where: where,

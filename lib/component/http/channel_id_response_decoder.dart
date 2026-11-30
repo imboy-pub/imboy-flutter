@@ -17,6 +17,8 @@ enum ChannelResponseShape {
   groupNotice,
   groupWorkspace,
   groupSocket,
+  groupQuotePayload,
+  groupHistory,
   trustSocket,
   deviceKeySocket,
   offline,
@@ -188,7 +190,27 @@ class _Scanner {
       // 在解码前保真，否则读侧 _requireReadOwner 因 V8 舍入 mismatch
       // 丢弃同步帧（未读不收敛）。
       final offlineReadSync = offlineAction == 'message_read_sync';
-      final selected = shape == ChannelResponseShape.conversation
+      final selected = shape == ChannelResponseShape.groupQuotePayload
+          ? _matches(path, const ['quote_msg', 'id'])
+          : shape == ChannelResponseShape.groupHistory
+          ? _matches(path, const [
+                  'payload',
+                  'messages',
+                  '*',
+                  'payload',
+                  'quote_msg',
+                  'id',
+                ]) ||
+                _matches(path, const [
+                  'payload',
+                  'messages',
+                  '*',
+                  'payload',
+                  'payload',
+                  'quote_msg',
+                  'id',
+                ])
+          : shape == ChannelResponseShape.conversation
           ? _matches(path, const ['payload', '*', 'conversation_id']) ||
                 ['list', 'items', 'rows'].any(
                   (list) =>
@@ -226,7 +248,16 @@ class _Scanner {
               'denied_user_id',
             ].any((key) => _matches(path, ['payload', 'list', '*', key]))
           : shape == ChannelResponseShape.offline
-          ? ['c2c', 'c2g'].any(
+          ? _matches(path, const [
+                  'payload',
+                  'c2g',
+                  'list',
+                  '*',
+                  'payload',
+                  'quote_msg',
+                  'id',
+                ]) ||
+                ['c2c', 'c2g'].any(
                   (kind) => ['from', 'to'].any(
                     (key) =>
                         _matches(path, ['payload', kind, 'list', '*', key]),
@@ -340,7 +371,11 @@ class _Scanner {
                   'publisher_id',
                 ].any((key) => _matches(path, ['payload', key])) ||
                 _matches(path, const ['from']) ||
-                _matches(path, const ['to'])
+                _matches(path, const ['to']) ||
+                (_matches(path, const ['payload', 'quote_msg', 'id']) &&
+                    decoded is Map &&
+                    decoded['type'] == 'C2G' &&
+                    decoded['msg_type'] == 'quote')
           : isGroup
           ? groupKeys.any(
                   (key) =>

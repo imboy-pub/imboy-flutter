@@ -1,11 +1,133 @@
 part of 'offline_message_writer.dart';
 
+bool _hasGroupArchiveControl(Map<String, dynamic> row) => const {
+  'group_revoke_action',
+  'group_revoke_skipped',
+}.contains(row['history_action']);
+
+/// Validate the whole page before any terminal facts are written.
+(Map<String, _C2gArchiveRevoke>, Set<String>) _validateGroupArchiveRevokes(
+  List<Map<String, dynamic>> rows,
+  String owner,
+  GroupArchiveScope? scope, {
+  required bool offline,
+}) {
+  final revokes = <String, _C2gArchiveRevoke>{};
+  final skipped = <String>{};
+  final plainIds = <String>{};
+  for (final row in rows) {
+    final id = (row['msg_id'] ?? row['id']).toString();
+    final marker = row['history_action'];
+    final archiveControl = _hasGroupArchiveControl(row);
+    if (offline && archiveControl) {
+      throw const FormatException('Unexpected group archive control');
+    }
+    final isProjection = offline
+        ? row.containsKey('offline_terminal')
+        : archiveControl ||
+              (row['type']?.toString().toUpperCase() == 'C2G' &&
+                  marker == 'revoke');
+    if (!isProjection) {
+      plainIds.add(id);
+      continue;
+    }
+    if (revokes.containsKey(id) || skipped.contains(id)) {
+      throw const FormatException('Duplicate group terminal delivery');
+    }
+    if (marker == 'group_revoke_skipped') {
+      _validateSkippedGroupRevoke(row, scope);
+      skipped.add(id);
+    } else {
+      revokes[id] = _C2gArchiveRevoke.parse(
+        row,
+        id,
+        owner,
+        scope,
+        offline: offline,
+      );
+    }
+  }
+  if (plainIds.any((id) => revokes.containsKey(id) || skipped.contains(id))) {
+    throw const FormatException('Conflicting group terminal delivery');
+  }
+  return (revokes, skipped);
+}
+
+void _validateSkippedGroupRevoke(
+  Map<String, dynamic> row,
+  GroupArchiveScope? scope,
+) {
+  final id = row['msg_id'];
+  if (scope == null ||
+      row['type'] != 'C2G' ||
+      row['to']?.toString() != scope.groupId ||
+      id is! String ||
+      id.isEmpty ||
+      MessageModel.parseConvSeq(row['conv_seq']) == null ||
+      row['msg_type'] != 'custom' ||
+      !_isPlainArchiveEnvelope(row['e2ee']) ||
+      _archivePayload(row['payload'])?.isEmpty != true) {
+    throw const FormatException('Invalid skipped group revoke');
+  }
+}
+
+/// Keep the page's order when otherwise tied on the conversation head time.
+List<InsertedOfflineMessage> _archivePageArrivals(
+  List<Map<String, dynamic>> rows,
+  List<InsertedOfflineMessage> regular,
+  List<InsertedOfflineMessage> terminal,
+) {
+  if (terminal.isEmpty) return regular;
+  final pending = {
+    for (final message in regular.followedBy(terminal)) message.id: message,
+  };
+  return [
+    for (final row in rows)
+      ?pending.remove((row['msg_id'] ?? row['id']).toString()),
+  ];
+}
+
+Future<void> _saveGroupRevokeFacts(
+  Transaction txn,
+  String owner,
+  Map<String, _C2gArchiveRevoke> deliveries,
+  Map<String, String> updatedArchive,
+) async {
+  for (final entry in deliveries.entries) {
+    final revoke = entry.value;
+    await GroupRevokeFacts.record(
+      txn,
+      ownerDigest: owner,
+      groupId: revoke.groupId,
+      sourceId: revoke.sourceId,
+      sender: revoke.from,
+      revokedAt: revoke.revokedAt,
+      actionId: revoke.isActionOnly ? entry.key : null,
+    );
+    await GroupEditVersions.discardPending(txn, (
+      owner: owner,
+      group: revoke.groupId,
+      sender: revoke.from,
+      source: revoke.sourceId,
+    ));
+    final replies = await OfflineMessagePayload.redactStoredGroupQuotes(
+      txn,
+      revoke.sourceId,
+      revoke.conversationKey,
+    );
+    for (final reply in replies) {
+      updatedArchive[reply] = revoke.conversationKey;
+    }
+  }
+}
+
 /// 离线会话落库（自 OfflineMessageWriter 抽出的扩展，行为与调用方零变更）
 extension OfflineMessageWriterPersist on OfflineMessageWriter {
   Future<List<ConversationModel>> _persistOfflineConversations(
     List<InsertedOfflineMessage> inserted,
     Transaction txn, {
     required bool historyImport,
+    required bool actionRecovery,
   }) async {
     final conversations = <ConversationModel>[];
     final conversationRepo = ConversationRepo();
@@ -28,7 +150,13 @@ extension OfflineMessageWriterPersist on OfflineMessageWriter {
           currentUid: currentUid,
         ),
       );
-      agg.observe(msg, currentConversationUk3);
+      agg.observe(
+        msg,
+        currentConversationUk3,
+        trackUnread:
+            !(msg.type == 'C2G' &&
+                IMBoyMessageStatus.isRevokedStatus(msg.status)),
+      );
     }
 
     for (final agg in convAgg.values) {
@@ -90,8 +218,8 @@ extension OfflineMessageWriterPersist on OfflineMessageWriter {
           lastMsgId: latest.id,
           lastTime: latest.createdAt,
           lastMsgStatus: latest.status, // 传递消息状态
-          unreadNum: agg.unreadDelta, // 使用计算出的未读数
-          mentionUnread: agg.mentionDelta, // C7-β
+          unreadNum: actionRecovery ? 0 : agg.unreadDelta,
+          mentionUnread: actionRecovery ? 0 : agg.mentionDelta,
           payload: {},
           isShow: 1,
         );
@@ -162,4 +290,81 @@ extension OfflineMessageWriterPersist on OfflineMessageWriter {
     }
     return conversations;
   }
+}
+
+Future<ConversationModel?> _existingOfflineConversation(
+  Transaction txn,
+  Map<String, Object?> row,
+) async {
+  // 从已持久化的信封确定会话，重投数据不能覆盖原消息的会话归属。
+  final type = row[MessageColumns.type]?.toString() ?? '';
+  final sender = row[MessageColumns.from]?.toString() ?? '';
+  final recipient = row[MessageColumns.to]?.toString() ?? '';
+  final peer = type == 'C2G' || sender == UserRepoLocal.to.currentUid
+      ? recipient
+      : sender;
+  if (peer.isEmpty) return null;
+  return ConversationRepo().findByPeerId(type, peer, txn: txn);
+}
+
+Future<bool> _upgradeFailedMegolmArchive(
+  Transaction txn,
+  String tableName,
+  String msgId,
+  Map<String, Object?> existing,
+  Map<String, dynamic> incoming,
+) async {
+  Map<String, dynamic>? decodeMap(dynamic raw) {
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    if (raw is! String || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  final placeholder = decodeMap(existing[MessageColumns.payload]);
+  final raw = placeholder?['_e2ee_raw'];
+  final original = raw is Map ? Map<String, dynamic>.from(raw) : null;
+  final originalE2ee = decodeMap(original?['e2ee']);
+  final incomingE2ee = decodeMap(incoming['e2ee']);
+  if (placeholder?['_e2ee_failed'] != true ||
+      original == null ||
+      originalE2ee?['protocol'] != 'megolm' ||
+      incomingE2ee?['protocol'] != 'megolm') {
+    return false;
+  }
+  final originalMetadata = originalE2ee!;
+  final incomingMetadata = incomingE2ee!;
+
+  bool same(dynamic a, dynamic b) => a?.toString() == b?.toString();
+  final immutableMatch =
+      same(original['id'] ?? original['msg_id'], msgId) &&
+      same(original['from'], incoming['from']) &&
+      same(original['to'], incoming['to']) &&
+      same(original['type'], incoming['type']) &&
+      same(original['msg_type'], incoming['msg_type']) &&
+      same(original['payload'], incoming['payload']) &&
+      same(originalMetadata['gid'], incomingMetadata['gid']) &&
+      same(originalMetadata['session_id'], incomingMetadata['session_id']);
+  final rawSeq = incoming['conv_seq'];
+  final convSeq = rawSeq is int
+      ? rawSeq
+      : int.tryParse(rawSeq?.toString() ?? '');
+  if (!immutableMatch || convSeq == null || convSeq <= 0) return false;
+
+  incomingMetadata.remove('_archive_conv_seq');
+  incomingMetadata['_archive_conv_seq'] = convSeq;
+  final updated = await txn.update(
+    tableName,
+    {
+      MessageColumns.payload: incoming['payload'],
+      MessageColumns.e2ee: jsonEncode(incomingMetadata),
+    },
+    where: '${MessageColumns.id} = ?',
+    whereArgs: [msgId],
+  );
+  return updated == 1;
 }

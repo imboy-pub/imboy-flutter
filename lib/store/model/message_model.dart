@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_chat_core/flutter_chat_core.dart';
+import 'package:imboy/component/http/channel_id_response_decoder.dart';
 import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/service/message_type_normalizer.dart';
@@ -305,7 +306,6 @@ class MessageModel {
     Map<String, dynamic> data, {
     bool fromLocalStore = false,
   }) {
-    // 解析 type
     final type = parseModelString(
       data[MessageColumns.type],
       defaultValue: 'C2C',
@@ -318,12 +318,10 @@ class MessageModel {
     final msgType = parseModelNullableString(data['msg_type']);
     final action = parseModelNullableString(data['action']); // ✅ 所有类型都读取 action
 
-    // 解析 e2ee 字段（仅 C2C/C2G 有）
     Map<String, dynamic>? e2eeData;
     if (type != 'S2C' && data['e2ee'] != null) {
       if (data['e2ee'] is String) {
         final e2eeStr = data['e2ee'] as String;
-        // 检查字符串非空后再解析
         if (e2eeStr.isNotEmpty) {
           try {
             e2eeData = jsonDecode(e2eeStr) as Map<String, dynamic>?;
@@ -347,22 +345,24 @@ class MessageModel {
     // 不能把它改成空 Map，否则读取路径会误判为明文消息。
     dynamic p;
     final rawPayload = data[MessageColumns.payload];
-    if ((rawPayload == null || rawPayload == '') &&
-        e2eeData != null &&
-        e2eeData.isNotEmpty) {
-      p = rawPayload ?? '';
-    } else if (rawPayload == null || rawPayload == "") {
-      p = <String, dynamic>{};
+    if (rawPayload == null || rawPayload == '') {
+      p = e2eeData?.isNotEmpty == true
+          ? (rawPayload ?? '')
+          : <String, dynamic>{};
     } else if (rawPayload is String) {
-      // 尝试解析为 JSON
       try {
-        p = jsonDecode(rawPayload);
+        p = jsonDecode(
+          type == 'C2G' && msgType == 'quote'
+              ? rewriteChannelIds(
+                  rawPayload,
+                  ChannelResponseShape.groupQuotePayload,
+                )
+              : rawPayload,
+        );
       } catch (e) {
         // 如果解析失败，保持为 String（可能是加密数据）
         p = rawPayload;
       }
-    } else if (rawPayload is Map<String, dynamic>) {
-      p = rawPayload;
     } else {
       p = rawPayload;
     }

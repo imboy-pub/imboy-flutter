@@ -118,79 +118,127 @@ Future<bool> _processMessageInBackground(
     // 在事务内确认新行后才插入并增加未读，重复投递保留已存本地状态。
     // exclusive:true 走全局 _dbLock.synchronized，串行化所有并发 _processMessageInBackground。
     var historyQueued = false;
-    final (ConversationModel savedConv, bool isNewRow) = await service
-        ._conversationRepo
-        .runInTransaction((txn) async {
-          // The initial receive lookup is outside this transaction. Another
-          // delivery may have committed since then; never overwrite its local
-          // read/revoke/encryption state or its conversation preview.
-          final existing = await repo.find(msgId, txn: txn);
-          if (existing != null) {
-            // A racing PFv3 placeholder still needs authenticated recovery
-            // before the receive caller marks its crypto inbox complete.
-            if (tempMsg.e2ee?['meta_version'] == 3 &&
-                payload['_e2ee_v3_verified'] == true) {
-              final recovered = await service._materializeExistingInbound(
-                data,
-                payload,
-                repo,
-                txn,
-                () {
-                  if (!authSessionReader.isCurrent(notificationSession)) {
-                    throw StateError('inbound recovery session changed');
-                  }
-                },
-              );
-              if (recovered) {
-                historyQueued = await service._queueRecoveredNativeHistory(
-                  data,
-                  repo,
-                  txn,
-                  notificationSession,
-                  notificationOwner,
-                );
+    final (
+      ConversationModel savedConv,
+      bool isNewRow,
+    ) = await service._conversationRepo.runInTransaction((txn) async {
+      final hidden = await repo.localHideRequiresPfv3(msgId, txn: txn);
+      if (hidden != null) {
+        if ((hidden || tempMsg.e2ee?['meta_version'] == 3) &&
+            !protectedHistorySource) {
+          throw StateError('Hidden PFv3 delivery not verified');
+        }
+        return (conv, false);
+      }
+
+      if (await _groupRevokeFact(msg, notificationOwner, executor: txn)) {
+        final rawEncryption = data['e2ee'];
+        if (payload['_e2ee_failed'] == true ||
+            (tempMsg.e2ee?['meta_version'] == 3 && !protectedHistorySource) ||
+            (rawEncryption != null &&
+                rawEncryption.toString().isNotEmpty &&
+                tempMsg.e2ee == null) ||
+            !ownsNotification()) {
+          throw StateError('Revoked delivery moved or was not verified');
+        }
+        return (conv, false);
+      }
+
+      // The initial receive lookup is outside this transaction. Another
+      // delivery may have committed since then; never overwrite its local
+      // read/revoke/encryption state or its conversation preview.
+      final existing = await repo.find(msgId, txn: txn);
+      if (existing != null) {
+        // A racing PFv3 placeholder still needs authenticated recovery
+        // before the receive caller marks its crypto inbox complete.
+        if (tempMsg.e2ee?['meta_version'] == 3 &&
+            payload['_e2ee_v3_verified'] == true) {
+          final recovered = await service._materializeExistingInbound(
+            data,
+            payload,
+            repo,
+            txn,
+            notificationOwner,
+            () {
+              if (!authSessionReader.isCurrent(notificationSession)) {
+                throw StateError('inbound recovery session changed');
               }
-            }
-            // Like the receive preflight's duplicate branch, no conversation
-            // metadata or UI is emitted for an already-persisted message.
-            return (conv, false);
-          }
-          await repo.insert(msg, txn: txn);
-          if (chatType == 'C2C' && protectedHistorySource) {
-            historyQueued = await recordAcceptedPersonalHistoryC2cText(
-              transaction: txn,
-              session: notificationSession,
-              owner: notificationOwner,
-              message: msg,
-              sequence: msg.convSeq,
+            },
+          );
+          if (recovered) {
+            historyQueued = await service._queueRecoveredNativeHistory(
+              data,
+              repo,
+              txn,
+              notificationSession,
+              notificationOwner,
             );
           }
-
-          // 会话元数据 upsert；未读计数交由下方的新消息增量更新。
-          final convResult = await service._conversationRepo.save(
-            conv,
-            txn: txn,
-            autoIncrement: false,
+        }
+        // Like the receive preflight's duplicate branch, no conversation
+        // metadata or UI is emitted for an already-persisted message.
+        return (conv, false);
+      }
+      final safePayload = await _groupQuoteWithRevokedSourceRemoved(
+        msg,
+        notificationOwner,
+        payload,
+        executor: txn,
+      );
+      if (!identical(safePayload, payload)) msg.payload = safePayload;
+      if (chatType == 'C2G' &&
+          msgContentType == 'text' &&
+          (msg.e2ee == null || msg.e2ee!.isEmpty)) {
+        final edit = await GroupEditVersions.takePending(txn, (
+          owner: notificationOwner.storageDigest,
+          group: msg.toId,
+          sender: msg.fromId,
+          source: msgId,
+        ), originalSequence: msg.convSeq);
+        if (edit != null) {
+          msg.payload = GroupEditVersions.applyPendingPayload(
+            safePayload,
+            edit,
           );
+          conv.subtitle = edit.text;
+        }
+      }
+      await repo.insert(msg, txn: txn);
+      if (chatType == 'C2C' && protectedHistorySource) {
+        historyQueued = await recordAcceptedPersonalHistoryC2cText(
+          transaction: txn,
+          session: notificationSession,
+          owner: notificationOwner,
+          message: msg,
+          sequence: msg.convSeq,
+        );
+      }
 
-          // 仅新消息增加未读 / @ 未读。
-          if (unreadIncrement > 0 || mentionIncrement > 0) {
-            await service._conversationRepo.incrementUnread(
-              convResult.id,
-              txn: txn,
-              unreadDelta: unreadIncrement,
-              mentionDelta: mentionIncrement,
-            );
-          }
+      // 会话元数据 upsert；未读计数交由下方的新消息增量更新。
+      final convResult = await service._conversationRepo.save(
+        conv,
+        txn: txn,
+        autoIncrement: false,
+      );
 
-          // convResult 可能因 upsert 更新了字段，重新读出最新快照供 UI 使用
-          final fresh = await service._conversationRepo.findByPeerId(
-            conv.type,
-            conv.peerId.toString(),
-            txn: txn,
-          );
-          return (fresh ?? convResult, true);
-        });
+      // 仅新消息增加未读 / @ 未读。
+      if (unreadIncrement > 0 || mentionIncrement > 0) {
+        await service._conversationRepo.incrementUnread(
+          convResult.id,
+          txn: txn,
+          unreadDelta: unreadIncrement,
+          mentionDelta: mentionIncrement,
+        );
+      }
+
+      // convResult 可能因 upsert 更新了字段，重新读出最新快照供 UI 使用
+      final fresh = await service._conversationRepo.findByPeerId(
+        conv.type,
+        conv.peerId.toString(),
+        txn: txn,
+      );
+      return (fresh ?? convResult, true);
+    });
     committed = true;
     if (kDebugMode) {
       iPrint('🔍 [DEBUG] 消息保存完成: msgType=${msg.msgType}, isNewRow=$isNewRow');
@@ -210,7 +258,24 @@ Future<bool> _processMessageInBackground(
       return true;
     }
 
-    if (!ownsNotification()) return true;
+    Future<bool> mayPublish() async {
+      if (!ownsNotification()) return false;
+      if (chatType != 'C2C' && chatType != 'C2G') return true;
+      if (await repo.localHideRequiresPfv3(msgId) != null ||
+          await _groupRevokeFact(msg, notificationOwner)) {
+        return false;
+      }
+      if (chatType == 'C2G') {
+        final stored = await repo.find(msgId);
+        if (stored == null ||
+            IMBoyMessageStatus.isRevokedStatus(stored.status)) {
+          return false;
+        }
+      }
+      return ownsNotification();
+    }
+
+    if (!await mayPublish()) return true;
 
     // 单一来源：以会话快照统一同步会话与提醒，避免局部字段漂移
     service._conversationNotifier.applyConversationSnapshot(savedConv);
@@ -219,7 +284,7 @@ Future<bool> _processMessageInBackground(
     // Trigger UI update again to show complete peer info
     AppEventBus.fireData(savedConv);
     final tMsg = await msg.toTypeMessage();
-    if (!ownsNotification()) return true;
+    if (!await mayPublish()) return true;
     AppEventBus.fireData(tMsg);
 
     // BUG#148 接线：新消息 @ 当前用户时广播 NewMentionEvent，驱动
@@ -270,6 +335,7 @@ Future<bool> _processMessageInBackground(
         conversationUk3: savedConv.uk3,
         peerId: peerInfo['peerId'] ?? '',
         chatType: chatType,
+        isStillEligible: chatType == 'C2G' ? mayPublish : null,
       );
     }
 
@@ -298,3 +364,41 @@ bool _ownsMessageSession(
     authSessionReader.isCurrent(session) &&
     !authSessionReader.transitionFailed &&
     AccountLocalTaskOwner.capture(uid: session.uid) == owner;
+
+Future<bool> _groupRevokeFact(
+  MessageModel message,
+  AccountLocalTaskOwner owner, {
+  DatabaseExecutor? executor,
+}) async {
+  if (message.type != 'C2G' || message.toId.isEmpty || message.fromId.isEmpty) {
+    return false;
+  }
+  final db = executor ?? await SqliteService.to.db;
+  return db != null &&
+      await GroupRevokeFacts.read(
+            db,
+            ownerDigest: owner.storageDigest,
+            groupId: message.toId,
+            sourceId: message.id,
+            sender: message.fromId,
+          ) !=
+          null;
+}
+
+Future<Map<String, dynamic>> _groupQuoteWithRevokedSourceRemoved(
+  MessageModel message,
+  AccountLocalTaskOwner owner,
+  Map<String, dynamic> payload, {
+  DatabaseExecutor? executor,
+}) async {
+  if (message.type != 'C2G' || message.msgType != 'quote') return payload;
+  final db = executor ?? await SqliteService.to.db;
+  return OfflineMessagePayload.redactQuoteForStoredSource(
+    db,
+    payload,
+    message.conversationUk3,
+    group: true,
+    ownerDigest: owner.storageDigest,
+    groupId: message.toId,
+  );
+}

@@ -29,7 +29,8 @@ Future<bool> _writeOfflineBatch(
     final ordinaryMessages = <Map<String, dynamic>>[];
     for (final msg in processedMessages) {
       requireCurrent();
-      if (!MessageOfflineService.requiresSecureReceivePath(msg)) {
+      if ((type == 'C2G' && msg.containsKey('offline_terminal')) ||
+          !MessageOfflineService.requiresSecureReceivePath(msg)) {
         ordinaryMessages.add(msg);
         continue;
       }
@@ -55,11 +56,19 @@ Future<bool> _writeOfflineBatch(
     Object? ordinaryFailure;
     StackTrace? ordinaryFailureStack;
     if (ordinaryMessages.isNotEmpty) {
+      final terminalPage =
+          type == 'C2G' &&
+          ordinaryMessages.any(
+            (msg) =>
+                msg.containsKey('offline_terminal') ||
+                msg.containsKey('offline_edit'),
+          );
       requireCurrent();
       try {
         final ids = await MessageRepo(tableName: MessageRepo.getTableName(type))
             .batchInsertOfflineMessages(
               ordinaryMessages,
+              requireGroupOfflineCurrent: terminalPage ? requireCurrent : null,
               onS2CMessage: (msgData) async {
                 // 处理 S2C 消息
                 await MessageS2CService.switchS2C(
@@ -69,6 +78,17 @@ Future<bool> _writeOfflineBatch(
               },
             );
         requireCurrent();
+        if (terminalPage && kIsWeb) {
+          final session = authSessionReader.current;
+          final db = await SqliteService.to.db;
+          requireCurrent();
+          if (db == null) throw StateError('Group offline storage unavailable');
+          await durableBrowserAccountDatabase(
+            db,
+            databaseName: SqliteService.databaseNameForUid(session.uid),
+          );
+          requireCurrent();
+        }
         ordinaryAckIds.addAll(ids ?? <String>[]);
       } on Object catch (e, stack) {
         requireCurrent();

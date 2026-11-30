@@ -1,6 +1,13 @@
 import 'package:imboy/store/model/message_model.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
+/// Binds a terminal group projection to the authenticated history request.
+typedef GroupArchiveScope = ({
+  String groupId,
+  String? memberGenerationId,
+  void Function() requireCurrent,
+});
+
 /// 消息仓储端口 / Message repository port（T4.4a，务实 port 方向 A）。
 ///
 /// **架构决策（2026-06-01，T4.4 定方向 A 务实 port）**：本端口**有意允许**签名
@@ -94,6 +101,7 @@ abstract interface class MessageRepository {
     List<Map<String, dynamic>> messages, {
     Future<void> Function(Map<String, dynamic>)? onS2CMessage,
     bool trustedArchive = false,
+    GroupArchiveScope? groupArchive,
   });
 
   /// 计算与某用户的消息数量。

@@ -4,6 +4,7 @@ import 'package:flutter_chat_core/flutter_chat_core.dart';
 import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/assets.dart' show AssetsService;
 import 'package:imboy/service/e2ee/attachment_open_registry.dart';
 import 'package:imboy/service/e2ee/attachment_opener.dart';
@@ -174,9 +175,15 @@ extension MessageModelMapper on MessageModel {
   Future<Message> _toTypeMessage() async {
     // WebSocket API v2.0: payload 可能是 Map 或 String（E2EE 场景）
     final checkQuote = type == 'C2C' && msgType == MessageType.quote;
-    final quoteSession = checkQuote ? UserRepoLocal.to : null;
+    final checkGroupQuote = type == 'C2G' && msgType == MessageType.quote;
+    final quoteSession = checkQuote || checkGroupQuote
+        ? UserRepoLocal.to
+        : null;
     final quoteOwner = quoteSession?.currentUid;
     final quoteGeneration = quoteSession?.sessionGeneration;
+    final groupOwner = checkGroupQuote
+        ? AccountLocalTaskOwner.capture(uid: quoteOwner)
+        : null;
     Map<String, dynamic> payloadData;
 
     final localPayload = await loadLocalAttachmentPayload(this);
@@ -295,13 +302,17 @@ extension MessageModelMapper on MessageModel {
           quoteOwner?.isNotEmpty == true &&
           quoteSession.currentUid == quoteOwner &&
           quoteSession.sessionGeneration == quoteGeneration &&
-          !quoteSession.isClearingSession;
+          !quoteSession.isClearingSession &&
+          (groupOwner == null || groupOwner == AccountLocalTaskOwner.capture());
       try {
         final database = current() ? await SqliteService.to.db : null;
         payloadData = await OfflineMessagePayload.redactQuoteForStoredSource(
           current() ? database : null,
           payloadData,
           conversationUk3,
+          group: checkGroupQuote,
+          ownerDigest: groupOwner?.storageDigest,
+          groupId: groupOwner == null ? null : toId,
         );
       } on Object {
         payloadData = OfflineMessagePayload.withoutQuoteSnapshot(payloadData);

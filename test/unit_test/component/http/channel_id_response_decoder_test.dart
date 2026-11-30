@@ -4,6 +4,12 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/component/http/channel_id_response_decoder.dart';
 
+import 'package:imboy/service/websocket_message_parser.dart';
+
+import 'package:imboy/store/model/message_model.dart';
+
+import 'package:imboy/store/repository/offline_message_payload.dart';
+
 class _Adapter implements HttpClientAdapter {
   @override
   Future<ResponseBody> fetch(
@@ -43,6 +49,52 @@ class _Adapter implements HttpClientAdapter {
 }
 
 void main() {
+  test('group quotes keep exact source ID across cached and wire paths', () {
+    const sourceId = '1817128709888509001';
+    const payload =
+        '{"quote_msg":{"id":$sourceId,"text":"original","created_at":42},'
+        '"quote_text":"reply"}';
+    final row = MessageModel.fromJson({
+      'id': '1817128709888509002',
+      'type': 'C2G',
+      'msg_type': 'quote',
+      'payload': payload,
+    }, fromLocalStore: true);
+    final wire = parseWebSocketMessage(
+      '{"type":"C2G","msg_type":"quote","payload":$payload}',
+    );
+    final offline = jsonDecode(
+      rewriteChannelIds(
+        '{"payload":{"c2g":{"list":[{"payload":$payload}]}}}',
+        ChannelResponseShape.offline,
+      ),
+    )['payload']['c2g']['list'][0]['payload'];
+    final history = jsonDecode(
+      rewriteChannelIds(
+        '{"payload":{"messages":[{"payload":$payload},'
+        '{"payload":{"payload":$payload}}]}}',
+        ChannelResponseShape.groupHistory,
+      ),
+    )['payload']['messages'];
+    final trustedArchive = OfflineMessagePayload.decode({
+      'type': 'C2G',
+      'msg_type': 'quote',
+      'payload': payload,
+    }, trustedArchive: true);
+    for (final value in [
+      row.payloadMap,
+      wire['payload'],
+      offline,
+      history[0]['payload'],
+      history[1]['payload']['payload'],
+      trustedArchive.payload,
+    ]) {
+      expect(value['quote_msg']['id'], sourceId);
+      expect(value['quote_msg']['created_at'], 42);
+      expect(value['quote_text'], 'reply');
+    }
+  });
+
   test('login rewrites only top-level payload identity numbers', () {
     const wire =
         '{"code":0,"payload":{"uid":9007199254740993,'

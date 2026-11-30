@@ -187,6 +187,65 @@ void main() {
     },
   );
 
+  test('an ineligible queued group message never reaches the plugin', () async {
+    await StorageService.to.setString(Keys.currentUid, accountA.uid);
+    initializing = Completer<void>();
+    releaseInitialization = Completer<void>();
+    var eligible = true;
+    final pending = expectLater(
+      service.showMessageNotification(
+        senderName: 'Synthetic group',
+        content: 'Original message',
+        conversationUk3: 'C2G:synthetic',
+        peerId: 'synthetic-group',
+        chatType: 'C2G',
+        isStillEligible: () async => eligible,
+      ),
+      throwsA(isA<AccountLocalTaskCancelledException>()),
+    );
+    await initializing!.future.timeout(const Duration(seconds: 5));
+    eligible = false;
+    releaseInitialization!.complete();
+    await pending;
+    expect(calls, isNot(contains('show')));
+    expect(active, isEmpty);
+
+    eligible = true;
+    await service.showMessageNotification(
+      senderName: 'Synthetic group',
+      content: 'New message',
+      conversationUk3: 'C2G:synthetic',
+      peerId: 'synthetic-group',
+      chatType: 'C2G',
+      isStillEligible: () async => eligible,
+    );
+    expect(active, hasLength(1));
+  });
+
+  test('an ineligible group message is cancelled after plugin write', () async {
+    await StorageService.to.setString(Keys.currentUid, accountA.uid);
+    showing = Completer<void>();
+    release = Completer<void>();
+    var eligible = true;
+    final pending = expectLater(
+      service.showMessageNotification(
+        senderName: 'Synthetic group',
+        content: 'Original message',
+        conversationUk3: 'C2G:synthetic',
+        peerId: 'synthetic-group',
+        chatType: 'C2G',
+        isStillEligible: () async => eligible,
+      ),
+      throwsA(isA<AccountLocalTaskCancelledException>()),
+    );
+    await showing!.future.timeout(const Duration(seconds: 5));
+    eligible = false;
+    release!.complete();
+    await pending;
+    expect(calls, containsAllInOrder(['show', 'cancel']));
+    expect(active, isEmpty);
+  });
+
   test('a rejected cancellation reports failure and allows retry', () async {
     await StorageService.to.setString(Keys.currentUid, accountA.uid);
     await service.show(id: 7, title: 'Synthetic', body: 'Notification');

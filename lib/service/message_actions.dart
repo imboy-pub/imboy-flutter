@@ -1,12 +1,22 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:dio/dio.dart' show CancelToken;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:imboy/component/http/http_client.dart';
+import 'package:imboy/component/http/http_response.dart';
+import 'package:imboy/page/chat/chat/services/chat_archive_service.dart'
+    show archiveRowToOfflineShape;
+import 'package:imboy/service/browser_attachment_durability.dart';
+import 'package:imboy/store/api/msg_api.dart';
 
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/service/message.dart';
 import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/service/message_preview_text.dart';
 import 'package:imboy/service/sqlite.dart';
+import 'package:imboy/service/account_local_task_registry.dart';
+import 'package:imboy/store/repository/offline_message_writer.dart'
+    show readC2cArchiveEdit, recordC2cArchiveEdit;
 import 'package:xid/xid.dart';
 
 import 'package:imboy/component/helper/datetime.dart';
@@ -17,6 +27,8 @@ import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:imboy/store/repository/contact_repo_sqlite.dart';
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
+import 'package:imboy/store/repository/group_edit_versions.dart';
+import 'package:imboy/store/repository/group_revoke_facts.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 // 充血域类型统一前缀 ddd，避免与 flutter_chat_core 的 Message/MessageStatus 冲突。
@@ -30,6 +42,7 @@ import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart
 
 part 'message_actions_domain_mapping.dart';
 part 'message_actions_edit.dart';
+part 'message_actions_revoke_recovery.dart';
 
 // Legacy compatibility surface. External callers should now import
 // `package:imboy/modules/messaging/public.dart`; this file remains the action
@@ -353,11 +366,12 @@ class MessageActions {
     final msgType = parseModelString(data['type']);
     final currentUid = UserRepoLocal.to.currentUid;
     final generation = UserRepoLocal.to.sessionGeneration;
+    final owner = AccountLocalTaskOwner.capture(uid: currentUid);
     void requireCurrent() {
       if (currentUid.isEmpty ||
-          UserRepoLocal.to.currentUid != currentUid ||
+          AccountLocalTaskOwner.capture() != owner ||
           !UserRepoLocal.to.isCurrentSession(generation) ||
-          UserRepoLocal.to.isClearingSession) {
+          UserRepoLocal.to.isAuthTransitioning) {
         throw StateError('revoke ACK session changed');
       }
     }
@@ -371,35 +385,40 @@ class MessageActions {
     final originalMsg = await repo.find(originalMsgId);
     requireCurrent();
 
+    final sender = parseModelString(data['from']);
+    final recipient = parseModelString(data['to']);
+    final isMyRevoke = sender == currentUid;
     if (originalMsg == null) {
-      throw StateError('revoke ACK target missing');
-    }
-
-    // 检查是否是我们自己撤回的
-    final isMyRevoke = originalMsg.fromId.toString() == currentUid;
-    if (parseModelString(data['from']) != originalMsg.fromId.toString() ||
-        parseModelString(data['to']) != originalMsg.toId.toString() ||
-        (msgType == 'C2C' &&
-            !isMyRevoke &&
-            originalMsg.toId.toString() != currentUid)) {
-      throw StateError('revoke ACK sender or target mismatch');
-    }
-
-    if (isMyRevoke) {
-      // 自己撤回的确认 - 使用公共撤回方法
-      await MessageActions.convertMessageToRevoked(
-        originalMsg: originalMsg,
-        repo: repo,
-        revokeUserId: currentUid,
-        isMyRevoke: true, // 自己撤回
-        requireCurrent: requireCurrent,
+      await _recoverMissingRevoke(
+        repo,
+        chatType: msgType,
+        messageId: originalMsgId,
+        sender: sender,
+        recipient: recipient,
+        owner: owner,
+        requireSession: requireCurrent,
       );
-      requireCurrent();
     } else {
-      // 对方撤回的通知
-      await _processPeerRevoke(originalMsg, repo, data, requireCurrent);
-      requireCurrent();
+      if (sender != originalMsg.fromId.toString() ||
+          recipient != originalMsg.toId.toString() ||
+          (msgType == 'C2C' && !isMyRevoke && recipient != currentUid)) {
+        throw StateError('revoke ACK sender or target mismatch');
+      }
+      if (!IMBoyMessageStatus.isRevokedStatus(originalMsg.status)) {
+        if (isMyRevoke) {
+          await MessageActions.convertMessageToRevoked(
+            originalMsg: originalMsg,
+            repo: repo,
+            revokeUserId: currentUid,
+            isMyRevoke: true,
+            requireCurrent: requireCurrent,
+          );
+        } else {
+          await _processPeerRevoke(originalMsg, repo, data, requireCurrent);
+        }
+      }
     }
+    await _confirmRevokeDurable(owner, requireCurrent);
     if (isMyRevoke &&
         revokeMsgId.isNotEmpty &&
         UserRepoLocal.to.currentUid == currentUid &&
@@ -861,6 +880,7 @@ class MessageActions {
             current.msgType != originalMsg.msgType) {
           throw StateError('revoke target changed');
         }
+        if (IMBoyMessageStatus.isRevokedStatus(current.status)) return null;
         final newPayload = <String, dynamic>{
           'peer_name': contact?.nickname ?? '',
           'text': originalText ?? current.payload['text'] ?? '',

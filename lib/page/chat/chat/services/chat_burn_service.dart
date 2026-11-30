@@ -11,6 +11,7 @@ import 'package:imboy/service/message_retry.dart';
 import 'package:imboy/store/model/conversation_model.dart';
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
 import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart';
+import 'package:imboy/store/repository/local_message_hide.dart';
 
 /// 阅后即焚服务
 ///
@@ -326,7 +327,7 @@ class ChatBurnService {
       }
 
       MessageRetry.instance.removeFromRetryQueue(messageId);
-      await repo.delete(messageId);
+      await repo.deleteForMe(messageId);
       if (!isCurrent()) return;
       await recordDeletedMessageId(messageId, preferences);
       if (!isCurrent()) return;
@@ -437,8 +438,9 @@ class ChatBurnService {
 
   // ===== SharedPreferences 辅助 =====
 
-  static const int deletedMessageRetentionMs = 24 * 60 * 60 * 1000;
-  static const deletedMessageIdsKey = 'imboy.deleted_message_ids.v1';
+  static const deletedMessageRetentionMs =
+      LocalMessageHide.legacyBurnRetentionMs;
+  static const deletedMessageIdsKey = LocalMessageHide.legacyBurnIdsKey;
 
   /// 记录已删除的消息ID到 SharedPreferences
   Future<void> recordDeletedMessageId(
@@ -464,18 +466,10 @@ class ChatBurnService {
   ) async {
     try {
       final List<String> deleted = preferences.readList(deletedMessageIdsKey);
-      final int nowMs = DateTimeHelper.millisecond();
-      for (final String entry in deleted) {
-        final List<String> parts = entry.split(':');
-        if (parts.length == 2 && parts[0] == messageId) {
-          final int deletedAt = int.tryParse(parts[1]) ?? 0;
-          if (nowMs - deletedAt >= deletedMessageRetentionMs) {
-            return false;
-          }
-          return true;
-        }
-      }
-      return false;
+      return LocalMessageHide.retainedLegacyBurnIds(
+        deleted,
+        DateTimeHelper.millisecond(),
+      ).contains(messageId);
     } catch (e) {
       iPrint('检查消息删除状态失败: $e');
       return false;

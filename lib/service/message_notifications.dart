@@ -11,6 +11,7 @@ Future<void> _showMessageNotification(
   required String conversationUk3,
   required String peerId,
   required String chatType,
+  Future<bool> Function()? isStillEligible,
 }) async {
   try {
     if (!authSessionReader.isCurrent(session) ||
@@ -39,13 +40,14 @@ Future<void> _showMessageNotification(
       chatType: chatType,
       session: session,
       owner: owner,
+      isStillEligible: isStillEligible,
     );
     iPrint(
       '🔔 [Notification] 消息通知已触发: '
       'sender=$senderName, uk3=$conversationUk3',
     );
   } on AccountLocalTaskCancelledException {
-    // An earlier login's notification is intentionally discarded.
+    // The captured account or message is no longer eligible.
   } on Object catch (error) {
     iPrint('❌ [Notification] 显示消息通知失败: $error');
   }

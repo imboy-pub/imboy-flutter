@@ -4,7 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:imboy/component/helper/app_clock.dart';
 
 import 'package:imboy/component/helper/func.dart';
@@ -20,6 +20,9 @@ import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/service/e2ee_health_check_service.dart';
 import 'package:imboy/service/storage.dart';
+import 'package:imboy/service/browser_attachment_durability.dart'
+    show durableBrowserAccountDatabase;
+import 'package:imboy/service/sqlite.dart' show SqliteService;
 
 import 'message_s2c.dart';
 import 'message.dart';

@@ -11,6 +11,28 @@ void _registerExistingReceiveRecoveryCases(_ReceivePathFixture fixture) {
       MessageService.to;
       await MessageRetry.instance.debugWaitForIdle();
     });
+    test('旧阅后即焚记录等到验证 PFv3 后才确认且正文不复活', () async {
+      const id = 'synthetic-legacy-burn';
+      final frame = await fixture.buildV3Message(id);
+      final repo = MessageRepo(tableName: MessageRepo.c2cTable);
+      await const ChatBurnService().recordDeletedMessageId(
+        id,
+        AccountPreferences.capture(),
+      );
+
+      fixture.olmProtocol.rejectDuplicate = true;
+      expect(await MessageService.to.persistInboundMessage(frame), isFalse);
+      expect(await repo.find(id), isNull);
+      expect(await repo.localHideRequiresPfv3(id), isNull);
+
+      fixture.olmProtocol.rejectDuplicate = false;
+      expect(await MessageService.to.persistInboundMessage(frame), isTrue);
+      expect(await repo.find(id), isNull);
+      expect(await repo.localHideRequiresPfv3(id), isTrue);
+      expect(await MessageService.to.persistInboundMessage(frame), isTrue);
+      expect(await repo.find(id), isNull);
+    });
+
     test('失败占位及空 sealed 正文持久化后才完成，重投幂等', () async {
       final events = <DataWrapperEvent<dynamic>>[];
       final sub = AppEventBus.on<DataWrapperEvent<dynamic>>().listen(

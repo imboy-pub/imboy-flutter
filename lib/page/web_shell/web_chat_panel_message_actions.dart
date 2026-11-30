@@ -171,29 +171,34 @@ extension _WebChatPanelMessageActions on WebChatPanelState {
     final request = _request;
     final selection = widget.selection;
     final owner = _owner;
-    if (owner == null || !_current(request, selection, owner)) return;
-    final notifier = ref.read(chatProvider.notifier);
-    if (widget.selection.chatType == 'C2G') {
-      await notifier.sendMessage(
-        webDeleteForMePayload(
-          message: message,
-          chatType: widget.selection.chatType,
-          currentUserId: widget.currentUserId,
-        ),
-      );
-    }
+    final resourceOwner = _resourceOwner;
+    if (owner == null || resourceOwner == null) return;
+    bool current() =>
+        _current(request, selection, owner) &&
+        AccountLocalTaskOwner.capture() == resourceOwner;
+    if (!current()) return;
     final conversation = _conversation;
     if (conversation == null) {
       AppLoading.showToast(t.common.operationFailedAgainLater);
       return;
     }
-    final removed = await notifier.removeMessage(conversation, message);
-    if (!_current(request, selection, owner)) return;
-    if (!removed) {
+    final removed = await ref
+        .read(chatProvider.notifier)
+        .removeMessageForMe(
+          conversation,
+          message,
+          isCurrent: current,
+          groupSignal: selection.chatType == 'C2G'
+              ? webDeleteForMePayload(
+                  message: message,
+                  chatType: selection.chatType,
+                  currentUserId: owner.uid,
+                )
+              : null,
+        );
+    if (current() && !removed) {
       AppLoading.showToast(t.common.operationFailedAgainLater);
-      return;
     }
-    await notifier.chatService?.removeMessageById(message.id);
   }
 
   /// FL-06：编辑意图失权守卫（撤回先到/消息离列表 → 隐藏摘要，无权限旁路）。

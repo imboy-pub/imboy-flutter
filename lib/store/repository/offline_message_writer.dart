@@ -1,5 +1,10 @@
+import 'package:imboy/store/repository/group_revoke_facts.dart';
+import 'package:imboy/store/repository/group_edit_versions.dart';
+import 'package:imboy/store/repository/local_message_hide.dart';
 import 'package:imboy/store/repository/offline_message_payload.dart';
 import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart';
+import 'package:imboy/modules/messaging/infrastructure/message_repository.dart';
+import 'package:imboy/modules/messaging/domain/policy/burn_expiry_rules.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -14,6 +19,7 @@ import 'package:imboy/service/events/message_events.dart';
 import 'package:imboy/service/message_preview_text.dart';
 import 'package:imboy/service/message_type_normalizer.dart';
 import 'package:imboy/service/sqlite.dart';
+import 'package:imboy/service/migrations/upgrade_edges_v40.dart';
 import 'package:imboy/store/model/conversation_model.dart';
 import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/repository/contact_repo_sqlite.dart';
@@ -21,6 +27,8 @@ import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
 import 'package:imboy/store/repository/group_repo_sqlite.dart';
 import 'package:imboy/store/model/message_columns.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
+import 'package:imboy/service/account_local_task_registry.dart';
+import 'package:imboy/service/account_preferences.dart';
 import 'package:imboy/service/auth_session_scope.dart';
 import 'package:imboy/config/env.dart';
 import 'package:imboy/i18n/strings.g.dart';
@@ -33,6 +41,7 @@ part 'offline_message_preview.dart';
 part 'offline_message_replay.dart';
 
 part 'offline_message_persist.dart';
+part 'offline_group_edits.dart';
 
 /// 离线批量写入：消息/会话事务提交、重投快照恢复与提交后通知。
 class OfflineMessageWriter {
@@ -41,6 +50,12 @@ class OfflineMessageWriter {
   final String? Function() activeConversation;
   final String Function(String) resolveTable;
   final Future<void> Function(InsertedOfflineMessage) indexMessage;
+  final Future<void> Function(Future<void> Function(Transaction))?
+  runArchiveTransaction;
+  final Future<void> Function(Transaction, String)? clearArchiveIndex;
+  final Future<void> Function(Transaction, String, String)? redactC2cQuotes;
+  final void Function(String)? indexArchiveMutation;
+  final Future<MessageModel?> Function(String)? readArchiveMutation;
 
   final Future<void> Function(
     String msgId, {
@@ -57,6 +72,11 @@ class OfflineMessageWriter {
     required this.resolveTable,
     required this.indexMessage,
     required this.backfillServerOrderFacts,
+    this.runArchiveTransaction,
+    this.clearArchiveIndex,
+    this.redactC2cQuotes,
+    this.indexArchiveMutation,
+    this.readArchiveMutation,
   });
 
   /// 批量插入离线消息
@@ -64,15 +84,29 @@ class OfflineMessageWriter {
     List<Map<String, dynamic>> messages, {
     Future<void> Function(Map<String, dynamic>)? onS2CMessage,
     bool trustedArchive = false,
+    GroupArchiveScope? groupArchive,
+    void Function()? requireGroupOfflineCurrent,
+    ({
+      String after,
+      String next,
+      void Function() requireCurrent,
+      Future<void> Function() afterCommit,
+    })?
+    actionPage,
   }) async {
-    if (messages.isEmpty) return null;
+    if (messages.isEmpty && actionPage == null) return null;
     final user = UserRepoLocal.to;
     final ownerUid = user.currentUid;
+    final owner = AccountLocalTaskOwner.capture(uid: ownerUid);
+    final ownerDigest = owner.storageDigest;
     final generation = user.sessionGeneration;
     final session = trustedArchive ? authSessionReader.current : null;
     final endpoint = trustedArchive ? Env().apiBaseUrl : null;
     void requireCurrent() {
-      if (user.currentUid != ownerUid ||
+      actionPage?.requireCurrent();
+      groupArchive?.requireCurrent();
+      requireGroupOfflineCurrent?.call();
+      if (AccountLocalTaskOwner.capture() != owner ||
           !user.isCurrentSession(generation) ||
           user.isAuthTransitioning) {
         throw StateError('Offline session changed');
@@ -85,6 +119,9 @@ class OfflineMessageWriter {
     }
 
     requireCurrent();
+    if (actionPage != null) {
+      _requireC2cActionPage(messages, ownerUid, trustedArchive);
+    }
 
     final List<String> ackMsgIds = [];
     final Set<String> ackIdSet = <String>{};
@@ -96,46 +133,70 @@ class OfflineMessageWriter {
     }
 
     final List<InsertedOfflineMessage> inserted = [];
+    final coldGroupArchive = <InsertedOfflineMessage>[];
     final conversations = <ConversationModel>[];
     final hiddenQuotes = <String, String>{};
+    final updatedArchive = <String, String>{};
     try {
-      // 先收集 S2C 消息，在事务外处理
-      final List<Map<String, dynamic>> s2cMessages = [];
-      final List<Map<String, dynamic>> normalMessages = [];
-
-      for (final msgData in messages) {
-        final rawMsgId = msgData['msg_id'] ?? msgData['id'];
-        final msgId = rawMsgId?.toString() ?? '';
-        String type = (msgData['type'] ?? 'C2C').toString().toUpperCase();
-        switch (type) {
-          case 'C2C_SERVER_ACK':
-            type = 'C2C';
-            break;
-          case 'C2G_SERVER_ACK':
-            type = 'C2G';
-            break;
-          case 'S2C_SERVER_ACK':
-            type = 'S2C';
-            break;
-        }
-
-        if (msgId.isEmpty) {
-          func_helper.iPrint('离线消息缺少id，跳过');
-          continue;
-        }
-
-        // S2C 消息是系统消息，不应该插入数据库
-        if (type == 'S2C') {
-          s2cMessages.add(msgData);
-          continue;
-        }
-
-        normalMessages.add(msgData);
-      }
-
-      // 处理普通消息（插入数据库）
-      await db.transaction((txn) async {
+      final (s2cMessages, normalMessages) = _partitionOfflineRows(messages);
+      final groupOffline = requireGroupOfflineCurrent != null;
+      final runTransaction =
+          (trustedArchive || groupOffline) && runArchiveTransaction != null
+          ? runArchiveTransaction!
+          : db.transaction<void>;
+      await runTransaction((txn) async {
+        if (groupArchive != null) await _requireGroupArchive(txn, groupArchive);
         requireCurrent();
+        if (!trustedArchive && messages.any(_hasGroupArchiveControl)) {
+          throw const FormatException('Unexpected group archive control');
+        }
+        final (
+          groupRevokes,
+          skippedGroupRevokes,
+        ) = trustedArchive || groupOffline
+            ? _validateGroupArchiveRevokes(
+                messages,
+                ownerUid,
+                groupArchive,
+                offline: groupOffline,
+              )
+            : (const <String, _C2gArchiveRevoke>{}, const <String>{});
+        await _saveGroupRevokeFacts(
+          txn,
+          ownerDigest,
+          groupRevokes,
+          updatedArchive,
+        );
+        final legacyBurnIds = _legacyOfflineBurnIds();
+        final groupEdits = groupOffline || groupArchive != null
+            ? await _stageOfflineGroupEdits(
+                txn,
+                normalMessages,
+                owner,
+                legacyBurnIds,
+                updatedArchive,
+                conversations,
+                archiveScope: groupArchive,
+              )
+            : const <String>{};
+        final deferredGroupActions = <String, _C2gArchiveRevoke>{};
+        Future<void> persistGroupRevoke(
+          String deliveryId,
+          _C2gArchiveRevoke revoke,
+        ) async {
+          final result = await revoke.persist(
+            txn,
+            resolveTable('C2G'),
+            clearArchiveIndex,
+            coldGroupArchive,
+            updatedArchive,
+          );
+          requireCurrent();
+          if (result != null) conversations.add(result);
+          addAckId(deliveryId);
+        }
+
+        bool? hasHiddenMessages;
         for (final msgData in normalMessages) {
           requireCurrent();
           final rawMsgId = msgData['msg_id'] ?? msgData['id'];
@@ -148,17 +209,102 @@ class OfflineMessageWriter {
             continue;
           }
 
+          if (groupOffline && msgData['offline_edit'] == 'pending') {
+            continue; // Leave unverified controls unacknowledged and invisible.
+          }
+          if (groupEdits.contains(msgId) ||
+              skippedGroupRevokes.contains(msgId)) {
+            addAckId(msgId);
+            continue;
+          }
+          final groupRevoke = groupRevokes[msgId];
+          if (groupRevoke != null && groupRevoke.isActionOnly) {
+            deferredGroupActions[msgId] = groupRevoke;
+            continue;
+          }
+          if (LocalMessageHide.tracks(tableName)) {
+            hasHiddenMessages ??= await LocalMessageHide.tableExists(txn);
+            var hidden = hasHiddenMessages
+                ? await LocalMessageHide.read(
+                    txn,
+                    ownerDigest,
+                    tableName,
+                    msgId,
+                  )
+                : null;
+            if (hidden == null && legacyBurnIds.contains(msgId)) {
+              hidden = await _promoteOfflineBurn(
+                txn,
+                ownerDigest,
+                tableName,
+                msgId,
+                msgData['e2ee'],
+              );
+              hasHiddenMessages = true;
+            }
+            if (hidden != null) {
+              requireCurrent();
+              final e2ee = msgData['e2ee'];
+              final encrypted =
+                  (e2ee is Map && e2ee.isNotEmpty) ||
+                  (e2ee is String && e2ee.isNotEmpty);
+              // Authenticated history pages advance their cursor. Live/offline
+              // encrypted delivery must verify through the secure receive path.
+              if (trustedArchive || (!hidden && !encrypted)) addAckId(msgId);
+              continue;
+            }
+          }
+
+          if (groupRevoke != null) {
+            await persistGroupRevoke(msgId, groupRevoke);
+            continue;
+          }
+
+          if (type == 'C2G' &&
+              await _isRevokedGroupOriginal(txn, ownerDigest, msgId, msgData)) {
+            requireCurrent();
+            if (trustedArchive || _isPlainArchiveEnvelope(msgData['e2ee'])) {
+              addAckId(msgId);
+            }
+            continue;
+          }
+
+          final projection = trustedArchive && type == 'C2C'
+              ? _C2cArchiveProjection.parse(msgData, msgId, ownerUid)
+              : null;
           // 检查消息是否已存在
           final List<Map<String, Object?>> existing = await txn.rawQuery(
             'SELECT ${MessageColumns.payload}, ${MessageColumns.e2ee}, '
             'CAST(${MessageColumns.from} AS TEXT) AS ${MessageColumns.from}, '
             'CAST(${MessageColumns.to} AS TEXT) AS ${MessageColumns.to}, ${MessageColumns.type}, '
             '${MessageColumns.msgType}, ${MessageColumns.conversationUk3} '
+            '${projection == null ? '' : ', ${MessageColumns.convSeq}, ${MessageColumns.createdAt}, ${MessageColumns.status} '}'
             'FROM $tableName WHERE id = ?',
             [msgId],
           );
           requireCurrent();
           if (existing.isNotEmpty) {
+            if (projection != null) {
+              final changed = await _mergeExistingC2cArchive(
+                txn,
+                tableName,
+                ownerDigest,
+                msgId,
+                existing.single,
+                projection,
+                actionPage != null,
+              );
+              requireCurrent();
+              if (changed != null) {
+                updatedArchive[msgId] = changed.conversationKey;
+                if (changed.conversation != null) {
+                  conversations.add(changed.conversation!);
+                }
+              }
+              addAckId(msgId);
+              continue;
+            }
+
             final upgraded =
                 trustedArchive &&
                 await _upgradeFailedMegolmArchive(
@@ -290,18 +436,46 @@ class OfflineMessageWriter {
             peerId: peerId,
           );
 
-          if (type == 'C2C' && msgType == 'quote' && rawPayloadCipher == null) {
-            payload = OfflineMessagePayload.checkReplySource(
+          if (msgType == 'quote' &&
+              rawPayloadCipher == null &&
+              (type == 'C2C' || type == 'C2G')) {
+            payload = await _prepareOfflineQuote(
+              txn,
+              type,
               payload,
               msgData,
-              OfflineMessagePayload.replySourceWireKey,
-            );
-            payload = await OfflineMessagePayload.redactQuoteForStoredSource(
-              txn,
-              payload,
               conversationUk3,
+              ownerDigest,
+              peerId,
             );
           }
+
+          if (type == 'C2G' &&
+              msgType == 'text' &&
+              rawPayloadCipher == null &&
+              _isPlainArchiveEnvelope(e2ee)) {
+            final edit = await GroupEditVersions.takePending(
+              txn,
+              (
+                owner: ownerDigest,
+                group: peerId,
+                sender: fromId,
+                source: msgId,
+              ),
+              originalSequence: MessageModel.parseConvSeq(msgData['conv_seq']),
+            );
+            if (edit != null) {
+              payload = GroupEditVersions.applyPendingPayload(payload, edit);
+            }
+          }
+
+          final revokeStatus = projection?.revokeStatus;
+          if (revokeStatus != null) {
+            payload = projection!.replacement(null);
+          } else if (projection != null) {
+            payload = projection.replacement(payload);
+          }
+          final status = revokeStatus ?? IMBoyMessageStatus.delivered;
 
           Map<String, dynamic> insertData = {
             MessageColumns.id: msgId,
@@ -313,7 +487,7 @@ class OfflineMessageWriter {
             MessageColumns.isAuthor: isAuthor ? 1 : 0,
             MessageColumns.topicId: topicId,
             MessageColumns.conversationUk3: conversationUk3,
-            MessageColumns.status: IMBoyMessageStatus.delivered,
+            MessageColumns.status: status,
             // v2.0 新增字段 - 从消息顶层获取（不在 payload 内）
             // 所有消息类型都应包含这三个字段
             MessageColumns.msgType: msgType,
@@ -355,6 +529,17 @@ class OfflineMessageWriter {
           }
 
           await txn.insert(tableName, insertData);
+          if (projection != null && revokeStatus == null) {
+            await recordC2cArchiveEdit(
+              txn,
+              ownerDigest,
+              msgId,
+              projection.stamp,
+            );
+          }
+          if (revokeStatus != null) {
+            await redactC2cQuotes?.call(txn, msgId, conversationUk3);
+          }
 
           inserted.add(
             InsertedOfflineMessage(
@@ -367,7 +552,7 @@ class OfflineMessageWriter {
               isAuthor: isAuthor ? 1 : 0,
               topicId: topicId,
               conversationUk3: conversationUk3,
-              status: IMBoyMessageStatus.delivered,
+              status: status,
               peerId: peerId,
               msgType: msgType, // WebSocket API v2.0: 从顶层字段读取
               e2ee: e2ee is Map ? Map<String, dynamic>.from(e2ee) : null,
@@ -381,17 +566,38 @@ class OfflineMessageWriter {
             "离线消息插入成功: $msgId, type: $type, conversation: $conversationUk3",
           );
         }
+        // An action can follow its independently delivered original row.
+        for (final entry in deferredGroupActions.entries) {
+          requireCurrent();
+          await persistGroupRevoke(entry.key, entry.value);
+        }
         conversations.addAll(
           await _persistOfflineConversations(
-            inserted,
+            _archivePageArrivals(messages, inserted, coldGroupArchive),
             txn,
             historyImport: trustedArchive,
+            actionRecovery: actionPage != null,
           ),
         );
+        if (actionPage != null) {
+          await _saveC2cHistoryActionCursor(
+            txn,
+            ownerDigest,
+            actionPage.after,
+            actionPage.next,
+          );
+        }
+        if (groupArchive != null) await _requireGroupArchive(txn, groupArchive);
         requireCurrent();
       });
+      if (actionPage != null) await actionPage.afterCommit();
       requireCurrent();
 
+      await _publishArchiveMutations(
+        updatedArchive,
+        requireCurrent,
+        group: groupArchive != null || groupOffline,
+      );
       if (hiddenQuotes.isNotEmpty) {
         db.clearQueryCache(resolveTable('C2C'));
         for (final entry in hiddenQuotes.entries) {
@@ -441,83 +647,6 @@ class OfflineMessageWriter {
       Error.throwWithStackTrace(e, s);
     }
     return ackMsgIds;
-  }
-
-  static Future<ConversationModel?> _existingOfflineConversation(
-    Transaction txn,
-    Map<String, Object?> row,
-  ) async {
-    // 从已持久化的信封确定会话，重投数据不能覆盖原消息的会话归属。
-    final type = row[MessageColumns.type]?.toString() ?? '';
-    final sender = row[MessageColumns.from]?.toString() ?? '';
-    final recipient = row[MessageColumns.to]?.toString() ?? '';
-    final peer = type == 'C2G' || sender == UserRepoLocal.to.currentUid
-        ? recipient
-        : sender;
-    if (peer.isEmpty) return null;
-    return ConversationRepo().findByPeerId(type, peer, txn: txn);
-  }
-
-  static Future<bool> _upgradeFailedMegolmArchive(
-    Transaction txn,
-    String tableName,
-    String msgId,
-    Map<String, Object?> existing,
-    Map<String, dynamic> incoming,
-  ) async {
-    Map<String, dynamic>? decodeMap(dynamic raw) {
-      if (raw is Map) return Map<String, dynamic>.from(raw);
-      if (raw is! String || raw.isEmpty) return null;
-      try {
-        final decoded = jsonDecode(raw);
-        return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
-      } on FormatException {
-        return null;
-      }
-    }
-
-    final placeholder = decodeMap(existing[MessageColumns.payload]);
-    final raw = placeholder?['_e2ee_raw'];
-    final original = raw is Map ? Map<String, dynamic>.from(raw) : null;
-    final originalE2ee = decodeMap(original?['e2ee']);
-    final incomingE2ee = decodeMap(incoming['e2ee']);
-    if (placeholder?['_e2ee_failed'] != true ||
-        original == null ||
-        originalE2ee?['protocol'] != 'megolm' ||
-        incomingE2ee?['protocol'] != 'megolm') {
-      return false;
-    }
-    final originalMetadata = originalE2ee!;
-    final incomingMetadata = incomingE2ee!;
-
-    bool same(dynamic a, dynamic b) => a?.toString() == b?.toString();
-    final immutableMatch =
-        same(original['id'] ?? original['msg_id'], msgId) &&
-        same(original['from'], incoming['from']) &&
-        same(original['to'], incoming['to']) &&
-        same(original['type'], incoming['type']) &&
-        same(original['msg_type'], incoming['msg_type']) &&
-        same(original['payload'], incoming['payload']) &&
-        same(originalMetadata['gid'], incomingMetadata['gid']) &&
-        same(originalMetadata['session_id'], incomingMetadata['session_id']);
-    final rawSeq = incoming['conv_seq'];
-    final convSeq = rawSeq is int
-        ? rawSeq
-        : int.tryParse(rawSeq?.toString() ?? '');
-    if (!immutableMatch || convSeq == null || convSeq <= 0) return false;
-
-    incomingMetadata.remove('_archive_conv_seq');
-    incomingMetadata['_archive_conv_seq'] = convSeq;
-    final updated = await txn.update(
-      tableName,
-      {
-        MessageColumns.payload: incoming['payload'],
-        MessageColumns.e2ee: jsonEncode(incomingMetadata),
-      },
-      where: '${MessageColumns.id} = ?',
-      whereArgs: [msgId],
-    );
-    return updated == 1;
   }
 
   /// created_at（客户端原始发送时间，不改写）→ 毫秒。

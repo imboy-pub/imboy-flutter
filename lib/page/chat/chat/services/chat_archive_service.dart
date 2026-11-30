@@ -256,7 +256,8 @@ class ChatArchiveService {
     final conversationId = conversation.uk3;
     final chatType = conversation.type.toLowerCase();
     final peerId = conversation.peerId;
-    final generation = conversation.payload?['member_generation_id'];
+    final generation = conversation.payload?['member_generation_id']
+        ?.toString();
     bool current() =>
         reader.isCurrent(session) &&
         UserRepoLocal.to.currentUid == session.uid &&
@@ -264,7 +265,8 @@ class ChatArchiveService {
         conversation.uk3 == conversationId &&
         conversation.type.toLowerCase() == chatType &&
         conversation.peerId == peerId &&
-        conversation.payload?['member_generation_id'] == generation &&
+        conversation.payload?['member_generation_id']?.toString() ==
+            generation &&
         isCurrent() &&
         !chatService.isDisposed;
     if (!current()) return MessageLocationResult.cancelled;
@@ -357,13 +359,30 @@ class ChatArchiveService {
         if (!current()) throw const HistoryFetchException();
       }
 
-      await _persistHistoryRows(rows, requireCurrent);
+      await _persistHistoryRows(
+        rows,
+        requireCurrent,
+        groupArchive: chatType == 'c2g'
+            ? (
+                groupId: peerId,
+                memberGenerationId: generation,
+                requireCurrent: requireCurrent,
+              )
+            : null,
+      );
       if (!current()) return MessageLocationResult.cancelled;
       final messages = <Message>[];
       var nextAutoId = 0;
       var prevAutoId = 0;
       for (final row in rows) {
-        final model = await repo.find(row['msg_id'] as String);
+        final id = row['msg_id'] as String;
+        if (chatType == 'c2g' &&
+            (_groupEditArchiveMarker(row) != null ||
+                _isGroupArchiveRevokeControl(row))) {
+          if (id == msgId) return MessageLocationResult.unavailable;
+          continue;
+        }
+        final model = await repo.find(id);
         if (!current()) return MessageLocationResult.cancelled;
         if (model == null ||
             model.id != row['msg_id'] ||
@@ -667,6 +686,9 @@ class ChatArchiveService {
   }) async {
     requireCurrent ??= _sessionGuard();
     requireCurrent();
+    final groupArchive = chatType.toLowerCase() == 'c2g'
+        ? await _captureGroupArchive(peerId, requireCurrent)
+        : null;
     final result = await (api ?? MsgApi()).history(
       chatType: chatType.toLowerCase(),
       peerId: peerId,
@@ -706,7 +728,7 @@ class ChatArchiveService {
       );
     }
 
-    await _persistHistoryRows(rows, requireCurrent);
+    await _persistHistoryRows(rows, requireCurrent, groupArchive: groupArchive);
 
     return (
       fetched: rows.length,
@@ -718,24 +740,57 @@ class ChatArchiveService {
     );
   }
 
-  Future<void> _persistHistoryRows(
-    List<Map<String, dynamic>> rows,
+  Future<GroupArchiveScope> _captureGroupArchive(
+    String peerId,
     void Function() requireCurrent,
   ) async {
+    final conversation = await ConversationRepo().findByPeerId('C2G', peerId);
+    requireCurrent();
+    return (
+      groupId: peerId,
+      memberGenerationId: conversation?.payload?['member_generation_id']
+          ?.toString(),
+      requireCurrent: requireCurrent,
+    );
+  }
+
+  Future<void> _persistHistoryRows(
+    List<Map<String, dynamic>> rows,
+    void Function() requireCurrent, {
+    GroupArchiveScope? groupArchive,
+  }) async {
     final byType = <String, List<Map<String, dynamic>>>{};
     for (final row in rows) {
       final id = row['msg_id'];
       if (id is! String || id.isEmpty) throw const HistoryFetchException();
       final shaped = archiveRowToOfflineShape(row);
-      (byType[shaped['type'] as String] ??= []).add(shaped);
+      final type = shaped['type'] as String;
+      if (groupArchive != null &&
+          (type != 'C2G' || shaped['to']?.toString() != groupArchive.groupId)) {
+        throw const HistoryFetchException();
+      }
+      (byType[type] ??= []).add(shaped);
     }
     for (final entry in byType.entries) {
       requireCurrent();
       try {
-        final persisted =
-            await (repository ??
-                    MessageRepo(tableName: MessageRepo.getTableName(entry.key)))
-                .batchInsertOfflineMessages(entry.value, trustedArchive: true);
+        final repo =
+            repository ??
+            MessageRepo(tableName: MessageRepo.getTableName(entry.key));
+        final hasGroupAction = entry.value.any(_requiresGroupArchive);
+        if (hasGroupAction && groupArchive == null) {
+          throw const HistoryFetchException();
+        }
+        final persisted = hasGroupAction
+            ? await repo.batchInsertOfflineMessages(
+                entry.value,
+                trustedArchive: true,
+                groupArchive: groupArchive,
+              )
+            : await repo.batchInsertOfflineMessages(
+                entry.value,
+                trustedArchive: true,
+              );
         requireCurrent();
         if (persisted == null ||
             entry.value.any((row) => !persisted.contains(row['msg_id']))) {
@@ -773,6 +828,9 @@ class ChatArchiveService {
   }) async {
     requireCurrent ??= _sessionGuard();
     requireCurrent();
+    final groupArchive = chatType.toLowerCase() == 'c2g'
+        ? await _captureGroupArchive(peerId, requireCurrent)
+        : null;
     var cursor = afterSeq;
     var restored = 0;
     var pages = 0;
@@ -801,7 +859,11 @@ class ChatArchiveService {
       }
       final rows = rawRows.cast<Map<String, dynamic>>();
       if (rows.isNotEmpty) {
-        await _persistHistoryRows(rows, requireCurrent);
+        await _persistHistoryRows(
+          rows,
+          requireCurrent,
+          groupArchive: groupArchive,
+        );
         restored += rows.length;
       }
       cursor = nextSeq < targetSeq ? nextSeq : targetSeq;

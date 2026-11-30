@@ -7,12 +7,13 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:imboy/component/ui/app_loading.dart';
+import 'package:imboy/service/account_local_task_registry.dart';
+import 'package:imboy/service/auth_session_scope.dart';
 import 'package:xid/xid.dart';
 
 import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/component/helper/func.dart' show iPrint;
 import 'package:imboy/store/model/conversation_model.dart';
-import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/modules/messaging/public.dart';
 import 'package:imboy/modules/social_graph/public.dart';
 import 'package:imboy/service/message_type_constants.dart';
@@ -130,39 +131,36 @@ class MessageActionHandler {
     Message msg, {
     bool pop = true,
   }) async {
+    final session = authSessionReader.current;
+    final owner = AccountLocalTaskOwner.capture();
+    bool current() =>
+        context.mounted &&
+        authSessionReader.isCurrent(session) &&
+        AccountLocalTaskOwner.capture() == owner;
+    if (!current()) return;
     final nav = Navigator.of(context);
-    if (_chatType == MessageFlowType.c2g) {
-      await _sendDeleteForMeMessage(msg);
-    }
-    bool res = await ref
+    await ref
         .read(chatProvider.notifier)
-        .removeMessage(conversation, msg);
-    if (res) {
-      await ref
-          .read(chatProvider.notifier)
-          .chatService
-          ?.removeMessageById(msg.id);
-    }
-    if (pop && nav.mounted) {
-      nav.pop();
-    }
-  }
-
-  /// 发送删除消息请求（仅自己）
-  Future<void> _sendDeleteForMeMessage(Message msg) async {
-    final msg2 = {
-      'id': Xid().toString(),
-      'from': UserRepoLocal.to.currentUid,
-      'to': msg.metadata?['peer_id'],
-      'type': 'S2C',
-      'payload': {
-        'old_msg_id': msg.id,
-        'to': msg.metadata?['peer_id'],
-        'msg_type': '${_chatType}_DEL_FOR_ME',
-      },
-      'created_at': DateTimeHelper.millisecond(),
-    };
-    await ref.read(chatProvider.notifier).sendMessage(msg2);
+        .removeMessageForMe(
+          conversation,
+          msg,
+          isCurrent: current,
+          groupSignal: _chatType == MessageFlowType.c2g
+              ? {
+                  'id': Xid().toString(),
+                  'from': owner.uid,
+                  'to': msg.metadata?['peer_id'],
+                  'type': 'S2C',
+                  'payload': {
+                    'old_msg_id': msg.id,
+                    'to': msg.metadata?['peer_id'],
+                    'msg_type': '${_chatType}_DEL_FOR_ME',
+                  },
+                  'created_at': DateTimeHelper.millisecond(),
+                }
+              : null,
+        );
+    if (pop && current() && nav.mounted) nav.pop();
   }
 
   /// 删除消息（所有人）- 使用 message_revoke action

@@ -6,7 +6,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:imboy/service/e2ee/protected_frame_v3.dart';
 import 'package:imboy/service/e2ee/crypto_store.dart';
-import 'package:sqflite_sqlcipher/sqflite.dart' show Transaction;
+import 'package:sqflite_sqlcipher/sqflite.dart'
+    show DatabaseExecutor, Transaction;
 import 'package:imboy/modules/messaging/domain/policy/burn_expiry_rules.dart';
 import 'package:imboy/component/http/channel_id_response_decoder.dart';
 import 'package:imboy/i18n/strings.g.dart';
@@ -38,6 +39,8 @@ import 'package:imboy/store/model/contact_model.dart';
 import 'package:imboy/store/model/channel_decimal_id.dart';
 import 'package:imboy/store/model/conversation_model.dart';
 import 'package:imboy/store/model/group_model.dart';
+import 'package:imboy/store/repository/group_revoke_facts.dart';
+import 'package:imboy/store/repository/group_edit_versions.dart';
 import 'package:imboy/store/repository/offline_message_payload.dart';
 import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/api/msg_api.dart';
@@ -126,7 +129,17 @@ part 'message_server_ack.dart';
 /// // 或者使用静态访问器
 /// MessageService.instance.processMessage(type, data);
 /// ```
+typedef _InboundRevokeKey = ({
+  AccountLocalTaskOwner owner,
+  int generation,
+  String type,
+  String originalId,
+  String sender,
+  String recipient,
+});
+
 class MessageService with EventSubscriptionManager {
+  final Map<_InboundRevokeKey, Future<bool>> _inboundRevokes = {};
   @visibleForTesting
   Future<void> Function()? beforeAckUiPublishForTest;
 
@@ -374,6 +387,19 @@ class MessageService with EventSubscriptionManager {
     String? ownerUid,
     int? sessionGeneration,
   }) async {
+    final receivingSession = ownerUid == null && sessionGeneration == null
+        ? null
+        : authSessionReader.current;
+    final receivingOwner = receivingSession == null
+        ? null
+        : AccountLocalTaskOwner.capture(uid: ownerUid ?? receivingSession.uid);
+    bool ownsAck() =>
+        receivingSession == null ||
+        ((sessionGeneration == null ||
+                sessionGeneration == receivingSession.generation) &&
+            _ownsMessageSession(receivingSession, receivingOwner!));
+    if (!ownsAck()) return;
+
     final msgId = data['id']?.toString() ?? 'unknown';
     final from = data['from']?.toString() ?? 'unknown';
     final to = data['to']?.toString() ?? 'unknown';
@@ -427,7 +453,7 @@ class MessageService with EventSubscriptionManager {
       // 控制 action（已读/撤回/输入状态/ACK）保持原有明文元数据路径。
       _warnIfActionSwallowsContent(action, data);
       final committed = await _receiveActionMessage(action, type, data);
-      if (committed && (type == 'C2C' || type == 'C2G')) {
+      if (committed && (type == 'C2C' || type == 'C2G') && ownsAck()) {
         AckManager.to.sendAck(type, msgId);
       }
     } else if (type == 'MSG_READ') {
@@ -438,7 +464,7 @@ class MessageService with EventSubscriptionManager {
         case 'C2G':
         case 'C2S':
           final committed = await _receiveMessage(data);
-          if (committed && (type == 'C2C' || type == 'C2G')) {
+          if (committed && (type == 'C2C' || type == 'C2G') && ownsAck()) {
             AckManager.to.sendAck(type, msgId);
           }
           break;
@@ -496,6 +522,35 @@ class MessageService with EventSubscriptionManager {
     String type,
     Map<String, dynamic> data,
   ) async {
+    if (action == C2SAction.messageRevokeAck) {
+      final originalId = parseModelString(
+        parseModelJsonMap(data['payload'])?['original_msg_id'],
+      );
+      final key = _inboundRevokeKey(data, originalId);
+      if (key != null) {
+        Future<bool> apply() {
+          final session = authSessionReader.current;
+          if (session.generation != key.generation ||
+              !_ownsMessageSession(session, key.owner)) {
+            return Future.value(false);
+          }
+          return _messageActions.handleActionMessage(action, data);
+        }
+
+        final previous = _inboundRevokes[key];
+        final committing = previous == null
+            ? apply()
+            : previous.then((_) => apply());
+        _inboundRevokes[key] = committing;
+        try {
+          return await committing;
+        } finally {
+          if (identical(_inboundRevokes[key], committing)) {
+            _inboundRevokes.remove(key);
+          }
+        }
+      }
+    }
     if (!_isEncryptedEditAction(action, data)) {
       return _messageActions.handleActionMessage(action, data);
     }
@@ -532,6 +587,32 @@ class MessageService with EventSubscriptionManager {
       return false;
     }
     return _completeInboundIfStaged(data, msgId);
+  }
+
+  _InboundRevokeKey? _inboundRevokeKey(
+    Map<String, dynamic> data,
+    String originalId,
+  ) {
+    final type = parseModelString(data['type']);
+    final sender = parseModelString(data['from']);
+    final recipient = parseModelString(data['to']);
+    final session = authSessionReader.current;
+    if (session.uid.isEmpty ||
+        session.transitioning ||
+        (type != 'C2C' && type != 'C2G') ||
+        originalId.isEmpty ||
+        sender.isEmpty ||
+        recipient.isEmpty) {
+      return null;
+    }
+    return (
+      owner: AccountLocalTaskOwner.capture(uid: session.uid),
+      generation: session.generation,
+      type: type,
+      originalId: originalId,
+      sender: sender,
+      recipient: recipient,
+    );
   }
 
   bool _isEncryptedEditAction(String action, Map<String, dynamic> data) {
@@ -619,25 +700,49 @@ class MessageService with EventSubscriptionManager {
     }
     iPrint('⏱️ [1] _receiveMessage 开始: $startTime, msgId: $msgId');
 
+    // Live callbacks can overlap while a preceding revoke awaits the server.
+    // Hold only the original with the same account, conversation and sender.
+    final revoke = _inboundRevokes[_inboundRevokeKey(data, msgId)];
+    if (revoke != null) {
+      await revoke;
+      if (!notificationOwned()) return false;
+    }
+
     final repo = getMessageRepo(chatType);
     final existing = await repo.find(msgId);
 
-    // L-02 防复活守卫（LOCAL-CARD-L-02 §5-A，协调者例外授权）：已焚毁/删除
-    // （墓账本保留期内命中）的消息不得因服务端重投/离线补拉重新入库。
-    // 删除是本机既定事实，按已处理返回（上游照常 ACK，阻断服务端重投）。
-    // 仅作用 fresh-insert 路径；PFv3 已有行恢复（_isProtectedRecovery）原样。
-    if (existing == null &&
+    if (!notificationOwned()) return false;
+    final e2eeRaw = data['e2ee'];
+    final e2ee = _parseE2eeMetadata(e2eeRaw);
+    final isV3 = e2ee?['meta_version'] == 3;
+    final sealedMetadataInvalid =
+        e2eeRaw != null && e2eeRaw.toString().isNotEmpty && e2ee == null;
+    final hidden = existing == null
+        ? await repo.localHideRequiresPfv3(msgId)
+        : null;
+    if (!notificationOwned()) return false;
+    final legacyBurn =
+        existing == null &&
+        hidden == null &&
         await ChatBurnService.isMessageDeleted(
           msgId,
           AccountPreferences.capture(),
-        )) {
-      return true;
-    }
+        );
+    if (!notificationOwned()) return false;
 
-    // v2.0: 从顶层读取 e2ee 字段（可能是字符串形式的 JSON）
-    final e2eeRaw = data['e2ee'];
-    final e2ee = _parseE2eeMetadata(e2eeRaw);
-    if (e2eeRaw != null && e2eeRaw.toString().isNotEmpty && e2ee == null) {
+    // A deletion record suppresses the row, but cannot authenticate a frame.
+    if ((hidden != null || legacyBurn) && !isV3) {
+      if (hidden == true || sealedMetadataInvalid) return false;
+      if (legacyBurn && (chatType == 'C2C' || chatType == 'C2G')) {
+        await repo.promoteLegacyBurn(
+          msgId,
+          requiresPfv3: false,
+          isCurrent: notificationOwned,
+        );
+      }
+      if (e2ee == null || e2ee.isEmpty) return notificationOwned();
+    }
+    if (sealedMetadataInvalid) {
       iPrint('❌ [E2EE] e2ee 元数据解析失败: msgId=$msgId');
     }
 
@@ -674,7 +779,6 @@ class MessageService with EventSubscriptionManager {
       // **恒为空串**，因此不能按 v1/v2 的形状把它当作格式错误丢弃——
       // 此前正是这个 early return 让每条 v3 消息被静默丢弃（连
       // _e2ee_failed 占位都不产生，UI 上消息凭空消失）。
-      final isV3 = e2ee['meta_version'] == 3;
       if (!isV3 && (payloadRaw is! String || payloadRaw.isEmpty)) {
         iPrint('❌ [E2EE] E2EE 消息的 payload 应该是密文字符串: msgId=$msgId');
         return false;
@@ -697,7 +801,14 @@ class MessageService with EventSubscriptionManager {
         payload = parseModelJsonMap(payloadRaw);
       } else if (payloadRaw is String && payloadRaw.isNotEmpty) {
         try {
-          final decoded = jsonDecode(payloadRaw);
+          final decoded = jsonDecode(
+            chatType == 'C2G' && data['msg_type'] == MessageType.quote
+                ? rewriteChannelIds(
+                    payloadRaw,
+                    ChannelResponseShape.groupQuotePayload,
+                  )
+                : payloadRaw,
+          );
           if (decoded is Map<String, dynamic>) {
             payload = parseModelJsonMap(decoded);
           }
@@ -711,6 +822,29 @@ class MessageService with EventSubscriptionManager {
     }
 
     if (payload == null) return false;
+    if (isV3 && (hidden != null || legacyBurn)) {
+      final alreadyProcessed =
+          payload['_e2ee_failed'] == true &&
+          payload['_e2ee_reason'] == 'already_processed';
+      if ((!protectedHistorySource && !alreadyProcessed) ||
+          !notificationOwned()) {
+        return false;
+      }
+      if (legacyBurn) {
+        await repo.promoteLegacyBurn(
+          msgId,
+          requiresPfv3: true,
+          isCurrent: notificationOwned,
+        );
+      }
+      return notificationOwned() &&
+          (alreadyProcessed ||
+              await _completeInboundIfStaged(
+                data,
+                msgId,
+                isCurrent: notificationOwned,
+              ));
+    }
     if (payload['_e2ee_failed'] == true) {
       final reason = payload['_e2ee_reason']?.toString();
       if (reason == 'inbound_identity_conflict' ||
@@ -951,6 +1085,7 @@ class MessageService with EventSubscriptionManager {
           payload,
           repo,
           txn,
+          owner,
           requireCurrent,
         );
         if (materialized) {
@@ -980,6 +1115,10 @@ class MessageService with EventSubscriptionManager {
         requireCurrent();
         if (updated == null) return false;
         final message = await updated.toTypeMessage();
+        if (await _groupRevokeFact(updated, owner)) {
+          requireCurrent();
+          return true;
+        }
         requireCurrent();
         AppEventBus.fireData([message], 'messages');
       }
@@ -1022,6 +1161,7 @@ class MessageService with EventSubscriptionManager {
     Map<String, dynamic> payload,
     MessageRepo repo,
     Transaction txn,
+    AccountLocalTaskOwner owner,
     void Function() requireCurrent,
   ) async {
     requireCurrent();
@@ -1030,7 +1170,17 @@ class MessageService with EventSubscriptionManager {
     if (current == null || !_matchesInboundRecovery(current, data)) {
       throw StateError('inbound recovery target changed');
     }
+    if (await _groupRevokeFact(current, owner, executor: txn)) {
+      requireCurrent();
+      return false;
+    }
     final denied = await _persistDeniedQuote(repo, txn, current, data);
+    payload = await _groupQuoteWithRevokedSourceRemoved(
+      current,
+      owner,
+      payload,
+      executor: txn,
+    );
     requireCurrent();
     final authority = current.e2ee;
     if (denied ||

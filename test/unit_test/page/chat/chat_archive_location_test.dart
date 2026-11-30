@@ -293,6 +293,103 @@ void main() {
     ).called(1);
   });
 
+  test('群历史定位跳过已消费的编辑和撤回控制并保留消息边界', () async {
+    conversation = _conversation(type: 'C2G');
+    Map<String, dynamic> edit(
+      String id,
+      int seq,
+      String action,
+      Map<String, dynamic> body,
+    ) => {
+      ..._wire(id, sequence: seq, type: 'c2g'),
+      'action': 'message_edit_ack',
+      'history_action': action,
+      'payload': body,
+    };
+    final rows = [
+      _wire('older-group-row', sequence: 8, type: 'c2g'),
+      edit('edit-control', 9, 'group_edit', {
+        'original_msg_id': 'older-group-row',
+        'content': 'Edited',
+        'edited_at': 42,
+      }),
+      _wire('context-target', sequence: 10, type: 'c2g'),
+      edit('skip-control', 11, 'group_edit_skipped', {}),
+      {
+        ..._wire('revoke-control', sequence: 12, type: 'c2g'),
+        'msg_type': 'custom',
+        'history_action': 'group_revoke_action',
+        'payload': {
+          'id': 'revoke-control',
+          'type': 'C2G',
+          'action': 'message_revoke_ack',
+          'payload': {
+            'original_msg_id': 'older-group-row',
+            'content': '',
+            'revoked_at': 42,
+          },
+        },
+      },
+      {
+        'msg_id': 'revoke-skipped',
+        'conv_seq': 13,
+        'chat_type': 'c2g',
+        'group_id': '2002',
+        'msg_type': 'custom',
+        'history_action': 'group_revoke_skipped',
+        'payload': <String, dynamic>{},
+      },
+      _wire('newer-group-row', sequence: 14, type: 'c2g'),
+    ];
+    response = _context('context-target', rows, type: 'c2g');
+    final GroupArchiveScope fallback = (
+      groupId: 'test',
+      memberGenerationId: null,
+      requireCurrent: () {},
+    );
+    registerFallbackValue(fallback);
+    when(
+      () => repository.batchInsertOfflineMessages(
+        any(),
+        trustedArchive: true,
+        groupArchive: any(named: 'groupArchive'),
+      ),
+    ).thenAnswer((call) async {
+      final scope = call.namedArguments[#groupArchive] as GroupArchiveScope;
+      expect(scope.groupId, '2002');
+      final received =
+          call.positionalArguments.single as List<Map<String, dynamic>>;
+      writes.add(received);
+      for (final (id, autoId) in [
+        ('older-group-row', 52),
+        ('context-target', 55),
+        ('newer-group-row', 58),
+      ]) {
+        stored[id] = _row(id, conversation.uk3, autoId: autoId)..type = 'C2G';
+      }
+      return received.map((row) => row['msg_id'] as String).toList();
+    });
+    expect(await locate('context-target'), MessageLocationResult.located);
+    expect(controller.messages.map((message) => message.id), [
+      'older-group-row',
+      'context-target',
+      'newer-group-row',
+    ]);
+    expect(updates.single, (
+      next: 52,
+      previous: 58,
+      conversation: conversation.uk3,
+    ));
+    for (final id in ['revoke-control', 'revoke-skipped']) {
+      response = _context(id, rows, type: 'c2g');
+      expect(await locate(id), MessageLocationResult.unavailable);
+      verifyNever(() => repository.find(id));
+    }
+    expect(updates, hasLength(1));
+    verifyNever(() => repository.find('edit-control'));
+    verifyNever(() => repository.find('skip-control'));
+  });
+
   test('J18.f 迟到目标等待目标API完成后定位', () async {
     final pending = Completer<IMBoyHttpResponse>();
     answer = (_) => pending.future;

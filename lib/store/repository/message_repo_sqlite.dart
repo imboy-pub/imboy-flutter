@@ -1,3 +1,4 @@
+import 'package:imboy/store/repository/local_message_hide.dart';
 import 'package:imboy/store/repository/offline_message_payload.dart';
 import 'package:imboy/store/repository/message_query_reader.dart';
 import 'package:imboy/store/repository/message_repo_schema.dart';
@@ -9,6 +10,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:imboy/component/helper/func.dart' as func_helper;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/model/message_columns.dart';
@@ -695,6 +697,7 @@ class MessageRepo implements MessageRepository {
     String? senderId,
     DateTime? startDate,
     DateTime? endDate,
+    Transaction? txn,
   }) => _reader.page(
     page: page,
     size: size,
@@ -705,6 +708,7 @@ class MessageRepo implements MessageRepository {
     senderId: senderId,
     startDate: startDate,
     endDate: endDate,
+    txn: txn,
   );
   Future<List<MessageModel>> pageRetryCandidates({
     required List<int> statuses,
@@ -825,6 +829,87 @@ class MessageRepo implements MessageRepository {
     return rows.isEmpty ? null : rows.single['peer'] as String?;
   }
 
+  /// Suppresses future chat deliveries on this device as part of the delete.
+  Future<int> deleteForMe(
+    String id, {
+    Transaction? txn,
+    AccountLocalTaskOwner? requestOwner,
+    bool Function()? isCurrent,
+  }) {
+    final session = UserRepoLocal.to;
+    final owner = requestOwner ?? AccountLocalTaskOwner.capture();
+    final generation = session.sessionGeneration;
+    void requireCurrent() {
+      if (isCurrent?.call() == false ||
+          AccountLocalTaskOwner.capture() != owner ||
+          !session.isCurrentSession(generation) ||
+          session.isAuthTransitioning) {
+        throw const AccountLocalTaskCancelledException();
+      }
+    }
+
+    Future<int> remove(Transaction txn) async {
+      requireCurrent();
+      if (!LocalMessageHide.tracks(tableName)) {
+        final deleted = await delete(id, txn: txn);
+        requireCurrent();
+        return deleted;
+      }
+      final message = await find(id, txn: txn);
+      requireCurrent();
+      if (message == null) return 0;
+      final deleted = await delete(id, txn: txn);
+      requireCurrent();
+      if (deleted > 0) {
+        await LocalMessageHide.record(
+          txn,
+          owner.storageDigest,
+          tableName,
+          id,
+          requiresPfv3: message.e2ee?['meta_version'] == 3,
+        );
+      }
+      requireCurrent();
+      return deleted;
+    }
+
+    requireCurrent();
+    return txn == null ? runInFtsTransaction(remove) : remove(txn);
+  }
+
+  /// Persist an observed legacy tombstone before acknowledging its replay.
+  Future<void> promoteLegacyBurn(
+    String id, {
+    required bool requiresPfv3,
+    required bool Function() isCurrent,
+  }) {
+    final owner = AccountLocalTaskOwner.capture();
+    return _db.transaction((txn) async {
+      if (!isCurrent() || AccountLocalTaskOwner.capture() != owner) {
+        throw StateError('Burn promotion session changed');
+      }
+      await LocalMessageHide.record(
+        txn,
+        owner.storageDigest,
+        tableName,
+        id,
+        requiresPfv3: requiresPfv3,
+      );
+      if (!isCurrent() || AccountLocalTaskOwner.capture() != owner) {
+        throw StateError('Burn promotion session changed');
+      }
+    });
+  }
+
+  /// Null means visible. Other values state whether PFv3 must still verify.
+  Future<bool?> localHideRequiresPfv3(String id, {Transaction? txn}) async {
+    if (!LocalMessageHide.tracks(tableName)) return null;
+    final owner = AccountLocalTaskOwner.capture();
+    final db = txn ?? await _db.db;
+    if (db == null || !await LocalMessageHide.tableExists(db)) return null;
+    return LocalMessageHide.read(db, owner.storageDigest, tableName, id);
+  }
+
   // 根据ID删除信息
   @override
   Future<int> delete(String id, {Transaction? txn}) async {
@@ -922,12 +1007,33 @@ class MessageRepo implements MessageRepository {
   @override
   Future<MessageModel?> lastMsg() => _reader.lastMsg();
 
+  /// Supply [requireGroupOfflineCurrent] only for authenticated C2G HTTP pulls.
   @override
   Future<List<String>?> batchInsertOfflineMessages(
     List<Map<String, dynamic>> messages, {
     Future<void> Function(Map<String, dynamic>)? onS2CMessage,
     bool trustedArchive = false,
+    GroupArchiveScope? groupArchive,
+    void Function()? requireGroupOfflineCurrent,
+    ({
+      String after,
+      String next,
+      void Function() requireCurrent,
+      Future<void> Function() afterCommit,
+    })?
+    actionPage,
   }) {
+    if (groupArchive != null && (!trustedArchive || tableName != c2gTable)) {
+      throw ArgumentError('Group archive requires its own message repository');
+    }
+    final groupTerminal =
+        groupArchive != null || requireGroupOfflineCurrent != null;
+    if (requireGroupOfflineCurrent != null &&
+        (trustedArchive || tableName != c2gTable)) {
+      throw ArgumentError(
+        'Group offline projection requires its HTTP group repository',
+      );
+    }
     final session = UserRepoLocal.to;
     final ownerUid = session.currentUid;
     final generation = session.sessionGeneration;
@@ -944,6 +1050,19 @@ class MessageRepo implements MessageRepository {
         }
         _scheduleFtsReindex(msg.id, getTableName(msg.type));
       },
+      runArchiveTransaction: tableName == c2cTable || groupTerminal
+          ? runInFtsTransaction
+          : null,
+      clearArchiveIndex: (txn, id) =>
+          _ftsRemoveStaleIndexRange('${MessageRepo.id} = ?', [id], txn: txn),
+      redactC2cQuotes: (txn, id, conversation) => redactRevokedPersonalQuote(
+        sourceId: id,
+        conversationKey: conversation,
+        txn: txn,
+      ),
+      indexArchiveMutation: (id) =>
+          _scheduleFtsReindex(id, groupTerminal ? c2gTable : c2cTable),
+      readArchiveMutation: find,
       // W8-B4：注入本 repo 的权威顺序事实补齐实现，替代 writer 直接
       // import message_repo_sqlite（消除 repo 层循环依赖）。
       backfillServerOrderFacts: (msgId, {convSeq, acceptedAt, txn}) =>
@@ -957,6 +1076,9 @@ class MessageRepo implements MessageRepository {
       messages,
       onS2CMessage: onS2CMessage,
       trustedArchive: trustedArchive,
+      groupArchive: groupArchive,
+      requireGroupOfflineCurrent: requireGroupOfflineCurrent,
+      actionPage: actionPage,
     );
   }
 

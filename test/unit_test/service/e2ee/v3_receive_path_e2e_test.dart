@@ -45,6 +45,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:imboy/service/storage.dart';
+import 'package:imboy/service/account_preferences.dart';
+import 'package:imboy/page/chat/chat/services/chat_burn_service.dart';
 import 'package:imboy/config/const.dart' show Keys;
 import 'package:imboy/service/events/events.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';

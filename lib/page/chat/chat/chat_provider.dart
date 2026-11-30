@@ -512,89 +512,136 @@ class ChatNotifier extends _$ChatNotifier {
 
   // ===== 消息操作 =====
 
-  Future<bool> removeMessage(ConversationModel cm, Message msg) async {
-    iPrint('removeMessage - 开始删除消息: ${msg.id}');
+  Future<bool> removeMessageForMe(
+    ConversationModel conversation,
+    Message message, {
+    required bool Function() isCurrent,
+    Map<String, dynamic>? groupSignal,
+  }) async {
+    bool current() =>
+        ownsCurrentSession && _preferences.isCurrent && isCurrent();
+    if (!current()) return false;
+    if (groupSignal != null) {
+      await sendMessage(groupSignal);
+      if (!current()) return false;
+    }
+    return removeMessage(
+      conversation,
+      message,
+      forMe: true,
+      isCurrent: current,
+    );
+  }
+
+  Future<bool> removeMessage(
+    ConversationModel cm,
+    Message msg, {
+    bool forMe = false,
+    bool Function()? isCurrent,
+  }) async {
+    bool current() =>
+        ownsCurrentSession &&
+        _preferences.isCurrent &&
+        (isCurrent?.call() ?? true);
+    if (!current()) return false;
+    void requireCurrent() {
+      if (!current()) throw const AccountLocalTaskCancelledException();
+    }
+
+    final service = _chatService;
+    final repo = MessageRepo(tableName: MessageRepo.getTableName(cm.type));
+    final (bool removed, ConversationModel? snapshot) result;
+    try {
+      result = await MessageRepo.runInFtsTransaction((txn) async {
+        requireCurrent();
+        final count = forMe
+            ? await repo.deleteForMe(
+                msg.id,
+                txn: txn,
+                requestOwner: _preferences.owner,
+                isCurrent: current,
+              )
+            : await repo.delete(msg.id, txn: txn);
+        requireCurrent();
+        if (count <= 0) return (false, null);
+        final updated = await _refreshConversationAfterDelete(
+          cm,
+          msg.id,
+          repo,
+          txn,
+          requireCurrent,
+        );
+        return (true, updated);
+      });
+    } on AccountLocalTaskCancelledException {
+      return false;
+    }
+    if (!current() || !result.$1) return false;
 
     burnDeleteTimers.remove(msg.id)?.cancel();
-
     try {
       MessageRetry.instance.removeFromRetryQueue(msg.id);
+      if (identical(service, _chatService) && service?.isDisposed != true) {
+        await service?.removeMessageById(msg.id);
+      }
     } catch (e) {
-      iPrint('[chat_provider] removeFromRetryQueue error: $e');
+      iPrint('[chat_provider] removeMessage post-commit update error: $e');
     }
-
-    final ConversationRepo repo = ConversationRepo();
-    final String tb = MessageRepo.getTableName(cm.type);
-    final mRepo = MessageRepo(tableName: tb);
-
-    final int deleteCount = await mRepo.delete(msg.id);
-
-    if (deleteCount > 0) {
+    if (!current()) return false;
+    if (result.$2 case final snapshot?) AppEventBus.fireData(snapshot);
+    if (msg is ImageMessage) {
       try {
-        if (_chatService?.isDisposed != true) {
-          await _chatService?.removeMessageById(msg.id);
-        }
+        ref.read(imageGalleryProvider.notifier).remoteFromGallery(msg.id);
       } catch (e) {
-        iPrint('[chat_provider] removeMessageById error: $e');
-      }
-
-      final items = await mRepo.page(conversationUk3: cm.uk3, page: 1, size: 1);
-      final lastMsg = items.isEmpty ? null : items[0];
-
-      MessageModel? finalLastMsg = lastMsg;
-      if (lastMsg != null && lastMsg.id == msg.id) {
-        final moreItems = await mRepo.page(
-          conversationUk3: cm.uk3,
-          page: 1,
-          size: 2,
-        );
-        if (moreItems.length >= 2) {
-          finalLastMsg = moreItems[1];
-        } else {
-          finalLastMsg = null;
-        }
-      }
-
-      if (finalLastMsg == null) {
-        final int conversationTime = cm.lastTime > 0
-            ? cm.lastTime
-            : DateTimeHelper.millisecond();
-        await repo.updateById(cm.id, {
-          ConversationRepo.lastMsgId: '',
-          ConversationRepo.lastMsgStatus: 0,
-          ConversationRepo.msgType: 'empty',
-          ConversationRepo.lastTime: conversationTime,
-          ConversationRepo.subtitle: '',
-        });
-      } else {
-        await repo.updateById(cm.id, {
-          ConversationRepo.lastMsgId: finalLastMsg.id,
-          ConversationRepo.lastMsgStatus: finalLastMsg.status,
-          ConversationRepo.lastTime: finalLastMsg.createdAt,
-          ConversationRepo.msgType: MessageModel.conversationMsgTypeFromModel(
-            finalLastMsg,
-          ),
-          ConversationRepo.subtitle: MessageModel.conversationSubtitleFromModel(
-            finalLastMsg,
-          ),
-        });
-      }
-
-      ConversationModel? cm2 = await repo.findById(cm.id);
-      if (cm2 != null) {
-        AppEventBus.fireData(cm2);
-      }
-
-      if (msg is ImageMessage) {
-        try {
-          ref.read(imageGalleryProvider.notifier).remoteFromGallery(msg.id);
-        } catch (e) {
-          iPrint('从画廊移除图片消息失败: $e');
-        }
+        iPrint('从画廊移除图片消息失败: $e');
       }
     }
+    return true;
+  }
 
-    return deleteCount > 0;
+  Future<ConversationModel?> _refreshConversationAfterDelete(
+    ConversationModel conversation,
+    String deletedId,
+    MessageRepo messages,
+    Transaction txn,
+    void Function() requireCurrent,
+  ) async {
+    final repo = ConversationRepo();
+    final rows = await messages.page(
+      conversationUk3: conversation.uk3,
+      page: 1,
+      size: 2,
+      txn: txn,
+    );
+    requireCurrent();
+    final last = rows.where((row) => row.id != deletedId).firstOrNull;
+    await repo.updateById(
+      conversation.id,
+      last == null
+          ? {
+              ConversationRepo.lastMsgId: '',
+              ConversationRepo.lastMsgStatus: 0,
+              ConversationRepo.msgType: 'empty',
+              ConversationRepo.lastTime: conversation.lastTime > 0
+                  ? conversation.lastTime
+                  : DateTimeHelper.millisecond(),
+              ConversationRepo.subtitle: '',
+            }
+          : {
+              ConversationRepo.lastMsgId: last.id,
+              ConversationRepo.lastMsgStatus: last.status,
+              ConversationRepo.lastTime: last.createdAt,
+              ConversationRepo.msgType:
+                  MessageModel.conversationMsgTypeFromModel(last),
+              ConversationRepo.subtitle:
+                  MessageModel.conversationSubtitleFromModel(last),
+            },
+      txn: txn,
+    );
+    requireCurrent();
+    final snapshot = await repo.findById(conversation.id, txn: txn);
+    requireCurrent();
+    return snapshot;
   }
 
   Future<bool> markAsRead(

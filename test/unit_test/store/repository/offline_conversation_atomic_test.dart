@@ -228,58 +228,64 @@ Future<void> _expectUpdateRecovery(Database db, MessageRepo repo) async {
   }
 }
 
+Future<void> _applyCurrentSchema(Database db) async {
+  await applyBaselineSchema(db);
+  await upgradeFixtureToVersion(
+    db,
+    kInventoryBaselineSchemaVersion,
+    kInventoryCurrentDbVersion,
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(() => UserRepoLocal.to.clearAuthTransitionFailureForTest());
-  test('offline message is not published after session changes during mapping', () async {
-    SharedPreferences.setMockInitialValues({Keys.currentUid: '995011'});
-    await StorageService.init();
-    sqfliteFfiInit();
-    final inner = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
-    final db = _PausedMessageReadDatabase(inner, pauseContactAfterCommit: true);
-    final container = ProviderContainer();
-    final events = <DataWrapperEvent<dynamic>>[];
-    final subscription = AppEventBus.on<DataWrapperEvent<dynamic>>().listen(
-      events.add,
-    );
-    final repo = MessageRepo(tableName: MessageRepo.c2cTable);
-    try {
-      await applyBaselineSchema(inner);
-      await inner.execute(
-        'ALTER TABLE contact ADD COLUMN account_type INTEGER NOT NULL DEFAULT 0',
+  test(
+    'offline message is not published after session changes during mapping',
+    () async {
+      SharedPreferences.setMockInitialValues({Keys.currentUid: '995011'});
+      await StorageService.init();
+      sqfliteFfiInit();
+      final inner = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      final db = _PausedMessageReadDatabase(
+        inner,
+        pauseContactAfterCommit: true,
       );
-      await inner.insert('contact', {'user_id': 995011, 'peer_id': 995012});
-      await inner.execute(
-        'ALTER TABLE conversation ADD COLUMN mention_unread INTEGER DEFAULT 0',
+      final container = ProviderContainer();
+      final events = <DataWrapperEvent<dynamic>>[];
+      final subscription = AppEventBus.on<DataWrapperEvent<dynamic>>().listen(
+        events.add,
       );
-      await inner.execute(
-        'ALTER TABLE conversation ADD COLUMN is_muted INTEGER DEFAULT 0',
-      );
-      SqliteService.setDbForTest(db);
-      MessageRepo.setProviderContainer(container);
-      MessageRepo.setCurrentActiveConversationUk3('C2C_995011_995012');
-      final pending = repo.batchInsertOfflineMessages(_messages);
-      final outcome = pending.then<Object?>(
-        (_) => null,
-        onError: (Object error) => error,
-      );
-      await db.entered.future.timeout(const Duration(seconds: 5));
-      await StorageService.to.setString(Keys.currentUid, '995013');
-      db.release.complete();
-      expect(await outcome, isA<StateError>());
-      await Future<void>.delayed(Duration.zero);
-      expect(events.where((event) => event.dataType == 'Message'), isEmpty);
-      expect(await inner.query('msg_c2c'), hasLength(1));
-    } finally {
-      if (!db.release.isCompleted) db.release.complete();
-      await repo.waitForFtsReindexForTest();
-      await subscription.cancel();
-      MessageRepo.setCurrentActiveConversationUk3(null);
-      container.dispose();
-      SqliteService.setDbForTest(null);
-      await inner.close();
-    }
-  });
+      final repo = MessageRepo(tableName: MessageRepo.c2cTable);
+      try {
+        await _applyCurrentSchema(inner);
+        await inner.insert('contact', {'user_id': 995011, 'peer_id': 995012});
+        SqliteService.setDbForTest(db);
+        MessageRepo.setProviderContainer(container);
+        MessageRepo.setCurrentActiveConversationUk3('C2C_995011_995012');
+        final pending = repo.batchInsertOfflineMessages(_messages);
+        final outcome = pending.then<Object?>(
+          (_) => null,
+          onError: (Object error) => error,
+        );
+        await db.entered.future.timeout(const Duration(seconds: 5));
+        await StorageService.to.setString(Keys.currentUid, '995013');
+        db.release.complete();
+        expect(await outcome, isA<StateError>());
+        await Future<void>.delayed(Duration.zero);
+        expect(events.where((event) => event.dataType == 'Message'), isEmpty);
+        expect(await inner.query('msg_c2c'), hasLength(1));
+      } finally {
+        if (!db.release.isCompleted) db.release.complete();
+        await repo.waitForFtsReindexForTest();
+        await subscription.cancel();
+        MessageRepo.setCurrentActiveConversationUk3(null);
+        container.dispose();
+        SqliteService.setDbForTest(null);
+        await inner.close();
+      }
+    },
+  );
   test('offline S2C stops after session changes during callback', () async {
     SharedPreferences.setMockInitialValues({Keys.currentUid: '995011'});
     await StorageService.init();
@@ -357,16 +363,7 @@ void main() {
           return null;
         });
     try {
-      await applyBaselineSchema(inner);
-      await inner.execute(
-        'ALTER TABLE contact ADD COLUMN account_type INTEGER NOT NULL DEFAULT 0',
-      );
-      await inner.execute(
-        'ALTER TABLE conversation ADD COLUMN mention_unread INTEGER DEFAULT 0',
-      );
-      await inner.execute(
-        'ALTER TABLE conversation ADD COLUMN is_muted INTEGER DEFAULT 0',
-      );
+      await _applyCurrentSchema(inner);
       SqliteService.setDbForTest(db);
       MessageRepo.setProviderContainer(container);
       final repo = MessageRepo(tableName: MessageRepo.c2cTable);
@@ -418,20 +415,7 @@ void main() {
           return null;
         });
     try {
-      await applyBaselineSchema(inner);
-      await inner.execute(
-        'ALTER TABLE contact ADD COLUMN account_type INTEGER NOT NULL DEFAULT 0',
-      );
-      await inner.execute(
-        'ALTER TABLE conversation ADD COLUMN mention_unread INTEGER DEFAULT 0',
-      );
-      await inner.execute(
-        'ALTER TABLE conversation ADD COLUMN is_muted INTEGER DEFAULT 0',
-      );
-      await inner.execute('DROP TABLE msg_c2c_fts');
-      await inner.execute(
-        'CREATE VIRTUAL TABLE msg_c2c_fts USING fts5(id UNINDEXED, conversation_uk3 UNINDEXED, text_content)',
-      );
+      await _applyCurrentSchema(inner);
       SqliteService.setDbForTest(db);
       MessageRepo.setProviderContainer(container);
       final pending = repo.batchInsertOfflineMessages([
@@ -478,12 +462,7 @@ void main() {
     final offlineRepo = MessageRepo(tableName: MessageRepo.c2cTable);
     final editRepo = MessageRepo(tableName: MessageRepo.c2cTable);
     try {
-      await applyBaselineSchema(inner);
-      await upgradeFixtureToVersion(
-        inner,
-        kInventoryBaselineSchemaVersion,
-        kInventoryCurrentDbVersion,
-      );
+      await _applyCurrentSchema(inner);
       SqliteService.setDbForTest(db);
       MessageRepo.setProviderContainer(container);
       final inserted = await offlineRepo.batchInsertOfflineMessages([
@@ -517,49 +496,43 @@ void main() {
       await inner.close();
     }
   });
-  test('conversation failure rolls back message; retry rebuilds both exactly once', () async {
-    SharedPreferences.setMockInitialValues({Keys.currentUid: '995011'});
-    await StorageService.init();
-    sqfliteFfiInit();
-    final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
-    final container = ProviderContainer();
-    SqliteService.setDbForTest(db);
-    MessageRepo.setProviderContainer(container);
-    try {
-      await applyBaselineSchema(db);
-      await db.execute(
-        'ALTER TABLE contact ADD COLUMN account_type INTEGER NOT NULL DEFAULT 0',
-      );
-      await db.insert('contact', {'user_id': 995011, 'peer_id': 995012});
-      await db.execute(
-        'ALTER TABLE conversation ADD COLUMN mention_unread INTEGER DEFAULT 0',
-      );
-      await db.execute(
-        'ALTER TABLE conversation ADD COLUMN is_muted INTEGER DEFAULT 0',
-      );
-      await db.execute(
-        "CREATE TRIGGER fail_conversation BEFORE INSERT ON conversation BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END",
-      );
-      final repo = MessageRepo(tableName: MessageRepo.c2cTable);
-      await expectLater(
-        repo.batchInsertOfflineMessages(_messages),
-        throwsA(anything),
-      );
-      expect(await db.query('msg_c2c'), isEmpty);
-      expect(await db.query('conversation'), isEmpty);
-      await db.execute('DROP TRIGGER fail_conversation');
-      for (var attempt = 0; attempt < 2; attempt++) {
-        expect(await repo.batchInsertOfflineMessages(_messages), [
-          '116837000000000001',
-        ]);
-        expect((await db.query('msg_c2c')).length, 1);
-        expect((await db.query('conversation')).single['unread_num'], 1);
+  test(
+    'conversation failure rolls back message; retry rebuilds both exactly once',
+    () async {
+      SharedPreferences.setMockInitialValues({Keys.currentUid: '995011'});
+      await StorageService.init();
+      sqfliteFfiInit();
+      final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      final container = ProviderContainer();
+      SqliteService.setDbForTest(db);
+      MessageRepo.setProviderContainer(container);
+      try {
+        await _applyCurrentSchema(db);
+        await db.insert('contact', {'user_id': 995011, 'peer_id': 995012});
+        await db.execute(
+          "CREATE TRIGGER fail_conversation BEFORE INSERT ON conversation BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END",
+        );
+        final repo = MessageRepo(tableName: MessageRepo.c2cTable);
+        await expectLater(
+          repo.batchInsertOfflineMessages(_messages),
+          throwsA(anything),
+        );
+        expect(await db.query('msg_c2c'), isEmpty);
+        expect(await db.query('conversation'), isEmpty);
+        await db.execute('DROP TRIGGER fail_conversation');
+        for (var attempt = 0; attempt < 2; attempt++) {
+          expect(await repo.batchInsertOfflineMessages(_messages), [
+            '116837000000000001',
+          ]);
+          expect((await db.query('msg_c2c')).length, 1);
+          expect((await db.query('conversation')).single['unread_num'], 1);
+        }
+        await _expectUpdateRecovery(db, repo);
+      } finally {
+        container.dispose();
+        SqliteService.setDbForTest(null);
+        await db.close();
       }
-      await _expectUpdateRecovery(db, repo);
-    } finally {
-      container.dispose();
-      SqliteService.setDbForTest(null);
-      await db.close();
-    }
-  });
+    },
+  );
 }

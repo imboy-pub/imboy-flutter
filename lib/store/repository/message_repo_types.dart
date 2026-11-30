@@ -68,11 +68,17 @@ class OfflineConversationAgg {
     this.currentUid = '',
   });
 
-  void observe(InsertedOfflineMessage msg, String currentConversationUk3) {
+  void observe(
+    InsertedOfflineMessage msg,
+    String currentConversationUk3, {
+    bool trackUnread = true,
+  }) {
     if (latest == null || msg.createdAt >= (latest?.createdAt ?? 0)) {
       latest = msg;
     }
-    if (msg.isAuthor == 0 && msg.conversationUk3 != currentConversationUk3) {
+    if (trackUnread &&
+        msg.isAuthor == 0 &&
+        msg.conversationUk3 != currentConversationUk3) {
       unreadDelta += 1;
       // C7-β：离线批量路径对称累加 mention_unread
       final mentionIds = extractMentionIdsFromPayload(

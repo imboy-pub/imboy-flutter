@@ -113,6 +113,13 @@ class MsgApi extends HttpClient {
   }) async {
     final resp = await get(
       API.msgHistory,
+      options: chatType == 'c2g'
+          ? Options(
+              responseDecoder: channelIdResponseDecoder(
+                ChannelResponseShape.groupHistory,
+              ),
+            )
+          : null,
       queryParameters: {
         'chat_type': chatType,
         'peer_id': peerId,
@@ -133,8 +140,38 @@ class MsgApi extends HttpClient {
     required String targetMsgId,
     int limit = 41,
     String did = '',
-  }) => get(
+  }) => fetchHistoryContext(
+    this,
+    chatType: chatType,
+    peerId: peerId,
+    targetMsgId: targetMsgId,
+    limit: limit,
+    did: did,
+  );
+
+  static Future<IMBoyHttpResponse> fetchHistoryContext(
+    HttpClient client, {
+    required String chatType,
+    required String peerId,
+    required String targetMsgId,
+    required int limit,
+    String did = '',
+    void Function()? requireCurrent,
+    CancelToken? cancelToken,
+  }) => client.get(
     API.msgHistory,
+    cancelToken: cancelToken,
+    options: Options(
+      extra: {
+        if (requireCurrent != null) ...{
+          httpRequestGuard: requireCurrent,
+          httpNoAutoRetry: true,
+        },
+      },
+      responseDecoder: chatType == 'c2g'
+          ? channelIdResponseDecoder(ChannelResponseShape.groupHistory)
+          : null,
+    ),
     queryParameters: {
       'chat_type': chatType,
       'peer_id': peerId,
@@ -167,6 +204,13 @@ class MsgApi extends HttpClient {
   }) async {
     final resp = await get(
       API.msgBackfill,
+      options: chatType == 'c2g'
+          ? Options(
+              responseDecoder: channelIdResponseDecoder(
+                ChannelResponseShape.groupHistory,
+              ),
+            )
+          : null,
       queryParameters: {
         'action': 'history_backfill',
         'chat_type': chatType,

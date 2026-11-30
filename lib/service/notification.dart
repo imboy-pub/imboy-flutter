@@ -162,6 +162,7 @@ class NotificationService {
     AuthSessionScope? session,
     AccountLocalTaskOwner? owner,
     bool devicePublic = false,
+    Future<bool> Function()? isStillEligible,
   }) async {
     final capturedSession = session ?? authSessionReader.current;
     final account = devicePublic
@@ -188,6 +189,7 @@ class NotificationService {
             body: body,
             id: id,
             payload: payload,
+            isStillEligible: isStillEligible,
           );
         });
     if (devicePublic) {
@@ -207,6 +209,7 @@ class NotificationService {
     required String body,
     int? id,
     String? payload,
+    required Future<bool> Function()? isStillEligible,
   }) async {
     if (!_isInitialized) {
       await initialize();
@@ -262,7 +265,10 @@ class NotificationService {
       macOS: iosDetails,
     );
 
-    // 显示通知
+    if (isStillEligible != null && !await isStillEligible()) {
+      throw const AccountLocalTaskCancelledException();
+    }
+    requireCurrent();
     await _plugin.show(
       id: notificationId,
       title: title,
@@ -271,8 +277,11 @@ class NotificationService {
       payload: payload,
     );
     try {
+      if (isStillEligible != null && !await isStillEligible()) {
+        throw const AccountLocalTaskCancelledException();
+      }
       requireCurrent();
-    } on AccountLocalTaskCancelledException {
+    } on Object {
       // The OS may finish an already-entered write after cancellation. Remove
       // that exact account notification before releasing the task barrier.
       await _plugin.cancel(id: notificationId, tag: group);
@@ -299,6 +308,7 @@ class NotificationService {
     String? senderAvatar,
     AuthSessionScope? session,
     AccountLocalTaskOwner? owner,
+    Future<bool> Function()? isStillEligible,
   }) async {
     // 构建通知负载（用于点击跳转）
     // payload key `chatType` 与 `_handleNavigation` 消费端保持同步
@@ -319,6 +329,7 @@ class NotificationService {
       payload: payload,
       session: session,
       owner: owner,
+      isStillEligible: isStillEligible,
     );
 
     iPrint(
