@@ -16,6 +16,8 @@ import 'package:imboy/page/chat/chat/services/chat_archive_service.dart';
 import 'package:imboy/store/api/msg_api.dart';
 import 'package:imboy/config/const.dart';
 import 'package:imboy/service/storage.dart';
+import 'package:imboy/service/sqlite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 可控返回的 MsgApi 替身：不发起真实网络请求。
@@ -46,6 +48,25 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({Keys.currentUid: '990001'});
     await StorageService.init();
+    // 5d4d10459 起 c2g 抓取会在 API 调用前经 _captureGroupArchive 查询
+    // 会话库（ConversationRepo → SqliteService）。测试注入 ffi 内存库与
+    // conversation 表，让 capture 正常落空（无会话行），API 失败合同
+    // （HistoryFetchException）由真实 fetch 路径抛出而非被环境异常劫持。
+    ffi.sqfliteFfiInit();
+    final db = await ffi.databaseFactoryFfi.openDatabase(
+      ffi.inMemoryDatabasePath,
+    );
+    await db.execute(
+      'CREATE TABLE conversation (id INTEGER, user_id TEXT, peer_id TEXT, '
+      'avatar, title, subtitle, region, sign, last_time, last_msg_id, '
+      'last_msg_status, unread_num, mention_unread, is_muted, payload, '
+      'type, msg_type, is_show)',
+    );
+    SqliteService.setDbForTest(db);
+    addTearDown(() {
+      SqliteService.setDbForTest(null);
+      db.close();
+    });
   });
   group('BUG#119 fetchAndPersistHistoryPage 失败与无数据区分', () {
     test('API 失败（返回 null）抛 HistoryFetchException，不再伪装成无数据', () async {
@@ -104,6 +125,9 @@ void main() {
         thrown = e;
       }
 
+      // capture 阶段已注入 ffi 会话库正常落空，异常必须来自真实 API 失败
+      // 路径（history 被真实调用过），排除环境异常抢跑的空洞通过。
+      expect(api.historyCalls, 1);
       expect(thrown, isA<HistoryFetchException>());
       // 若旧实现返回 (fetched:0, nextSeq:7)，调用方会把游标 0→7 且不落库，
       // 下次进会话跳过前 7 条永远看不到——这是 BUG#119 的静默失败形态。
