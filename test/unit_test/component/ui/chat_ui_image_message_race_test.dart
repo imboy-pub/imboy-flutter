@@ -394,14 +394,20 @@ void main() {
         resolver.fetcherOverride = null;
         resolver.clear();
       });
-      final provider = IMBoyCachedImageProvider('u101/group/failed.png', const {});
+      final provider = IMBoyCachedImageProvider(
+        'u101/group/failed.png',
+        const {},
+      );
       expect(await _resolveFailure(provider), isA<ImageNotFoundException>());
       expect(
         PaintingBinding.instance.imageCache.statusForKey(provider).pending,
         isFalse,
       );
       // Gallery uses the same logical source/provider key as the chat bubble.
-      final gallery = IMBoyCachedImageProvider('u101/group/failed.png', const {});
+      final gallery = IMBoyCachedImageProvider(
+        'u101/group/failed.png',
+        const {},
+      );
       expect(gallery, provider);
       expect(await _resolveFailure(gallery), isA<ImageNotFoundException>());
       expect(grants, 2);
