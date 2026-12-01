@@ -1,12 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter_test/flutter_test.dart';
-import 'package:imboy/config/const.dart';
-import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/store/model/contact_model.dart';
 import 'package:imboy/store/model/message_model.dart';
-import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
 class ReactionDatabase implements Database {
@@ -176,6 +172,14 @@ class ReactionDatabase implements Database {
   @override
   Future<int> rawDelete(String sql, [List<Object?>? arguments]) async => 0;
   @override
+  Future<int> insert(
+    String table,
+    Map<String, Object?> values, {
+    String? nullColumnHack,
+    ConflictAlgorithm? conflictAlgorithm,
+  }) async => 1;
+
+  @override
   Future<int> rawInsert(String sql, [List<Object?>? arguments]) async => 0;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -234,6 +238,21 @@ class ReactionTransaction implements Transaction {
     whereArgs: whereArgs,
     conflictAlgorithm: conflictAlgorithm,
   );
+
+  @override
+  Future<int> rawInsert(String sql, [List<Object?>? arguments]) =>
+      db.rawInsert(sql, arguments);
+
+  @override
+  Future<int> insert(
+    String table,
+    Map<String, Object?> values, {
+    String? nullColumnHack,
+    ConflictAlgorithm? conflictAlgorithm,
+  }) => db.insert(table, values, conflictAlgorithm: conflictAlgorithm);
+
+  // Return the pre-edit schema version so the offline-edit guard stays skipped.
+  Future<int> getVersion() async => 0;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

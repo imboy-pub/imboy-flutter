@@ -713,10 +713,14 @@ class MessageService with EventSubscriptionManager {
 
     if (!notificationOwned()) return false;
     final e2eeRaw = data['e2ee'];
-    final e2ee = _parseE2eeMetadata(e2eeRaw);
-    final isV3 = e2ee?['meta_version'] == 3;
+    final e2eeParsed = _parseE2eeMetadata(e2eeRaw);
+    // sealed 元数据非法仍需以 null 判别（sealedMetadataInvalid）；其余读点
+    // 用空 map 等价替代，isV3 判定保持直读形态（结构守护锚串，见
+    // production_inbound_frame_gate_test 的空 payload early-return 门）。
+    final e2ee = e2eeParsed ?? const <String, dynamic>{};
+    final isV3 = e2ee['meta_version'] == 3;
     final sealedMetadataInvalid =
-        e2eeRaw != null && e2eeRaw.toString().isNotEmpty && e2ee == null;
+        e2eeRaw != null && e2eeRaw.toString().isNotEmpty && e2eeParsed == null;
     final hidden = existing == null
         ? await repo.localHideRequiresPfv3(msgId)
         : null;
@@ -740,7 +744,7 @@ class MessageService with EventSubscriptionManager {
           isCurrent: notificationOwned,
         );
       }
-      if (e2ee == null || e2ee.isEmpty) return notificationOwned();
+      if (e2ee.isEmpty) return notificationOwned();
     }
     if (sealedMetadataInvalid) {
       iPrint('❌ [E2EE] e2ee 元数据解析失败: msgId=$msgId');
@@ -748,7 +752,7 @@ class MessageService with EventSubscriptionManager {
 
     // legacy/普通消息没有 PFv3 持久信封身份，只能沿用消息行幂等语义。
     // PFv3 必须继续验证 crypto_inbox_digest，禁止同 ID 篡改帧绕过认证后获 ACK。
-    if (existing != null && e2ee?['meta_version'] != 3) {
+    if (existing != null && e2ee['meta_version'] != 3) {
       if (existing.e2ee?['meta_version'] == 3) return false;
       return _refreshExistingQuoteDenial(repo, data, notificationSession);
     }
@@ -773,7 +777,7 @@ class MessageService with EventSubscriptionManager {
 
     // v2.0: E2EE 解密处理（复用前面解析的 e2ee 变量）
     // 检查是否有 e2ee 字段（表示消息已加密）
-    if (e2ee != null && e2ee.isNotEmpty) {
+    if (e2ee.isNotEmpty) {
       // E2EE 加密消息：v1/v2 的 payload 是密文字符串；
       // v3（PFv3）的密文在 e2ee.devices[<did>].ciphertext 内，外层 payload
       // **恒为空串**，因此不能按 v1/v2 的形状把它当作格式错误丢弃——

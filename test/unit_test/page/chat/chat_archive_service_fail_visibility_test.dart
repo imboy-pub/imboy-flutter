@@ -192,5 +192,28 @@ void main() {
         reason: '失败不得生成新的 repair/gap 断点',
       );
     });
+    test('API 失败不推进游标语义：抛异常而非返回 nextSeq，防止保存错误游标', () async {
+      final api = _FakeMsgApi(historyResult: null);
+      final service = ChatArchiveService(api: api);
+
+      Object? thrown;
+      try {
+        await service.fetchAndPersistHistoryPage(
+          chatType: 'c2g',
+          peerId: _groupId,
+          afterSeq: 7,
+        );
+      } catch (e) {
+        thrown = e;
+      }
+
+      // The main-branch conversation fake confirms the archive snapshot lookup
+      // completed before the API failure contract is evaluated.
+      expect(database.groupLookups, 1);
+      expect(api.historyCalls, 1);
+      expect(thrown, isA<HistoryFetchException>());
+      // 若旧实现返回 (fetched:0, nextSeq:7)，调用方会把游标 0→7 且不落库，
+      // 下次进会话跳过前 7 条永远看不到——这是 BUG#119 的静默失败形态。
+    });
   });
 }
