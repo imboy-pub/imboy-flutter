@@ -10,6 +10,7 @@ import 'package:imboy/page/passport/passport_notifier.dart';
 import 'package:imboy/page/passport/passport_state.dart';
 import 'package:imboy/page/passport/web_login_page.dart';
 import 'package:imboy/page/passport/widget/web_login_layout.dart';
+import 'package:imboy/theme/default/app_colors.dart';
 
 class _LayoutSessions extends ChangeNotifier implements AuthSessionReader {
   @override
@@ -39,6 +40,22 @@ class _LayoutPassport extends PassportNotifier {
     final controller = TextEditingController();
     ref.onDispose(controller.dispose);
     return PassportState(loginAccountCtl: controller);
+  }
+}
+
+/// 过期态驱动：initState 的首次自动生成保持过期展示，之后的刷新才恢复 waiting。
+class _RefreshCountingQrLogin extends QRLogin {
+  int generateCalls = 0;
+  bool acceptGenerate = false;
+
+  @override
+  QRLoginState build() => const QRLoginState(status: QRLoginStatus.expired);
+
+  @override
+  Future<void> generateQRCode() async {
+    generateCalls++;
+    if (!acceptGenerate) return;
+    state = const QRLoginState(qrData: 'synthetic-layout-qr');
   }
 }
 
@@ -164,4 +181,72 @@ void main() {
       });
     }
   }
+
+  testWidgets('WebLoginPage 过期态：刷新按钮文字/图标显式 onPrimary，按钮与状态文案行均可点击重新生成', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final qr = _RefreshCountingQrLogin();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          qRLoginProvider.overrideWith(() => qr),
+          passportProvider.overrideWith(_LayoutPassport.new),
+        ],
+        child: MaterialApp(
+          theme: ThemeData.dark(),
+          home: TranslationProvider(
+            child: WebLoginPage(sessionReader: _LayoutSessions()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // initState 的首次自动生成被 fake 抑制，页面保持过期展示态。
+    expect(qr.generateCalls, 1);
+    expect(find.byType(QrImageView), findsNothing);
+    expect(find.text(t.chat.webQRStatusExpired), findsOneWidget);
+    final refreshButton = find.widgetWithText(
+      CupertinoButton,
+      t.main.webQRRefresh,
+    );
+    expect(refreshButton, findsOneWidget);
+    // 白色文案回归：默认构造 CupertinoButton 启用时前景色=主题 primaryColor
+    //（蓝），叠蓝底不可见——图标与文字必须显式 onPrimary。
+    final icon = tester.widget<Icon>(
+      find.descendant(
+        of: refreshButton,
+        matching: find.byIcon(CupertinoIcons.arrow_clockwise),
+      ),
+    );
+    expect(icon.color, AppColors.onPrimary);
+    final label = tester.widget<Text>(find.text(t.main.webQRRefresh));
+    expect(label.style?.color, AppColors.onPrimary);
+
+    // 点击刷新按钮 → 回到 waiting 并渲染新二维码
+    qr.acceptGenerate = true;
+    await tester.tap(refreshButton);
+    await tester.pumpAndSettle();
+    expect(qr.generateCalls, 2);
+    expect(find.byType(QrImageView), findsOneWidget);
+    expect(find.text(t.chat.webQRStatusExpired), findsNothing);
+    expect(
+      find.widgetWithText(CupertinoButton, t.main.webQRRefresh),
+      findsNothing,
+    );
+
+    // 重新过期后，状态文案行本身也可点击刷新（用户按文案指引点击该行）
+    qr.state = const QRLoginState(status: QRLoginStatus.expired);
+    await tester.pumpAndSettle();
+    expect(find.text(t.chat.webQRStatusExpired), findsOneWidget);
+    await tester.tap(find.text(t.chat.webQRStatusExpired));
+    await tester.pumpAndSettle();
+    expect(qr.generateCalls, 3);
+    expect(find.byType(QrImageView), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 }

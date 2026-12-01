@@ -347,6 +347,16 @@ class _WebLoginPageState extends ConsumerState<WebLoginPage> {
     );
   }
 
+  /// 过期/失败态统一刷新入口（刷新按钮与状态文案行共用）。
+  void _refreshQrCode() {
+    final qr = ref.read(qRLoginProvider.notifier);
+    if (qr.canRetryProfile) {
+      unawaited(qr.refresh());
+    } else {
+      _startQrWhenAnonymous(explicit: true);
+    }
+  }
+
   /// QR 码登录区域
   Widget _buildQRLoginSection(QRLoginState qrState) {
     return Column(
@@ -392,23 +402,30 @@ class _WebLoginPageState extends ConsumerState<WebLoginPage> {
         if (qrState.status == QRLoginStatus.expired ||
             qrState.status == QRLoginStatus.failed)
           CupertinoButton(
-            onPressed: () {
-              final qr = ref.read(qRLoginProvider.notifier);
-              if (qr.canRetryProfile) {
-                unawaited(qr.refresh());
-              } else {
-                _startQrWhenAnonymous(explicit: true);
-              }
-            },
+            onPressed: _refreshQrCode,
             borderRadius: BorderRadius.circular(24),
             color: AppColors.primaryDark,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(CupertinoIcons.arrow_clockwise),
+                const Icon(
+                  CupertinoIcons.arrow_clockwise,
+                  // 实底按钮图标/文字必须显式 onPrimary：默认构造
+                  // CupertinoButton 启用时前景色是主题 primaryColor（蓝），
+                  // 叠蓝底即不可见（同 apply_friend_page 修复先例）。
+                  color: AppColors.onPrimary,
+                ),
                 const SizedBox(width: 8),
                 Flexible(
-                  child: Text(t.main.webQRRefresh, textAlign: TextAlign.center),
+                  child: Text(
+                    t.main.webQRRefresh,
+                    textAlign: TextAlign.center,
+                    style: context.textStyle(
+                      FontSizeType.medium,
+                      color: AppColors.onPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -596,7 +613,7 @@ class _WebLoginPageState extends ConsumerState<WebLoginPage> {
         icon = CupertinoIcons.checkmark_circle;
     }
 
-    return Row(
+    final row = Row(
       mainAxisAlignment: MainAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -613,6 +630,20 @@ class _WebLoginPageState extends ConsumerState<WebLoginPage> {
           ),
         ),
       ],
+    );
+    // 过期/失败时文案行本身也要可点击：用户会照文案指引直接点击该行，
+    // 纯展示 Row 点了无任何反馈被当作缺陷上报（2026-12-01 线上实测）。
+    final tappable =
+        qrState.status == QRLoginStatus.expired ||
+        qrState.status == QRLoginStatus.failed;
+    if (!tappable) return row;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _refreshQrCode,
+        child: row,
+      ),
     );
   }
 
