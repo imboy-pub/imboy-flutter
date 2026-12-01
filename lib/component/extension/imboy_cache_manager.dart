@@ -455,7 +455,9 @@ class IMBoyCacheManager {
         // 缓存失败，尝试下载
         try {
           if (retry > 0 && remintKey != null) {
-            downloadUrl = await AssetUrlResolver.instance.resolveFresh(remintKey);
+            downloadUrl = await AssetUrlResolver.instance.resolveFresh(
+              remintKey,
+            );
             requireCurrent();
           }
           final rawDownloaded = kIsWeb
