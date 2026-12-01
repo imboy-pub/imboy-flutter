@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:imboy/component/ui/flat_list_tile.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/plugins/contracts/message_type_plugin.dart';
 import 'package:imboy/service/message_type_constants.dart';
@@ -24,8 +25,12 @@ class GroupTaskMessageTypePlugin implements MessageTypePlugin {
     final taskId = metadata['id']?.toString() ?? '';
     return Builder(
       builder: (context) => Card(
-        child: ListTile(
-          contentPadding: const EdgeInsets.all(AppSpacing.regular),
+        child: FlatListTile(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.regular,
+            vertical: AppSpacing.small,
+          ),
+          leadingGap: AppSpacing.medium,
           leading: const Icon(CupertinoIcons.doc_text),
           title: Text(metadata['title']?.toString() ?? t.groupTask.title),
           subtitle: Text(t.groupTask.title),

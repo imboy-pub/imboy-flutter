@@ -1,15 +1,248 @@
+import 'dart:async' show unawaited;
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
 import 'package:imboy/component/ui/app_loading.dart';
+import 'package:imboy/config/routes.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/store/repository/attachment_upload_task_repo_sqlite.dart';
+import 'package:imboy/store/repository/channel_repo_sqlite.dart';
+import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
 
 /// Only the original plaintext may be selected for a legacy upload retry.
 bool matchesLegacyUpload(AttachmentUploadTask task, Uint8List bytes) =>
     bytes.length == task.plainSize &&
     sha256.convert(bytes).toString() == task.plainSha256;
+
+enum LegacyUploadRecoveryKind { directChat, groupChat, channel, moment, unknown }
+
+class LegacyUploadRecoveryEntry {
+  const LegacyUploadRecoveryEntry({
+    required this.task,
+    required this.kind,
+    required this.title,
+    required this.route,
+    this.peerId,
+    this.chatType,
+  });
+
+  final AttachmentUploadTask task;
+  final LegacyUploadRecoveryKind kind;
+  final String title;
+  final String? route;
+  final String? peerId;
+  final String? chatType;
+
+  LegacyUploadRecoveryEntry copyWith({String? title}) =>
+      LegacyUploadRecoveryEntry(
+        task: task,
+        kind: kind,
+        title: title ?? this.title,
+        route: route,
+        peerId: peerId,
+        chatType: chatType,
+      );
+}
+
+/// Resolve a durable task to the business surface that owns it.
+///
+/// Chat rows already carry peer/type/message identity in business_intent.
+/// Non-chat channel/moment rows carry their existing resource scope fields.
+LegacyUploadRecoveryEntry legacyUploadRecoveryEntryFor(
+  AttachmentUploadTask task,
+) {
+  Map<String, dynamic>? intent;
+  final raw = task.businessIntent;
+  if (raw != null) {
+    try {
+      intent = jsonDecode(raw) as Map<String, dynamic>;
+    } on Object {
+      intent = null;
+    }
+  }
+
+  final peerId = intent?['peer_id']?.toString() ?? '';
+  final chatType = intent?['chat_type']?.toString().toLowerCase() ?? '';
+  if (peerId.isNotEmpty && {'c2c', 'c2g', 'c2s'}.contains(chatType)) {
+    final messageId = task.anchorMsgId?.isNotEmpty == true
+        ? task.anchorMsgId!
+        : intent?['message_id']?.toString() ?? '';
+    final query = <String, String>{'type': chatType.toUpperCase()};
+    if (messageId.isNotEmpty) query['msg_id'] = messageId;
+    final queryString = Uri(queryParameters: query).query;
+    return LegacyUploadRecoveryEntry(
+      task: task,
+      kind: chatType == 'c2g'
+          ? LegacyUploadRecoveryKind.groupChat
+          : LegacyUploadRecoveryKind.directChat,
+      title: chatType == 'c2g' ? t.chat.groupChat : t.chat.chatMessage,
+      route: '/chat/${Uri.encodeComponent(peerId)}?$queryString',
+      peerId: peerId,
+      chatType: chatType,
+    );
+  }
+
+  if (task.scope == 'channel' && (task.scopeRef?.isNotEmpty ?? false)) {
+    return LegacyUploadRecoveryEntry(
+      task: task,
+      kind: LegacyUploadRecoveryKind.channel,
+      title: t.channel.title,
+      route: '/channel/${Uri.encodeComponent(task.scopeRef!)}',
+    );
+  }
+
+  if (task.scope == 'moment') {
+    return LegacyUploadRecoveryEntry(
+      task: task,
+      kind: LegacyUploadRecoveryKind.moment,
+      title: t.discovery.moments,
+      route: AppRoutes.momentCreate,
+    );
+  }
+
+  return LegacyUploadRecoveryEntry(
+    task: task,
+    kind: LegacyUploadRecoveryKind.unknown,
+    title: t.common.legacyUploadRecoveryTitle,
+    route: null,
+  );
+}
+
+final Set<String> _presentedRecoveryTaskIds = <String>{};
+
+Future<LegacyUploadRecoveryEntry> _resolveRecoveryEntry(
+  AttachmentUploadTask task,
+) async {
+  final entry = legacyUploadRecoveryEntryFor(task);
+  try {
+    if (entry.peerId != null && entry.chatType != null) {
+      final conversation = await ConversationRepo().findByPeerId(
+        entry.chatType!.toUpperCase(),
+        entry.peerId!,
+      );
+      final name = conversation?.displayTitle.trim() ?? '';
+      if (name.isNotEmpty) return entry.copyWith(title: '${entry.title} · $name');
+    } else if (entry.kind == LegacyUploadRecoveryKind.channel &&
+        task.scopeRef != null) {
+      final channel = await ChannelRepo().getChannel(task.scopeRef!);
+      final name = channel?.name.trim() ?? '';
+      if (name.isNotEmpty) return entry.copyWith(title: '${entry.title} · $name');
+    }
+  } on Object {
+    // A missing local title must not block navigation to a known destination.
+  }
+  if (entry.peerId != null) {
+    return entry.copyWith(title: '${entry.title} · ${entry.peerId}');
+  }
+  if (entry.kind == LegacyUploadRecoveryKind.channel &&
+      task.scopeRef != null) {
+    return entry.copyWith(title: '${entry.title} · ${task.scopeRef}');
+  }
+  return entry;
+}
+
+/// Present failed uploads from other conversations/surfaces without a blocking
+/// global error overlay. Selecting a row returns to its original business page.
+Future<bool> showLegacyUploadRecoveryInbox(
+  BuildContext context,
+  List<AttachmentUploadTask> tasks, {
+  bool Function()? isCurrent,
+}) async {
+  final unseen = tasks
+      .where(
+        (task) => !_presentedRecoveryTaskIds.contains(
+          '${task.userId}:${task.id}',
+        ),
+      )
+      .toList();
+  if (unseen.isEmpty) return false;
+
+  final entries = await Future.wait(unseen.map(_resolveRecoveryEntry));
+  if (!context.mounted || (isCurrent != null && !isCurrent())) return false;
+  final selectedEntry = await showModalBottomSheet<LegacyUploadRecoveryEntry>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (sheetContext) => SizedBox(
+      height: MediaQuery.sizeOf(sheetContext).height * 0.62,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  t.common.legacyUploadRecoveryTitle,
+                  style: Theme.of(sheetContext).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  t.common.legacyUploadRecoveryBody,
+                  style: Theme.of(sheetContext).textTheme.bodyMedium,
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView.separated(
+              itemCount: entries.length,
+              separatorBuilder: (context, index) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                final updated = DateTime.fromMillisecondsSinceEpoch(
+                  entry.task.updatedAt,
+                ).toLocal();
+                final stamp =
+                    '${updated.month.toString().padLeft(2, '0')}/'
+                    '${updated.day.toString().padLeft(2, '0')} '
+                    '${updated.hour.toString().padLeft(2, '0')}:'
+                    '${updated.minute.toString().padLeft(2, '0')}';
+                return ListTile(
+                  title: Text(entry.title),
+                  subtitle: Text('${entry.task.fileName} · $stamp'),
+                  trailing: entry.route == null
+                      ? null
+                      : TextButton(
+                          onPressed: () =>
+                              Navigator.of(sheetContext).pop(entry),
+                          child: Text(t.common.details),
+                        ),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: TextButton(
+              onPressed: () => Navigator.of(sheetContext).pop(),
+              child: Text(t.common.cancel),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  if (!context.mounted || (isCurrent != null && !isCurrent())) {
+    return false;
+  }
+  if (selectedEntry == null) {
+    _presentedRecoveryTaskIds.addAll(
+      unseen.map((task) => '${task.userId}:${task.id}'),
+    );
+    return false;
+  }
+  _presentedRecoveryTaskIds.add(
+    '${selectedEntry.task.userId}:${selectedEntry.task.id}',
+  );
+  unawaited(context.push(selectedEntry.route!));
+  return true;
+}
 
 /// 原记录保留；用户核对后可主动选择文件发起新消息。
 Future<void> showLegacyUploadRecovery(

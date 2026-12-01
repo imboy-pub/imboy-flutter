@@ -232,6 +232,37 @@ class ChatAttachmentHandler {
     await ResumableAttachmentUploader.recoverCurrentSession();
     if (!actor.isCurrentSession(generation)) return;
     final uploader = ResumableAttachmentUploader();
+
+    // Show failures from other surfaces as a list with an explicit destination.
+    // The current conversation keeps its existing task-specific recovery dialog below.
+    if (context != null && context.mounted) {
+      final recoveryRows = await uploader.repo.listRecoveryRequired(uid);
+      if (!actor.isCurrentSession(generation) || !context.mounted) return;
+      final otherSurfaces = recoveryRows.where((row) {
+        final raw = row.businessIntent;
+        if (raw == null) return true;
+        try {
+          final intent = jsonDecode(raw) as Map<String, dynamic>;
+          return intent['peer_id']?.toString() != peerId ||
+              intent['chat_type']?.toString().toLowerCase() !=
+                  type.toLowerCase();
+        } on Object {
+          return true;
+        }
+      }).toList();
+      if (otherSurfaces.isNotEmpty) {
+        final navigated = await showLegacyUploadRecoveryInbox(
+          context,
+          otherSurfaces,
+          isCurrent: () => actor.isCurrentSession(generation),
+        );
+        if (navigated || !context.mounted ||
+            !actor.isCurrentSession(generation)) {
+          return;
+        }
+      }
+    }
+
     final seen = <String>{};
     for (final row in await uploader.repo.listBusinessPending(uid)) {
       if (!actor.isCurrentSession(generation)) return;

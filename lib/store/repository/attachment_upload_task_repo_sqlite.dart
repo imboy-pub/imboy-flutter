@@ -1084,23 +1084,31 @@ class AttachmentUploadTaskRepo {
     return rows.map(AttachmentUploadTask.fromMap).toList();
   }
 
-  Future<bool> hasUnrecoverableNonChat(String userId) async {
+  /// Failed uploads that need a user to return to their original surface.
+  ///
+  /// Keep the complete task rows: scope/scope_ref identify channel and moment
+  /// uploads, while business_intent + anchor_msg_id identify chat messages.
+  Future<List<AttachmentUploadTask>> listRecoveryRequired(String userId) async {
     final db = await _boundDb;
     if (db == null) throw StateError('upload journal database unavailable');
     final rows = await db.query(
       tableName,
-      columns: ['id'],
-      limit: 1,
-      where:
-          'user_id = ? AND business_intent IS NULL AND last_error IN (?, ?, ?)',
+      where: 'user_id = ? AND stage IN (?, ?, ?, ?) AND last_error IN (?, ?, ?, ?, ?)',
       whereArgs: [
         userId,
+        AttachmentUploadStage.pending.value,
+        AttachmentUploadStage.presigned.value,
+        AttachmentUploadStage.putDone.value,
+        AttachmentUploadStage.abandoned.value,
         'legacy_return_page',
+        'legacy_reselect',
+        'legacy_outbox_check',
         'upload cache lost; new task and key required',
         'cipher material lost; new task and key required',
       ],
+      orderBy: 'created_at DESC, rowid DESC',
     );
-    return rows.isNotEmpty;
+    return rows.map(AttachmentUploadTask.fromMap).toList();
   }
 
   /// 显式放弃（密钥材料丢失/授权撤销）：任何非终态 → abandoned。

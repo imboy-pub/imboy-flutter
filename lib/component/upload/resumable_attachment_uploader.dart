@@ -17,7 +17,7 @@ import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 
 import 'package:crypto/crypto.dart';
-import 'package:imboy/config/init.dart' show currentEnv, navigatorKey;
+import 'package:imboy/config/init.dart' show currentEnv;
 import 'package:imboy/component/ui/app_loading.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
@@ -643,13 +643,6 @@ class ResumableAttachmentUploader {
             }
           }
           uploader._requireSession(uid);
-          if (await uploader.repo.hasUnrecoverableNonChat(uid)) {
-            uploader._requireSession(uid);
-            final context = navigatorKey.currentContext;
-            if (context != null && context.mounted) {
-              AppLoading.showError(t.common.legacyUploadReturnToOriginalPage);
-            }
-          }
         });
       } on Object {
         debugPrint(

@@ -3291,7 +3291,7 @@ void main() {
     expect(old.stage, AttachmentUploadStage.presigned);
     expect(old.lastError, 'legacy_return_page');
     expect(old.objectKey, before.objectKey);
-    expect(await repo.hasUnrecoverableNonChat(_uidA), isTrue);
+    expect((await repo.listRecoveryRequired(_uidA)).map((row) => row.id), contains(id));
     expect(await File(old.uploadPath!).exists(), isTrue);
     expect(keys.store[id], isNotNull);
   });
@@ -4998,6 +4998,48 @@ void main() {
       MessageRetry.instance.dispose();
     },
   );
+
+  test('recovery inventory returns actionable failed uploads from every surface', () async {
+    final rows = <AttachmentUploadTask>[
+      (await _seedRow(
+        'recover-channel',
+        uid: _uidA,
+        stage: AttachmentUploadStage.putDone,
+        objectKey: 'channel-object',
+      )).copyWith(lastError: 'legacy_return_page'),
+      (await _seedRow(
+        'recover-chat',
+        uid: _uidA,
+        stage: AttachmentUploadStage.pending,
+        objectKey: '',
+      )).copyWith(lastError: 'legacy_reselect'),
+      (await _seedRow(
+        'recover-abandoned',
+        uid: _uidA,
+        stage: AttachmentUploadStage.abandoned,
+        objectKey: '',
+      )).copyWith(lastError: 'upload cache lost; new task and key required'),
+      (await _seedRow(
+        'recover-done',
+        uid: _uidA,
+        stage: AttachmentUploadStage.confirmed,
+        objectKey: 'done-object',
+      )).copyWith(lastError: 'legacy_return_page'),
+      (await _seedRow(
+        'recover-other-user',
+        uid: _uidB,
+        stage: AttachmentUploadStage.pending,
+        objectKey: '',
+      )).copyWith(lastError: 'legacy_return_page'),
+    ];
+    for (final row in rows) {
+      await repo.insert(row);
+    }
+    expect(
+      (await repo.listRecoveryRequired(_uidA)).map((row) => row.id).toSet(),
+      {'recover-channel', 'recover-chat', 'recover-abandoned'},
+    );
+  });
 
   test('unknown_state_no_delete: 未知 stage 值行不被恢复也不被删除', () async {
     await db.insert('attachment_upload_task', {
