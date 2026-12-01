@@ -79,18 +79,6 @@ GIT_TLS_ERROR = '\n'.join([
     'exit code: 128',
     'Failed to update packages.',
 ])
-GIT_CURL56_RESET_ERROR = '\n'.join([
-    'Git error. Command: `git clone --mirror -- '
-    'https://gitee.com/imboy-tripartite-deps/r_upgrade.git /tmp/pub-cache/_temp/fixture`',
-    'stdout: ',
-    "stderr: Cloning into bare repository '/tmp/pub-cache/_temp/fixture'...",
-    'error: RPC failed; curl 56 Recv failure: Connection reset by peer',
-    'error: 3436 bytes of body are still expected',
-    'fatal: early EOF',
-    'fatal: fetch-pack: invalid index-pack output',
-    'exit code: 128',
-    'Failed to update packages.',
-])
 GIT_OPENSSL_TLS_ERROR = '\n'.join([
     'Git error. Command: `git clone --mirror -- '
     'https://gitee.com/imboy-tripartite-deps/jverify-flutter-plugin.git '
@@ -125,8 +113,8 @@ GIT_CURL18_EOF_ERROR = '\n'.join([
     'fatal: early EOF',
     'fatal: fetch-pack: invalid index-pack output',
 ])
-GIT_TRANSPORT_ERRORS = (GIT_DNS_ERROR, GIT_TLS_ERROR, GIT_CURL56_RESET_ERROR,
-                        GIT_OPENSSL_TLS_ERROR, GIT_EOF_ERROR, GIT_CURL18_EOF_ERROR)
+GIT_TRANSPORT_ERRORS = (GIT_DNS_ERROR, GIT_TLS_ERROR, GIT_OPENSSL_TLS_ERROR,
+                        GIT_EOF_ERROR, GIT_CURL18_EOF_ERROR)
 POD_SOURCE = 'https://mirrors.tuna.tsinghua.edu.cn/git/CocoaPods/Specs.git'
 # Keep the complete observed CocoaPods stderr, including its project message.
 # Retry eligibility comes from the separate source/clone/transport error chain.
@@ -262,23 +250,6 @@ class BuildDownloadRetryTest(unittest.TestCase):
                     self.assertEqual(len(calls), 2)
                     self.assertEqual(delays, ['10'])
                     self.assertIn('dependency preparation finished', result.stdout)
-
-    def test_pub_curl56_reset_requires_full_truncation_chain(self):
-        incomplete = (
-            GIT_CURL56_RESET_ERROR.replace(
-                'error: 3436 bytes of body are still expected\n', ''),
-            GIT_CURL56_RESET_ERROR.replace('fatal: early EOF\n', ''),
-            GIT_CURL56_RESET_ERROR.replace(
-                'fatal: fetch-pack: invalid index-pack output\n', ''),
-        )
-        for target in DEPENDENCY_STEPS:
-            for error in incomplete:
-                with self.subTest(target=target, error=error):
-                    result, calls, delays = self.run_workflow_dependencies(
-                        *target, steps=[{'stderr': error, 'exit_code': 69}, {}])
-                    self.assertEqual(result.returncode, 69, result.stdout + result.stderr)
-                    self.assertEqual(len(calls), 1)
-                    self.assertEqual(delays, [])
 
     def test_workflow_dependency_steps_preserve_exhausted_download_failure(self):
         for target in DEPENDENCY_STEPS:

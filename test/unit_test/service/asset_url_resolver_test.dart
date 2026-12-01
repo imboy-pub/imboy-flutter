@@ -11,7 +11,6 @@ library;
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imboy/service/assets.dart';
 import 'package:imboy/service/asset_url_resolver.dart';
 
 void main() {
@@ -69,9 +68,8 @@ void main() {
       const key = 'u1/file_1_a/x.png';
       await resolver.resolve(key);
       expect(fetchCount, 1);
-      // ordinary scope 缓存上限 90s（V3 B04：120s 签发，缓存先失效）；
-      // 推进到 91s 后应过期。
-      fakeNow += 91;
+      // 缓存 540s；推进到 541s 后应过期
+      fakeNow += 541;
       await resolver.resolve(key);
       expect(fetchCount, 2);
     });
@@ -79,17 +77,9 @@ void main() {
     test('未到过期点仍命中缓存', () async {
       const key = 'u1/file_1_a/x.png';
       await resolver.resolve(key);
-      fakeNow += 89; // < 90
+      fakeNow += 539; // < 540
       await resolver.resolve(key);
       expect(fetchCount, 1);
-    });
-
-    test('旧 540s 上限不得复活（90s 后必失效）', () async {
-      const key = 'u1/file_1_a/x.png';
-      await resolver.resolve(key);
-      fakeNow += 541; // 远超 90s：若 540s 常量回归则第二次仍命中缓存
-      await resolver.resolve(key);
-      expect(fetchCount, 2);
     });
   });
 
@@ -202,107 +192,6 @@ void main() {
       resolver.clear();
       await resolver.resolve('u1/file_1_a/x.png');
       expect(fetchCount, 3);
-    });
-
-    test('clear 全清共享 S3DirectUrlCache（含 talk/CS/workspace 域）', () async {
-      // 模拟其他直连域先写入共享缓存。
-      S3DirectUrlCache.shared.put(
-        'talk|ep|700001',
-        'r1',
-        'https://s3.test/a',
-        cacheCeilingSeconds: 90,
-      );
-      S3DirectUrlCache.shared.put(
-        'cs|ep|700001',
-        'asset',
-        'https://s3.test/b',
-        cacheCeilingSeconds: 45,
-      );
-      expect(S3DirectUrlCache.shared.peek('talk|ep|700001', 'r1'), isNotNull);
-      // 账号切换清链入口：AssetUrlResolver.clear（user_repo/account_local
-      // 已挂）→ 共享缓存全清。
-      AssetUrlResolver.instance.clear();
-      expect(S3DirectUrlCache.shared.peek('talk|ep|700001', 'r1'), isNull);
-      expect(S3DirectUrlCache.shared.peek('cs|ep|700001', 'asset'), isNull);
-      expect(S3DirectUrlCache.shared.length, 0);
-    });
-  });
-
-  group('B04 scope TTL 分化', () {
-    test('eb scope 缓存 ≤45s（60s 签发档）', () async {
-      const key = 'u1/file_1_a/eb.png';
-      await resolver.resolve(key, scope: S3UrlScope.eb);
-      expect(fetchCount, 1);
-      fakeNow += 44; // < 45：仍命中
-      await resolver.resolve(key, scope: S3UrlScope.eb);
-      expect(fetchCount, 1);
-      fakeNow += 2; // 46 > 45：过期重签
-      await resolver.resolve(key, scope: S3UrlScope.eb);
-      expect(fetchCount, 2);
-    });
-
-    test('同 key 不同 scope 缓存互相隔离（各自 fetch）', () async {
-      const key = 'u1/file_1_a/x.png';
-      await resolver.resolve(key, scope: S3UrlScope.ordinary);
-      await resolver.resolve(key, scope: S3UrlScope.eb);
-      await resolver.resolve(key, scope: S3UrlScope.workspace);
-      expect(fetchCount, 3);
-    });
-
-    test('public scope 零签发零网络、不过期', () async {
-      final url = await resolver.resolve(
-        'u1/avatar/face.png',
-        scope: S3UrlScope.public,
-      );
-      expect(fetchCount, 0);
-      expect(url, AssetsService.publicUrl('u1/avatar/face.png'));
-      fakeNow += 100000;
-      await resolver.resolve('u1/avatar/face.png', scope: S3UrlScope.public);
-      expect(fetchCount, 0);
-      // resolveFresh 同样直读公开 URL。
-      expect(
-        await resolver.resolveFresh(
-          'u1/avatar/face.png',
-          scope: S3UrlScope.public,
-        ),
-        AssetsService.publicUrl('u1/avatar/face.png'),
-      );
-    });
-  });
-
-  group('B04 expires_at 先到先失效', () {
-    test('expires_at 短于 scope 缓存上限时以其为准', () async {
-      const key = 'u1/file_1_a/x.png';
-      resolver.grantFetcherOverride = (objectKey) async {
-        fetchCount++;
-        return S3DirectGrant(
-          'https://garage.local/$objectKey?sig=$fetchCount',
-          expiresAtSec: fakeNow + 30,
-        );
-      };
-      await resolver.resolve(key);
-      expect(fetchCount, 1);
-      // 缓存失效点 = min(now+90, expires_at-15) = now+15。
-      fakeNow += 14; // 仍命中
-      await resolver.resolve(key);
-      expect(fetchCount, 1);
-      fakeNow += 2; // 16 > 15：过期重签
-      await resolver.resolve(key);
-      expect(fetchCount, 2);
-    });
-
-    test('expires_at 已进入提前量窗口则不缓存', () async {
-      const key = 'u1/file_1_a/x.png';
-      resolver.grantFetcherOverride = (objectKey) async {
-        fetchCount++;
-        return S3DirectGrant(
-          'https://garage.local/$objectKey?sig=$fetchCount',
-          expiresAtSec: fakeNow + 10, // ≤ 15s 提前量
-        );
-      };
-      await resolver.resolve(key);
-      await resolver.resolve(key);
-      expect(fetchCount, 2); // 未入缓存 → 二次仍 fetch
     });
   });
 }

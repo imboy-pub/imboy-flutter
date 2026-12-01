@@ -1,5 +1,4 @@
-/// Downloads a scoped export: direct S3 presigned GET (V3, no credentials) or
-/// legacy same-origin ticket via the authenticated client during transition.
+/// Downloads a scoped export through the authenticated client before native save.
 library;
 
 import 'dart:typed_data';
@@ -12,7 +11,6 @@ import 'package:imboy/component/http/http_transformer.dart';
 import 'package:imboy/modules/talk_record/application/talk_record_local_binding.dart';
 import 'package:imboy/modules/talk_record/application/talk_record_recording_runtime.dart';
 import 'package:imboy/modules/talk_record/talk_record_error.dart';
-import 'package:imboy/service/assets.dart' show AssetsService;
 
 enum TalkRecordExportSaveResult { saved, cancelled, stale }
 
@@ -26,19 +24,14 @@ typedef TalkRecordExportFetch = Future<ResponseBody> Function(String path);
 class TalkRecordExportDelivery {
   TalkRecordExportDelivery({
     TalkRecordExportFetch? fetch,
-    TalkRecordExportFetch? directFetch,
     TalkRecordExportSave? save,
     TalkRecordAccount Function()? account,
     this.maxBytes = 16 * 1024 * 1024,
   }) : _fetch = fetch ?? _authenticatedFetch,
-       _directFetch = directFetch ?? _unauthenticatedDirectFetch,
        _save = save ?? _saveFile,
        _account = account ?? currentTalkRecordAccount;
 
   final TalkRecordExportFetch _fetch;
-
-  /// V3 直连获取（presigned GET，无凭据；合同 B01 §3）。测试可注入。
-  final TalkRecordExportFetch _directFetch;
   final TalkRecordExportSave _save;
   final TalkRecordAccount Function() _account;
   final int maxBytes;
@@ -55,14 +48,8 @@ class TalkRecordExportDelivery {
   }) async {
     bool current() => owner.valid && _account() == owner && isCurrent();
     if (!current()) return TalkRecordExportSaveResult.stale;
-    // V3 直连：presigned GET 无凭据直取；过渡期同源 ticket 走原鉴权链。
-    // 失败（403/410/过期）→ 上层 requestDownload 重新 mint 后重试（§2：
-    // export 不续签，失败重新授权）。
-    final bool direct = AssetsService.isPresignedUrl(url);
-    final path = direct
-        ? url
-        : scopedPath(url, owner.endpoint, recordId, exportId);
-    final body = await (direct ? _directFetch : _fetch)(path);
+    final path = scopedPath(url, owner.endpoint, recordId, exportId);
+    final body = await _fetch(path);
     if (body.statusCode != 200) {
       await body.stream.listen(null).cancel();
       throw TalkRecordApiException(body.statusCode, 'export_download_failed');
@@ -131,41 +118,6 @@ class TalkRecordExportDelivery {
       throw TalkRecordApiException(response.code, 'export_download_failed');
     }
     return response.payload as ResponseBody;
-  }
-
-  /// V3 直连：presigned S3 GET 的**裸**请求——不建 JWT/拦截器链（无
-  /// Authorization/Cookie/业务头；credentials omit 合同 B01 §3）。
-  /// 只加 accept 内容协商头；不跟随重定向。
-  static Future<ResponseBody> _unauthenticatedDirectFetch(String url) async {
-    final dio = Dio(
-      BaseOptions(
-        responseType: ResponseType.stream,
-        followRedirects: false,
-        maxRedirects: 0,
-        validateStatus: (int? status) => status != null,
-        // 显式空默认头：防 Dio/平台注入任何凭据。
-        headers: const <String, String>{},
-      ),
-    );
-    try {
-      final response = await dio.fetch<ResponseBody>(
-        RequestOptions(
-          path: url,
-          method: 'GET',
-          responseType: ResponseType.stream,
-          followRedirects: false,
-          headers: {'accept': 'text/plain, text/markdown'},
-        ),
-      );
-      return response.data as ResponseBody;
-    } on DioException catch (e) {
-      throw TalkRecordApiException(
-        e.response?.statusCode ?? 0,
-        'export_download_failed',
-      );
-    } finally {
-      dio.close(force: true);
-    }
   }
 
   static Future<Uri?> _saveFile({

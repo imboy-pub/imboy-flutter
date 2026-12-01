@@ -619,18 +619,6 @@ class IMBoyCacheManager {
             _log('❌ 资源不存在 (404)');
             rethrow;
           }
-          // V3 直连卫生（合同 B01 §3 + GAP-1）：下载失败（S3 任意 4xx——
-          // 含 Garage 过期 400 "Date is too old"/403/410——或网络错误）时
-          // 作废 resolver 内存签发缓存，下一次重试立即重新 mint（服务端
-          // 重验 ACL），不带着可能已过期的 URL 空转。
-          if (isObjKey) {
-            AssetUrlResolver.instance.invalidate(url);
-          } else if (!publicDirect) {
-            final u = Uri.parse(url);
-            if (_isGarageHost(u.host)) {
-              AssetUrlResolver.instance.invalidate(_objectKeyFromUrl(u));
-            }
-          }
           _log(
             '下载失败 (尝试 ${retry + 1}/$maxRetries): ${downloadError.runtimeType}',
           );

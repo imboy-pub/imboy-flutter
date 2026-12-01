@@ -1,15 +1,13 @@
-/// 面聊记录（talk_record）受控回放服务（T16 + V3 直连切换）。
+/// 面聊记录（talk_record）受控回放服务（T16）。
 ///
-/// 契约源：BACKEND-API.md §4 POST /:id/playback（响应载荷合同 B01 §1：
-/// `{"url": <S3 presigned GET>, "expires_at": <unix sec>, "method": "GET"}` +
-/// 有界 metadata）+ §11.3（撤权阻止票据续签；播放器预取量须受控，以最小
-/// 预取窗口验证撤权效果）。
+/// 契约源：BACKEND-API.md §4 POST /:id/playback（短时受控播放会话
+/// URL/expiry；逐段/Range 重验授权，不暴露可长期直读的 S3 地址）+
+/// §11.3（撤权阻止票据续签；播放器预取量须受控，以最小预取窗口验证
+/// 撤权效果）。
 ///
-/// V3 生产实现：媒体请求为**直连 S3 presigned GET，无凭据**（不发
-/// JWT/Cookie；合同 B01 §3）；过渡期同源 ticket 形态仍受支持。到期前经
-/// needsRenew 链续签换 URL 热载保位；Range 失败（403/410/过期）按当前
-/// 播放位置重新 mint 恢复（TalkRecordPlayerNotifier）。账号变化同步封锁
-/// 命令并停止、释放原生播放器。fixture 网关仅供 widget 测试。
+/// 生产实现从 API 获取短票据；媒体请求复用设备签名与当前 JWT，
+/// 仅访问同源受控 stream。账号变化同步封锁命令并停止、释放原生播放器。
+/// fixture 网关仅供 widget 测试，不代表真实音频可用。
 library;
 
 import 'dart:async';
@@ -20,7 +18,6 @@ import 'package:just_audio/just_audio.dart';
 
 import 'package:imboy/store/api/talk_record_api.dart';
 import 'package:imboy/config/env.dart';
-import 'package:imboy/service/assets.dart' show AssetsService;
 import 'package:imboy/store/repository/user_repo_local.dart';
 
 import 'talk_record_playback_request.dart';
@@ -67,8 +64,6 @@ class TalkRecordPartsTicket {
   final List<TalkRecordPlaybackPart> parts;
   final DateTime expiresAt;
 
-  bool isExpired(DateTime now) => !now.isBefore(expiresAt);
-
   bool needsRenew(DateTime now, Duration lead) =>
       expiresAt.difference(now) <= lead;
 }
@@ -86,31 +81,13 @@ class TalkRecordApiPartsPlaybackGateway
   @override
   Future<TalkRecordPartsTicket> openTicket(EntityId recordId) async {
     final result = await _api.playbackParts(recordId);
-    // 过期时间线格式（合同 B01 §1 新增键 expires_at=unix 秒 int；兼容
-    // 旧 expiry int 与 ISO8601 字符串）。
-    DateTime? expiry;
-    for (final key in const ['expires_at', 'expiry']) {
-      final raw = result[key];
-      if (raw is int && raw > 0 && raw <= 253402300799) {
-        expiry = DateTime.fromMillisecondsSinceEpoch(raw * 1000, isUtc: true);
-        break;
-      }
-      if (raw is String) {
-        final parsed = DateTime.tryParse(raw);
-        if (parsed != null) {
-          expiry = parsed;
-          break;
-        }
-        final asInt = int.tryParse(raw);
-        if (asInt != null && asInt > 0 && asInt <= 253402300799) {
-          expiry = DateTime.fromMillisecondsSinceEpoch(
-            asInt * 1000,
-            isUtc: true,
-          );
-          break;
-        }
-      }
-    }
+    final rawExpiry = result['expiry'];
+    final isoExpiry = result['expires_at'];
+    final expiry = isoExpiry is String
+        ? DateTime.tryParse(isoExpiry)
+        : rawExpiry is int && rawExpiry > 0 && rawExpiry <= 253402300799
+        ? DateTime.fromMillisecondsSinceEpoch(rawExpiry * 1000, isUtc: true)
+        : null;
     final rows = result['parts'];
     if (expiry == null ||
         !DateTime.now().isBefore(expiry) ||
@@ -133,19 +110,15 @@ class TalkRecordApiPartsPlaybackGateway
       final start = row['offset_ms'] as int;
       final duration = row['duration_ms'] as int;
       final url = row['url'] as String;
-      // V3 直连：presigned S3 GET 或过渡期同源 ticket（统一校验，其余拒绝）。
-      final uri = validateTalkRecordSourceUrl(
+      final uri = talkRecordPlaybackUri(
         url,
         Uri.parse(Env().apiBaseUrl),
         recordId: recordId,
       );
-      final legacyPathOk =
-          uri.path.endsWith('/playback/parts/$seq') ||
-          AssetsService.isPresignedUrl(url);
       if (seq != parts.length ||
           start != offset ||
           duration <= 0 ||
-          !legacyPathOk) {
+          !uri.path.endsWith('/playback/parts/$seq')) {
         throw StateError('Invalid playback part timeline');
       }
       parts.add(TalkRecordPlaybackPart(seq, start, duration, url));
@@ -190,9 +163,7 @@ class TalkRecordApiPlaybackGateway implements TalkRecordPlaybackGateway {
     if (expiry == null || !DateTime.now().isBefore(expiry)) {
       throw StateError('Playback ticket expiry unavailable');
     }
-    // V3 直连合同（B01 §1）：载荷 url 为 S3 presigned GET（expires_at 先到
-    // 先失效）；过渡期仍接受同源 ticket URL，其余形态一律拒绝。
-    validateTalkRecordSourceUrl(
+    talkRecordPlaybackUri(
       session.url,
       Uri.parse(Env().apiBaseUrl),
       recordId: recordId,

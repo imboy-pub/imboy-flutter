@@ -67,18 +67,6 @@ CI 的 APK/AAB 构建复用 `.github/scripts/ci_retry_build_downloads.sh`。
 Flutter 内部先前尝试的 429 不得使后续编译、签名、证书、校验和或依赖解析错误重试。
 持续限流仍返回最后一次失败码；构建参数、锁文件、依赖版本和仓库来源保持原值。
 
-### CI Pub Git clone 中断 / CI Pub Git clone transport resets
-
-Dart 依赖准备同样复用该脚本。对 `flutter pub get`，仅当 Git HTTPS mirror clone 返回 69，
-并同时出现精确的 `curl 56 Recv failure: Connection reset by peer`、剩余 body、
-`fatal: early EOF` 和 `fatal: fetch-pack: invalid index-pack output` 时，才将其视为
-可恢复的截断下载并纳入三次尝试预算。缺少任一证据、认证/证书失败、HTTP 404、
-校验和或依赖解析错误均不重试。锁文件、依赖源、命令参数及最终失败码保持不变。
-
-The package-preparation retry also recognizes this exact curl 56 reset only when the
-same Git clone reports remaining body bytes, early EOF and invalid index-pack. Incomplete
-or unrelated failures remain terminal.
-
 For Maven Central 429 rate limits, CI retries an Android APK/AAB command only
 when it exits 1 and its final Gradle failure reports the explicit HTTPS GET error. The existing budget
 remains three attempts with 10/20-second delays. Earlier internal attempts do

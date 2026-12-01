@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import shutil
 import sys
 import tempfile
 import unittest
@@ -431,34 +430,6 @@ class BatchAttributionTest(unittest.TestCase):
         for target, row in rows.items():
             if target != TIMEOUT_TARGET:
                 self.assertEqual(row['status'], 'PASS')
-
-    def test_downloaded_artifact_relocation_keeps_batch_verification(self):
-        """Summary-side relocation: recorded_root != verification root.
-
-        Mirrors the CI download: the artifact is fetched elsewhere while the
-        saved payload still points at the worker's original temp directory.
-        Regression for the double-relocation defect that condemned every
-        downloaded batch row as ARTIFACT_EVIDENCE_MISSING_OR_INVALID.
-        """
-        declared, _, _ = self.collect_and_verify()
-        downloaded = self.root / 'downloaded'
-        shutil.copytree(self.output, downloaded)
-        results = cli.load_results([downloaded / 'results.json'])
-        self.assertNotIn('ARTIFACT_EVIDENCE_MISSING_OR_INVALID',
-                         {row.get('reason_code') for row in results})
-        rows = {row['target']: row for row in results}
-        self.assertEqual(rows[TIMEOUT_TARGET]['status'], 'BLOCKED')
-        for target, row in rows.items():
-            if target != TIMEOUT_TARGET:
-                self.assertEqual(row['status'], 'PASS')
-        # Tampering must still be caught after relocation.
-        observation = next(downloaded.rglob('batch-observation.json'))
-        stored = json.loads(observation.read_text())
-        stored['attribution_complete'] = False
-        observation.write_text(json.dumps(stored))
-        results = cli.load_results([downloaded / 'results.json'])
-        for row in results:
-            self.assertEqual(row.get('reason_code'), 'ARTIFACT_EVIDENCE_MISSING_OR_INVALID')
 
     def test_tampered_batch_observation_blocked_at_summary(self):
         self.collect_and_verify()

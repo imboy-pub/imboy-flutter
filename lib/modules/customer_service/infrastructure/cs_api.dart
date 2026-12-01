@@ -39,8 +39,6 @@ import 'package:imboy/modules/customer_service/domain/cs_seat_gate.dart';
 import 'package:imboy/modules/customer_service/infrastructure/cs_seat_events_stream.dart';
 import 'package:imboy/modules/enterprise/domain/enterprise_models.dart';
 import 'package:imboy/modules/enterprise/infrastructure/enterprise_api.dart';
-import 'package:imboy/service/asset_url_resolver.dart'
-    show S3DirectHttp, S3DirectHttpException;
 import 'package:imboy/store/model/model_parse_utils.dart';
 
 /// SSE 响应透传 transformer：长连接事件流不是 JSON envelope，payload
@@ -934,14 +932,8 @@ class CsApi extends HttpClient {
     }
   }
 
-  /// Authorized asset content, V3 direct form (contract B01 §1/§3): the
-  /// enterprise endpoint only issues a short grant — `{url (S3 presigned
-  /// GET), expires_at, sha256, size, content_type}` — and the bytes are
-  /// fetched straight from storage with **no credentials** (no JWT/Cookie;
-  /// `credentials: omit`). Integrity stays anchored on the server sha256 +
-  /// size, recomputed over the downloaded bytes. A 403/410 (expired or
-  /// revoked signature) triggers exactly one re-mint (ACL re-validated
-  /// server side). Workspace is mandatory; errors retain the enterprise
+  /// Authorized content bytes, accepted only with matching server ID, SHA-256
+  /// and content length. Workspace is mandatory; errors retain the enterprise
   /// exception contract. The returned bytes are immutable and contain no URL.
   Future<Uint8List> fetchAssetBytes(
     String orgId,
@@ -961,106 +953,21 @@ class CsApi extends HttpClient {
     if (!CsVerifiedAssetContent.isAssetId(assetId)) {
       throw const EnterpriseApiException(0, 'asset content ID refused');
     }
-    for (var attempt = 0; attempt < 2; attempt++) {
-      final grant = await _issueAssetDirectGrant(orgId, assetId, workspaceId);
-      final List<int> bytes;
-      try {
-        bytes = await S3DirectHttp.getBytes(
-          grant.url,
-          maxBytes: 25 * 1024 * 1024,
-        );
-      } on S3DirectHttpException catch (e) {
-        // 403/410（签名过期/撤权）→ 重新 mint 一次（服务端重验 ACL）；
-        // 撤权仍拒/其他状态 → 按企业错误合同抛出。
-        if (attempt == 1 || !e.isUrlInvalid) {
-          throw _assetDownloadException(e.statusCode);
-        }
-        continue;
-      }
-      if (bytes.length != grant.size) {
-        throw const EnterpriseApiException(
-          0,
-          'asset content integrity refused',
-        );
-      }
-      try {
-        return CsVerifiedAssetContent.fromVerifiedBytes(
-          assetId: assetId,
-          objectHash: grant.sha256,
-          mime: grant.mime,
-          bytes: bytes,
-        );
-      } on FormatException {
-        throw const EnterpriseApiException(
-          0,
-          'asset content integrity refused',
-        );
-      }
-    }
-    throw const EnterpriseApiException(502, 'asset content unavailable');
-  }
-
-  /// 签发载荷获取：GET 企业 content 端点（JWT 鉴权走统一链路），载荷为
-  /// `{url, expires_at, sha256, size, content_type}`（url 必须是 presigned）。
-  Future<_CsAssetDirectGrant> _issueAssetDirectGrant(
-    String orgId,
-    String assetId,
-    String workspaceId,
-  ) async {
     final resp = await get(
       EnterpriseApi().assetContentPath(orgId, assetId),
       queryParameters: {'workspace_id': workspaceId},
+      options: Options(
+        responseType: ResponseType.bytes,
+        followRedirects: false,
+        maxRedirects: 0,
+      ),
+      httpTransformer: CsAssetContentTransformer(assetId),
     );
-    if (!resp.ok) {
-      throw EnterpriseApiException(
-        resp.code,
-        resp.code == 403 || resp.code == 404 || resp.code == 410
-            ? 'asset content rejected'
-            : resp.msg,
-      );
+    if (!resp.ok) throw EnterpriseApiException(resp.code, resp.msg);
+    if (resp.payload is CsVerifiedAssetContent) {
+      return resp.payload as CsVerifiedAssetContent;
     }
-    final payload = resp.payload;
-    if (payload is! Map || payload is! Map<String, dynamic>) {
-      throw const EnterpriseApiException(502, 'asset content unavailable');
-    }
-    final url = payload['url'];
-    final hash = payload['sha256'];
-    final size = payload['size'];
-    final mime = payload['content_type'];
-    if (url is! String ||
-        url.isEmpty ||
-        hash is! String ||
-        size is! int ||
-        size <= 0 ||
-        size > 25 * 1024 * 1024 ||
-        !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) {
-      throw const EnterpriseApiException(502, 'asset content unavailable');
-    }
-    try {
-      S3DirectHttp.requirePresignedUri(url);
-    } on FormatException {
-      throw const EnterpriseApiException(502, 'asset content unavailable');
-    }
-    return _CsAssetDirectGrant(
-      url: url,
-      sha256: hash,
-      size: size,
-      mime: mime is String && mime.isNotEmpty
-          ? mime
-          : 'application/octet-stream',
-    );
-  }
-
-  EnterpriseApiException _assetDownloadException(int statusCode) {
-    // 任意 4xx（含 Garage 过期 400 "Date is too old"）→ 资产拒达语义；
-    // 其余按状态透传（0=网络层 → 502）。
-    if (statusCode >= 400 && statusCode < 500) {
-      return EnterpriseApiException(statusCode, 'asset content rejected');
-    }
-    return EnterpriseApiException(
-      statusCode == 0 ? 502 : statusCode,
-      'asset content unavailable',
-    );
+    throw const EnterpriseApiException(0, 'asset content integrity refused');
   }
 
   /// 打开坐席事件 SSE 流（底层；由 [CsSeatEventsStream] 驱动重连/游标/
@@ -1230,20 +1137,4 @@ class CsApi extends HttpClient {
       throw CsApiException(resp.code, resp.msg);
     }
   }
-}
-
-/// 企业资产直连签发载荷（V3 合同 B01 §1）：url= presigned GET、
-/// sha256/size 为完整性锚、content_type 为服务端声明 MIME。
-class _CsAssetDirectGrant {
-  const _CsAssetDirectGrant({
-    required this.url,
-    required this.sha256,
-    required this.size,
-    required this.mime,
-  });
-
-  final String url;
-  final String sha256;
-  final int size;
-  final String mime;
 }

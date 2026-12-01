@@ -6,8 +6,6 @@ import 'package:mime/mime.dart';
 
 import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/component/helper/func.dart';
-import 'package:imboy/service/asset_url_resolver.dart'
-    show S3DirectUrlCache, S3UrlScope, S3UrlScopeTtl;
 import 'package:imboy/store/repository/user_repo_local.dart';
 
 import 'encrypter.dart';
@@ -17,39 +15,11 @@ import 'package:imboy/store/model/workspace_model.dart';
 
 class AssetsService {
   /// The server rechecks membership and resource ACL before signing.
-  ///
-  /// V3 直连（合同 B01 §1/§3 + ADR §2 workspace 120s）：/open 载荷 =
-  /// `{url (presigned), expires_at}`；客户端缓存 ≤90s（scope workspace，
-  /// `expires_at` 先到先失效），key 按 端点|账号 隔离，登出/切号经
-  /// AssetUrlResolver.clear → S3DirectUrlCache.clearAll 全清。
   static Future<Uri> workspaceAttachmentUrl(
     EntityId workspaceId,
     EntityId id,
   ) async {
-    final authDomain =
-        'workspace|${Uri.parse(Env().apiBaseUrl).origin}|'
-        '${UserRepoLocal.to.currentUid}';
-    final subject = '$workspaceId:$id';
-    final cached = S3DirectUrlCache.shared.peek(authDomain, subject);
-    if (cached != null) {
-      return validatedAttachmentUri(cached);
-    }
-    final (raw, expiresAtSec) = await WorkspaceApi().attachmentGrant(
-      workspaceId,
-      id,
-    );
-    S3DirectUrlCache.shared.put(
-      authDomain,
-      subject,
-      raw,
-      cacheCeilingSeconds: S3UrlScope.workspace.cacheCeilingSeconds,
-      expiresAtSec: expiresAtSec,
-    );
-    return validatedAttachmentUri(raw);
-  }
-
-  /// 授权打开 URL 的形态校验（presigned 直连或一次性授权 URL 皆须 https/http）。
-  static Uri validatedAttachmentUri(String raw) {
+    final raw = await WorkspaceApi().attachmentUrl(workspaceId, id);
     final uri = Uri.parse(raw);
     if (!['https', 'http'].contains(uri.scheme) || uri.host.isEmpty) {
       throw const FormatException('Invalid authorized attachment URL');

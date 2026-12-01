@@ -17,20 +17,18 @@ export 'package:flutter_chat_core/flutter_chat_core.dart'
 export 'package:flutter_chat_ui/flutter_chat_ui.dart';
 
 // flyer_chat_* 组件 (hide TimeAndStatus 避免冲突)
-// A4（FCH-20261130-V3）：flyer_chat_audio/video/location_message 三个依赖随
-// Flyer Chat 迁移删除，export 一并移除——正式 AudioMessage/VideoMessage 路径
-// 由 chat_page 直调 IMBoy Builder（message_audio_builder.dart /
-// imboyVideoMessageBuilder），位置主渲染路径本就走 IMBoy
-// LocationMessageTypePlugin/LocationMessageBuilder。
+export 'package:flyer_chat_audio_message/flyer_chat_audio_message.dart';
 export 'package:flyer_chat_file_message/flyer_chat_file_message.dart'
     hide TimeAndStatus;
 export 'package:flyer_chat_image_message/flyer_chat_image_message.dart'
     hide TimeAndStatus;
+export 'package:flyer_chat_location_message/flyer_chat_location_message.dart';
 export 'package:flyer_chat_system_message/flyer_chat_system_message.dart';
 export 'package:flyer_chat_text_message/flyer_chat_text_message.dart'
     hide TimeAndStatus;
 export 'package:flyer_chat_text_stream_message/flyer_chat_text_stream_message.dart'
     hide TimeAndStatus;
+export 'package:flyer_chat_video_message/flyer_chat_video_message.dart';
 
 // 其他 UI 库 (image 包单独导入避免 Color 冲突)
 export 'package:xid/xid.dart';

@@ -45,12 +45,6 @@ import '../widget/typing_indicator.dart';
 import '../widget/chat_history_status.dart';
 
 import 'package:flutter_chat_ui/flutter_chat_ui.dart' as flutter_chat_ui;
-import 'package:imboy/component/chat/chat_ui_image_message.dart';
-// A4 接线收口 + 闭包下沉（行数 ratchet）：正式 AudioMessage/VideoMessage
-// 路径直调 IMBoy Builder 与双击 Provider 注入域，实现均在
-// chat_ui_media_builders.dart（含 AudioMessageBuilder 与 flutter_chat_core
-// 同名 typedef 的前缀导入解法说明）。
-import 'package:imboy/page/chat/chat/chat_ui_media_builders.dart';
 import 'package:imboy/theme/providers/theme_provider.dart';
 import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
@@ -74,9 +68,12 @@ import '../widget/message_multi_select_action_bar.dart';
 // CustomMessageBuilder 需要显式导入（与 flutter_chat_core 冲突）
 import 'package:imboy/component/chat/message.dart'
     show CustomMessageBuilder, confirmOpenFile;
+import 'package:imboy/component/chat/message_agent_task_builder.dart';
 import 'package:imboy/component/chat/agent_task_progress_banner.dart';
 import 'package:imboy/component/chat/mention_provider.dart'
     show mentionNotifierProvider;
+import 'package:imboy/component/chat/mention_text_reducer.dart'
+    show MentionTextReducer;
 
 import 'package:imboy/service/storage.dart';
 
@@ -100,6 +97,10 @@ const bool _useOptimizedMessageList = false;
 /// 打开后按「一次聊天会话」采集，退出会话时在控制台打印
 /// p50/p95 帧耗时与掉帧率 —— 优化前后的对比要拿这两个数说话。
 const bool _perfSampling = bool.fromEnvironment('IMBOY_PERF');
+
+/// 超过这个长度就不再判断"是否纯 emoji"（放大渲染对长文本没意义，
+/// 而 isOnlyEmoji 的正则会扫全文，每条可见消息每帧都跑）。
+const int _kOnlyEmojiScanMaxChars = 64;
 
 class ChatPage extends ConsumerStatefulWidget {
   final String type; // 聊天类型 [C2C | C2G | C2S]
@@ -2201,10 +2202,7 @@ class ChatPageState extends ConsumerState<ChatPage>
       onMessageSend: _handleSendPressed,
       onMessageLongPress: _onMessageLongPress,
       onMessageTap: _onMessageTap,
-      // onMessageDoubleTap：hosted flutter_chat_ui 2.12.0 的 Chat 构造器没有
-      // 该参数（Vendor fork 曾加过）；改为在 chatAnimatedListBuilder 内经
-      // package:provider 注入 OnMessageDoubleTapCallback（hosted ChatMessage
-      // 端已从 Provider 读取），行为保持 _onMessageDoubleTap 不变。
+      onMessageDoubleTap: _onMessageDoubleTap,
       onMessageSecondaryTap: _onMessageSecondaryTap,
       // onMessageStatusTap: _onMessageStatusTap,
       decoration: ref
@@ -2249,82 +2247,83 @@ class ChatPageState extends ConsumerState<ChatPage>
           });
         }
 
-        // A4 双击注入域（hosted Chat 无 ctor 参数 → Provider 注入）：
-        // 实现与形态说明见 chat_ui_double_tap_scope（chat_ui_media_builders.dart）。
-        return chatUiDoubleTapScope(
-          onMessageDoubleTap: _onMessageDoubleTap,
-          child: NotificationListener<ScrollNotification>(
-            onNotification: (sn) {
-              if (sn is UserScrollNotification) {
-                _chatInputKey.currentState?.hideAllPanel();
-              }
-              return false;
-            },
-            child: _useOptimizedMessageList
-                ? ChatMessageList(
-                    messages:
-                        ref.read(chatProvider.notifier).chatService?.messages ??
-                        [],
-                    currentUserId: currentUser.id,
-                    scrollController: _messageScrollController,
-                    targetMsgId: _locationTargetId ?? widget.msgId,
-                    targetMessageKey: _targetMessageKey,
-                    onMessageLongPress: (msg) => _onMessageLongPress(
-                      context,
-                      msg,
-                      index: 0,
-                      details: LongPressStartDetails(
-                        globalPosition: Offset.zero,
-                        localPosition: Offset.zero,
-                      ),
+        return NotificationListener<ScrollNotification>(
+          onNotification: (sn) {
+            if (sn is UserScrollNotification) {
+              _chatInputKey.currentState?.hideAllPanel();
+            }
+            return false;
+          },
+          child: _useOptimizedMessageList
+              ? ChatMessageList(
+                  messages:
+                      ref.read(chatProvider.notifier).chatService?.messages ??
+                      [],
+                  currentUserId: currentUser.id,
+                  scrollController: _messageScrollController,
+                  targetMsgId: _locationTargetId ?? widget.msgId,
+                  targetMessageKey: _targetMessageKey,
+                  onMessageLongPress: (msg) => _onMessageLongPress(
+                    context,
+                    msg,
+                    index: 0,
+                    details: LongPressStartDetails(
+                      globalPosition: Offset.zero,
+                      localPosition: Offset.zero,
                     ),
-                    onMessageDoubleTap: (msg) =>
-                        _onMessageDoubleTap(context, msg, index: 0),
-                    onMessageTap: (msg) => _onMessageTap(
-                      context,
-                      msg,
-                      index: 0,
-                      details: TapUpDetails(
-                        kind: PointerDeviceKind.unknown,
-                        globalPosition: Offset.zero,
-                        localPosition: Offset.zero,
-                      ),
-                    ),
-                  )
-                : ChatAnimatedList(
-                    scrollController: _messageScrollController,
-                    reversed: true,
-                    itemBuilder: itemBuilder,
-                    onEndReached: () async {
-                      // 分页守卫在读「执行期」的最新值，而不是 build 期快照：
-                      // 回调可能在上一次 build 之后很久才触发。
-                      final s = ref.read(chatProvider);
-                      if (_conversationUk3.isNotEmpty &&
-                          !s.isLoading &&
-                          s.hasMoreMessage) {
-                        await ref
-                            .read(chatProvider.notifier)
-                            .loadMoreMessages(conversation);
-                      }
-                    },
-                    onStartReached: () async {
-                      final s = ref.read(chatProvider);
-                      if (_conversationUk3.isNotEmpty &&
-                          !s.isLoadingNewer &&
-                          s.hasMoreMessage) {
-                        await ref
-                            .read(chatProvider.notifier)
-                            .loadNewerMessages(conversation);
-                      }
-                    },
-                    messageGroupingTimeoutInSeconds: 60,
                   ),
-          ),
+                  onMessageDoubleTap: (msg) =>
+                      _onMessageDoubleTap(context, msg, index: 0),
+                  onMessageTap: (msg) => _onMessageTap(
+                    context,
+                    msg,
+                    index: 0,
+                    details: TapUpDetails(
+                      kind: PointerDeviceKind.unknown,
+                      globalPosition: Offset.zero,
+                      localPosition: Offset.zero,
+                    ),
+                  ),
+                )
+              : ChatAnimatedList(
+                  scrollController: _messageScrollController,
+                  reversed: true,
+                  itemBuilder: itemBuilder,
+                  onEndReached: () async {
+                    // 分页守卫在读「执行期」的最新值，而不是 build 期快照：
+                    // 回调可能在上一次 build 之后很久才触发。
+                    final s = ref.read(chatProvider);
+                    if (_conversationUk3.isNotEmpty &&
+                        !s.isLoading &&
+                        s.hasMoreMessage) {
+                      await ref
+                          .read(chatProvider.notifier)
+                          .loadMoreMessages(conversation);
+                    }
+                  },
+                  onStartReached: () async {
+                    final s = ref.read(chatProvider);
+                    if (_conversationUk3.isNotEmpty &&
+                        !s.isLoadingNewer &&
+                        s.hasMoreMessage) {
+                      await ref
+                          .read(chatProvider.notifier)
+                          .loadNewerMessages(conversation);
+                    }
+                  },
+                  messageGroupingTimeoutInSeconds: 60,
+                ),
         );
       },
       composerBuilder: (context) => const SizedBox.shrink(),
-      // 闭包下沉为 tearoff：见 chat_ui_media_builders.dart（行数 ratchet）。
-      scrollToBottomBuilder: chatUiScrollToBottomBuilder,
+      scrollToBottomBuilder: (ctx, animation, onPressed) => ScrollToBottom(
+        animation: animation,
+        onPressed: onPressed,
+        right: 16,
+        bottom: 20,
+        useComposerHeightForBottomOffset: false,
+        mini: true,
+      ),
       // 空态是唯一需要「跟着 isLoading / history* 变化刷新」的子树。
       // 用 Consumer 把它自己圈起来后，这些字段的翻转只会重建这一小块，
       // 不再带着整个 ChatPage（含可见消息列表）一起重建。
@@ -2423,22 +2422,42 @@ class ChatPageState extends ConsumerState<ChatPage>
               kind: t.chat.image,
               child: GestureDetector(
                 onTap: () => _previewImageMessage(message, index),
-                // A4（FCH-20261130-V3）：ChatUiImageMessage wrapper 内含
-                // 稳定 ValueKey（id+source+width+height）补偿 hosted
-                // flyer_chat_image_message 2.3.1 缺失的 ba7b2eb 竞态修复，
-                // 并集中注入授权 provider 与破图 errorBuilder（原 Flyer
-                // 直配字段逐字段平移，见 wrapper 头注释）。
-                child: ChatUiImageMessage(
+                child: FlyerChatImageMessage(
                   message: message,
                   index: index,
                   showStatus: false,
                   showTime: true,
+                  // ponytail: message.source 是 Garage object_key（非 URL），
+                  // 必须走 cachedImageProvider → IMBoyCachedImageProvider → viewUrl 授权；
+                  // 否则 FlyerChatImageMessage 默认用 CachedNetworkImage 直传 object_key，
+                  // cross_cache 无法识别 scheme → "Invalid source: cannot be processed"。
+                  // 上限：每个渲染附件的第三方 widget 都得单独注入 provider，漏一
+                  // 处就是一个大叉叉（历史上 flyer_chat 的 Avatar、audio/video
+                  // message 都栽过）。
+                  // 无升级路径（设计约束，非延期）：只要附件存在 Garage、
+                  // message.source 存的是 object_key、访问需 AssetsService.viewUrl
+                  // 授权（见根 CLAUDE.md「附件 URL 必须经授权」），任何 widget 的
+                  // 默认网络加载就都不可用。换掉 flyer_chat 也仍要注入授权 provider。
+                  customImageProvider: cachedImageProvider(message.source),
+                  // 破图显式容错：provider 重试耗尽 rethrow（如 DioException）
+                  // 时渲染占位而非走 reportError —— integration_test 下异常会
+                  // 进入 _pendingExceptionDetails 挂死用例（DEV-01 修复，
+                  // chat_image_error_builder.dart 头注释有完整签名链）。
+                  errorBuilder: chatImageErrorBuilder,
                 ),
               ),
             );
           },
-      // 闭包下沉为 tearoff：见 chat_ui_media_builders.dart（行数 ratchet）。
-      systemMessageBuilder: chatUiSystemMessageBuilder,
+      systemMessageBuilder:
+          (
+            context,
+            message,
+            index, {
+            required bool isSentByMe,
+            MessageGroupStatus? groupStatus,
+          }) {
+            return FlyerChatSystemMessage(message: message, index: index);
+          },
       textMessageBuilder:
           (
             context,
@@ -2447,21 +2466,41 @@ class ChatPageState extends ConsumerState<ChatPage>
             required bool isSentByMe,
             MessageGroupStatus? groupStatus,
           }) {
-            // watch 仍在消息项 build 期发生（语义与迁移前一致）；闭包体
-            // 下沉见 chatUiTextMessageBuilder（chat_ui_media_builders.dart，
-            // 行数 ratchet：agent_task 卡片/降级投影/纯 emoji 放大/发丝边框
-            // 全部原样平移）。
+            // Phase 4 T4.2：agent_task 群消息渲染为可观测/审批卡片（payload.agent_task 元数据）
+            if (message.metadata?['agent_task'] != null) {
+              return MessageAgentTaskBuilder(message: message);
+            }
+            // C1 Z 路径：用群当前活跃成员名集合对消息文本做降级投影。
+            // 被 @ 用户已退群 → `~~@已退群成员~~`（GptMarkdown 渲染删除线）。
             final activeNames = ref
                 .watch(mentionNotifierProvider)
                 .userIdToName
                 .values
                 .toSet();
-            return chatUiTextMessageBuilder(
-              context,
-              message,
-              index,
-              isSentByMe: isSentByMe,
-              activeNames: activeNames,
+            final projected = ChatWebLinks.project(
+              MentionTextReducer.applyTo(message, activeNames),
+            );
+            // 纯 emoji 消息去掉气泡、放大到 48px（FlyerChatTextMessage 读
+            // metadata.isOnlyEmoji 决定）。这是"发个大表情"的唯一实现路径——
+            // 不再有第二个伪贴图消息类型，见 sticker_picker 删除记录。
+            //
+            // 长度短路：isOnlyEmoji 的正则很大，且会对全文跑 replaceAll。
+            // 这里每条可见文本消息每帧都会走一次，长文没必要扫——
+            // 放大渲染本来也只对寥寥几个 emoji 有意义（48px × 超过 8 个
+            // 已经撑满一行）。上限：极端多 emoji 的消息不放大，可接受。
+            final maybeOnlyEmoji =
+                projected.text.length <= _kOnlyEmojiScanMaxChars &&
+                isOnlyEmoji(projected.text);
+            return FlyerChatTextMessage(
+              message: maybeOnlyEmoji
+                  ? projected.copyWith(
+                      metadata: {...?projected.metadata, 'isOnlyEmoji': true},
+                    )
+                  : projected,
+              index: index,
+              showStatus: false,
+              showTime: true,
+              onLinkTap: ChatWebLinks.onTap(context),
             );
           },
       textStreamMessageBuilder:
@@ -2493,11 +2532,15 @@ class ChatPageState extends ConsumerState<ChatPage>
             required bool isSentByMe,
             MessageGroupStatus? groupStatus,
           }) {
-            // 闭包体下沉见 chat_ui_media_builders.dart（行数 ratchet）。
-            return chatUiFileMessageBuilder(
-              message,
-              index,
+            return semanticMessage(
               isSentByMe: isSentByMe,
+              kind: t.chat.file,
+              child: FlyerChatFileMessage(
+                message: message,
+                index: index,
+                showStatus: false,
+                showTime: true,
+              ),
             );
           },
       videoMessageBuilder:
@@ -2508,13 +2551,15 @@ class ChatPageState extends ConsumerState<ChatPage>
             required bool isSentByMe,
             MessageGroupStatus? groupStatus,
           }) {
-            // 闭包体下沉见 chat_ui_media_builders.dart（行数 ratchet）。
-            return chatUiVideoMessageBuilder(
-              context,
-              message,
-              index,
+            return semanticMessage(
               isSentByMe: isSentByMe,
-              groupStatus: groupStatus,
+              kind: t.chat.video,
+              child: FlyerChatVideoMessage(
+                message: message,
+                index: index,
+                showStatus: false,
+                showTime: true,
+              ),
             );
           },
       audioMessageBuilder:
@@ -2525,25 +2570,34 @@ class ChatPageState extends ConsumerState<ChatPage>
             required bool isSentByMe,
             MessageGroupStatus? groupStatus,
           }) {
-            // watch 仍在消息项 build 期发生（语义与迁移前一致）；闭包体
-            // 下沉见 chat_ui_media_builders.dart（行数 ratchet）。
             final playbackState = ref.watch(voicePlaybackServiceProvider);
-            return chatUiAudioMessageBuilder(
-              message,
+            bool isThis(String id) => playbackState.currentMessageId == id;
+            return semanticMessage(
               isSentByMe: isSentByMe,
-              chatType: _chatType,
-              currentUser: currentUser,
-              playbackState: playbackState,
-              onPlay:
-                  ({required path, required messageId, required durationMs}) {
-                    ref
-                        .read(voicePlaybackServiceProvider.notifier)
-                        .play(
-                          path: path,
-                          messageId: messageId,
-                          durationMs: durationMs,
-                        );
-                  },
+              kind: t.chat.voice,
+              child: FlyerChatAudioMessage(
+                message: message,
+                index: index,
+                showStatus: false,
+                showTime: true,
+                isPlaying: isThis(message.id) && playbackState.isPlaying,
+                isPaused: isThis(message.id) && playbackState.isPaused,
+                currentPositionMs: isThis(message.id)
+                    ? playbackState.currentPosition
+                    : 0,
+                currentDurationMs: isThis(message.id)
+                    ? playbackState.currentDuration
+                    : 0,
+                onPlayPause: (audioPath, msg, totalDuration) {
+                  ref
+                      .read(voicePlaybackServiceProvider.notifier)
+                      .play(
+                        path: audioPath,
+                        messageId: msg.id,
+                        durationMs: totalDuration.inMilliseconds,
+                      );
+                },
+              ),
             );
           },
       chatMessageBuilder:
