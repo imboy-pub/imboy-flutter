@@ -6,6 +6,7 @@ receipts produced by the end-to-end suite. PyYAML is a test-only dependency.
 """
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,13 @@ def validate_receipt(path):
     assert isinstance(receipt.get("customer_id"), str), "customer ID must be a string"
     assert isinstance(receipt["url_scheme"].get("configured_url_scheme"), str), "configured scheme must be a string"
     assert isinstance(identity.get("url_scheme"), str), "identity URL scheme note must be a string"
+    # buildapp runs F12/F13 source/artifact checks, never F14 on a device.
+    # Direct and inherited device acceptance belongs to a separate record;
+    # neither a historical result nor an editable status can promote this run.
+    assert receipt["url_scheme"].get("device_coexistence_test_status") == "DEVICE_TEST_PENDING", \
+        "build receipts must not claim device acceptance"
+    assert receipt["url_scheme"].get("device_coexistence_evidence_source") == "not-run", \
+        "build receipts must disclose that device tests were not run"
     status = receipt.get("ios_app_group_validation_status")
     if status == "verified":
         assert identity["ios_app_group_id"] == f"group.{identity['ios_bundle_id']}"
@@ -57,7 +65,7 @@ def validate_receipt(path):
 
 
 class ReceiptWriterTests(unittest.TestCase):
-    def render(self, **overrides):
+    def render(self, platforms=("ios",), inventory=(), **overrides):
         # Execute the production writer itself without running Flutter or
         # creating a worktree. This catches YAML structure and escaping errors
         # in buildapp.sh rather than testing a duplicate serializer.
@@ -87,13 +95,22 @@ class ReceiptWriterTests(unittest.TestCase):
             "FEATURES_GATE": "enforce", "GATE_DISCLOSURE": "", "CODEGEN_DISCLOSURE": "",
             "DEMO_SIGNING_DISCLOSURE": "", "VENDOR_URL_SCHEME": "imboy",
         }
+        if "ios" not in platforms:
+            values.update(IOS_APP_GROUP_ID="not-injected", IOS_SHARE_SCHEME="not-injected",
+                          IOS_APP_GROUP_STATUS="not-applicable", IOS_APP_GROUP_EVIDENCE="not-applicable",
+                          IOS_REGISTERED_SCHEMES="not-injected", IOS_ALL_URL_SCHEMES="not-injected")
+        if "android" in platforms:
+            values["ANDROID_REGISTERED_SCHEMES"] = "alphaapp, https"
+        if set(platforms) == {"web"}:
+            values["URL_SCHEME_VALIDATION"] = "config-validated-web-only"
         values.update(overrides)
         with tempfile.TemporaryDirectory(prefix="buildapp-receipt-") as directory:
             values["STAGING_DIR"] = directory
             values["CONFIG_DIR"] = directory
-            prelude = """set -eu
-PLATFORMS=(ios)
-INVENTORY=()
+            prelude = "set -eu\n"
+            prelude += "PLATFORMS=(" + " ".join(map(shlex.quote, platforms)) + ")\n"
+            prelude += "INVENTORY=(" + " ".join(map(shlex.quote, inventory)) + ")\n"
+            prelude += """
 yaml_get() {
   case "$2" in
     customer_type) printf '%s\\n' prospect ;;
@@ -132,8 +149,10 @@ yaml_get() {
                 self.assertEqual(receipt["customer_id"], value)
 
     def test_inherited_scheme_disclosure_is_a_string(self):
-        receipt = self.render(SCHEME_INHERITED="1", URL_SCHEME_NOTE="vendor scheme: imboy")
+        receipt = self.render(SCHEME_INHERITED="1", URL_SCHEME_NOTE="vendor scheme: imboy",
+                              RESOLVED_SCHEME="imboy", URL_SCHEME_VALIDATION="verified-vendor-inherited")
         self.assertTrue(any("INHERITS the vendor imboy://" in item for item in receipt["disclosures"]))
+        self.assertEqual(receipt["url_scheme"]["device_coexistence_test_status"], "DEVICE_TEST_PENDING")
 
     def test_unsigned_artifact_does_not_claim_signed_entitlements(self):
         receipt = self.render(DRY_RUN="0", BUILD_STATUS="PASS",
@@ -143,6 +162,65 @@ yaml_get() {
                               IOS_SHARE_ARTIFACT_BUNDLE_ID="com.example.alpha.ShareExtension")
         self.assertEqual(receipt["artifact_checks"]["ios_signed_entitlements_status"],
                          "NOT_VERIFIED_UNSIGNED_BUILD")
+
+    def test_device_acceptance_is_pending_for_every_build_mode_and_platform(self):
+        # These are writer fixtures, not real Flutter builds or device tests.
+        # Preserve PASS for a built artifact without turning it into F14 PASS.
+        for platforms in (("android",), ("ios",), ("web",), ("android", "ios", "web")):
+            for dry_run in (True, False):
+                with self.subTest(platforms=platforms, dry_run=dry_run):
+                    receipt = self.render(platforms=platforms, DRY_RUN="1" if dry_run else "0",
+                                          BUILD_STATUS="DRY_RUN" if dry_run else "PASS")
+                    self.assertEqual(receipt["platforms"], " ".join(platforms))
+                    self.assertEqual(receipt["mode"], "dry-run" if dry_run else "real-build")
+                    self.assertEqual(receipt["build_status"], "DRY_RUN" if dry_run else "PASS")
+                    self.assertEqual(receipt["url_scheme"]["device_coexistence_test_status"],
+                                     "DEVICE_TEST_PENDING")
+                    self.assertEqual(receipt["url_scheme"]["device_coexistence_evidence_source"], "not-run")
+                    self.assertFalse(any("VERIFIED on real device" in item for item in receipt["disclosures"]))
+                    self.assertTrue(any("F14 native dual-app coexistence was not run" in item
+                                        for item in receipt["disclosures"]))
+
+    def test_new_customer_and_environment_do_not_inherit_historical_device_results(self):
+        for customer, environment in (("customer-alpha", "development"),
+                                      ("customer-beta", "staging"),
+                                      ("customer-beta", "production")):
+            with self.subTest(customer=customer, environment=environment):
+                receipt = self.render(platforms=("android",), CUSTOMER_ID=customer,
+                                      ENV_NAME=environment, APP_ID=f"com.example.{customer.replace('-', '_')}",
+                                      DRY_RUN="0", BUILD_STATUS="PASS", ANDROID_APK_SCHEMES="alphaapp, https",
+                                      ANDROID_APK_TOOL="apkanalyzer manifest print", inventory=("android/app-release.apk",))
+                self.assertEqual(receipt["customer_id"], customer)
+                self.assertEqual(receipt["environment"], environment)
+                self.assertEqual(receipt["artifact_checks"]["android_apk_check_tool"], "apkanalyzer manifest print")
+                self.assertEqual(receipt["url_scheme"]["device_coexistence_test_status"], "DEVICE_TEST_PENDING")
+
+    def test_validator_rejects_promoted_missing_or_unknown_device_status(self):
+        receipt = self.render()
+        for status in ("DEVICE_TEST_VERIFIED", "DEVICE_TEST_INHERITED", "UNKNOWN", None):
+            with self.subTest(status=status), tempfile.TemporaryDirectory(prefix="buildapp-device-status-") as directory:
+                if status is None:
+                    receipt["url_scheme"].pop("device_coexistence_test_status", None)
+                else:
+                    receipt["url_scheme"]["device_coexistence_test_status"] = status
+                path = Path(directory) / "build-manifest.yaml"
+                path.write_text(yaml.safe_dump(receipt), encoding="utf-8")
+                with self.assertRaisesRegex(AssertionError, "must not claim device acceptance"):
+                    validate_receipt(path)
+
+    def test_validator_rejects_fabricated_or_missing_device_evidence_source(self):
+        receipt = self.render()
+        for evidence_source in ("F14 Mi 8 UD 45861a", "inherited", "", None):
+            with self.subTest(evidence_source=evidence_source), \
+                    tempfile.TemporaryDirectory(prefix="buildapp-device-source-") as directory:
+                if evidence_source is None:
+                    receipt["url_scheme"].pop("device_coexistence_evidence_source", None)
+                else:
+                    receipt["url_scheme"]["device_coexistence_evidence_source"] = evidence_source
+                path = Path(directory) / "build-manifest.yaml"
+                path.write_text(yaml.safe_dump(receipt), encoding="utf-8")
+                with self.assertRaisesRegex(AssertionError, "device tests were not run"):
+                    validate_receipt(path)
 
 
 if __name__ == "__main__":

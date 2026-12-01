@@ -11,7 +11,7 @@
 //   * 暗色（任意方）= 无边框；
 //   * 纯 emoji（无气泡）= 无边框。
 // 颜色/宽度必须走 AppColors token（Flutter Token 硬规则），不复刻 Vendor 的
-// 内联 Color(0xFFE5E5EA) 常量。
+// 内联 #E5E5EA 常量。
 
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show Theme, Brightness;
