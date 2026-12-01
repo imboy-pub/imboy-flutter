@@ -9,7 +9,8 @@ import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/model/message_model.dart' show IMBoyMessageStatus;
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
-import 'package:imboy/store/repository/message_repo_sqlite.dart' show MessageRepo;
+import 'package:imboy/store/repository/message_repo_sqlite.dart'
+    show MessageRepo;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -101,8 +102,9 @@ void main() {
           ConversationRepo.title: 'Synthetic contact',
           ConversationRepo.msgType: messageType,
           ConversationRepo.lastMsgId: messageId,
-          ConversationRepo.subtitle:
-              messageType == 'image' ? '' : 'retained message',
+          ConversationRepo.subtitle: messageType == 'image'
+              ? ''
+              : 'retained message',
         });
 
         // Drop the database handle and provider state between both launches.
@@ -179,7 +181,10 @@ void main() {
         await container
             .read(conversationProvider.notifier)
             .syncAuthoritativeConversationList(trigger: 'page_init');
-        expect(container.read(conversationProvider).conversations, hasLength(2));
+        expect(
+          container.read(conversationProvider).conversations,
+          hasLength(2),
+        );
         expect(
           container.read(conversationProvider).conversationMap[retained.uk3],
           isNotNull,

@@ -34,9 +34,7 @@ void main() {
     tester,
   ) async {
     for (final obscure in [true, false, true]) {
-      await tester.pumpWidget(
-        _wrap(PasswordTextField(obscureText: obscure)),
-      );
+      await tester.pumpWidget(_wrap(PasswordTextField(obscureText: obscure)));
       await tester.showKeyboard(find.byType(TextField));
       final config = tester.testTextInput.setClientArgs!;
       expect(config['obscureText'], obscure);

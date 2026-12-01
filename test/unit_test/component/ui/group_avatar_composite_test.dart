@@ -21,61 +21,80 @@ void main() {
 
   for (final count in [2, 3, 4, 9]) {
     for (final blankFirst in [false, true]) {
-      test('$count tiles restore clip after ${blankFirst ? 'blank' : 'image'} tile', () async {
-        ui.Image solid(Color color) {
-          final recorder = ui.PictureRecorder();
-          final canvas = ui.Canvas(recorder);
-          canvas.drawColor(color, ui.BlendMode.src);
-          final picture = recorder.endRecording();
-          final image = picture.toImageSync(8, 8);
-          picture.dispose();
-          return image;
-        }
+      test(
+        '$count tiles restore clip after ${blankFirst ? 'blank' : 'image'} tile',
+        () async {
+          ui.Image solid(Color color) {
+            final recorder = ui.PictureRecorder();
+            final canvas = ui.Canvas(recorder);
+            canvas.drawColor(color, ui.BlendMode.src);
+            final picture = recorder.endRecording();
+            final image = picture.toImageSync(8, 8);
+            picture.dispose();
+            return image;
+          }
 
-        final red = solid(const Color(0xFFFF0000));
-        final green = solid(const Color(0xFF00FF00));
-        addTearDown(red.dispose);
-        addTearDown(green.dispose);
-        final composite = GroupAvatarComposite.composeForTest(
-          tiles: [blankFirst ? null : red, ...List.filled(count - 1, green)],
-          size: 60,
-          shape: AvatarShape.square,
-          borderRadius: 0,
-        );
-        addTearDown(composite.dispose);
-        final data = await composite.toByteData(format: ui.ImageByteFormat.rawRgba);
-        expect(data, isNotNull);
-        final bytes = data!;
-
-        List<int> pixelAt(int x, int y) {
-          final offset = (y * composite.width + x) * 4;
-          return List.generate(4, (channel) => bytes.getUint8(offset + channel));
-        }
-
-        final centers = switch (count) {
-          2 => [(15, 30), (45, 30)],
-          3 => [(15, 30), (45, 15), (45, 45)],
-          4 => [(15, 30), (45, 15), (37, 45), (52, 45)],
-          _ => [
-            (11, 11), (31, 11), (51, 11),
-            (11, 31), (31, 31), (51, 31),
-            (11, 51), (31, 51), (51, 51),
-          ],
-        };
-        final first = pixelAt(centers.first.$1, centers.first.$2);
-        if (blankFirst) {
-          expect(first.last, 255, reason: 'the fallback avatar remains visible');
-        } else {
-          expect(first, [255, 0, 0, 255]);
-        }
-        for (final center in centers.skip(1)) {
-          expect(
-            pixelAt(center.$1, center.$2),
-            [0, 255, 0, 255],
-            reason: 'tile at $center must not inherit an earlier tile clip',
+          final red = solid(const Color(0xFFFF0000));
+          final green = solid(const Color(0xFF00FF00));
+          addTearDown(red.dispose);
+          addTearDown(green.dispose);
+          final composite = GroupAvatarComposite.composeForTest(
+            tiles: [blankFirst ? null : red, ...List.filled(count - 1, green)],
+            size: 60,
+            shape: AvatarShape.square,
+            borderRadius: 0,
           );
-        }
-      });
+          addTearDown(composite.dispose);
+          final data = await composite.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          );
+          expect(data, isNotNull);
+          final bytes = data!;
+
+          List<int> pixelAt(int x, int y) {
+            final offset = (y * composite.width + x) * 4;
+            return List.generate(
+              4,
+              (channel) => bytes.getUint8(offset + channel),
+            );
+          }
+
+          final centers = switch (count) {
+            2 => [(15, 30), (45, 30)],
+            3 => [(15, 30), (45, 15), (45, 45)],
+            4 => [(15, 30), (45, 15), (37, 45), (52, 45)],
+            _ => [
+              (11, 11),
+              (31, 11),
+              (51, 11),
+              (11, 31),
+              (31, 31),
+              (51, 31),
+              (11, 51),
+              (31, 51),
+              (51, 51),
+            ],
+          };
+          final first = pixelAt(centers.first.$1, centers.first.$2);
+          if (blankFirst) {
+            expect(
+              first.last,
+              255,
+              reason: 'the fallback avatar remains visible',
+            );
+          } else {
+            expect(first, [255, 0, 0, 255]);
+          }
+          for (final center in centers.skip(1)) {
+            expect(pixelAt(center.$1, center.$2), [
+              0,
+              255,
+              0,
+              255,
+            ], reason: 'tile at $center must not inherit an earlier tile clip');
+          }
+        },
+      );
     }
   }
 

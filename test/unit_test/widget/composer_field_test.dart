@@ -22,9 +22,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(_wrap(const ComposerField()));
-    await tester.showKeyboard(
-      find.byKey(const Key('composer_text_field')),
-    );
+    await tester.showKeyboard(find.byKey(const Key('composer_text_field')));
     final config = tester.testTextInput.setClientArgs!;
     expect(config['enableSuggestions'], isTrue);
     expect(config['autocorrect'], isTrue);

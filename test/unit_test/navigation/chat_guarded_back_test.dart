@@ -138,10 +138,8 @@ Future<GlobalKey<NavigatorState>> _open(
       ),
       GoRoute(
         path: '/chat',
-        pageBuilder: (_, state) => CupertinoPage<void>(
-          key: state.pageKey,
-          child: child,
-        ),
+        pageBuilder: (_, state) =>
+            CupertinoPage<void>(key: state.pageKey, child: child),
       ),
     ],
   );
@@ -152,9 +150,8 @@ Future<GlobalKey<NavigatorState>> _open(
         child: MaterialApp.router(
           routerConfig: router,
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              padding: const EdgeInsets.only(bottom: 34),
-            ),
+            data: MediaQuery.of(context)
+                .copyWith(padding: const EdgeInsets.only(bottom: 34)),
             child: child!,
           ),
         ),
@@ -179,7 +176,9 @@ void main() {
   for (final edge in [false, true]) {
     final input = edge ? 'edge' : 'system';
 
-    testWidgets('$input returns with a tall, collapsed real composer', (tester) async {
+    testWidgets('$input returns with a tall, collapsed real composer', (
+      tester,
+    ) async {
       final host = GlobalKey<_ComposerChatHostState>();
       final navigator = await _open(tester, _ComposerChatHost(key: host));
       await tester.enterText(
@@ -201,10 +200,14 @@ void main() {
       expect(navigator.currentState!.canPop(), isFalse);
     });
 
-    testWidgets('$input closes a real attachment panel before leaving chat', (tester) async {
+    testWidgets('$input closes a real attachment panel before leaving chat', (
+      tester,
+    ) async {
       final host = GlobalKey<_ComposerChatHostState>();
       final navigator = await _open(tester, _ComposerChatHost(key: host));
-      await host.currentState!.inputKey.currentState!.updateState(InputType.extra);
+      await host.currentState!.inputKey.currentState!.updateState(
+        InputType.extra,
+      );
       await tester.pumpAndSettle();
       expect(host.currentState!.expanded, isTrue);
       expect(find.text('attachment panel'), findsOneWidget);
@@ -221,20 +224,31 @@ void main() {
       expect(navigator.currentState!.canPop(), isFalse);
     });
 
-    testWidgets('$input closes the gallery without hiding panels or popping chat', (tester) async {
-      final host = GlobalKey<_ChatHostState>();
-      final navigator = await _open(tester, _ChatHost(key: host, gallery: true));
-      await _back(tester, edge: edge);
-      expect(host.currentState!.closes, 1);
-      expect(host.currentState!.hides, 0);
-      expect(find.byType(IMBoyImageGallery), findsNothing);
-      expect(find.text('chat host'), findsOneWidget);
-      expect(navigator.currentState!.canPop(), isTrue);
-    });
+    testWidgets(
+      '$input closes the gallery without hiding panels or popping chat',
+      (tester) async {
+        final host = GlobalKey<_ChatHostState>();
+        final navigator = await _open(
+          tester,
+          _ChatHost(key: host, gallery: true),
+        );
+        await _back(tester, edge: edge);
+        expect(host.currentState!.closes, 1);
+        expect(host.currentState!.hides, 0);
+        expect(find.byType(IMBoyImageGallery), findsNothing);
+        expect(find.text('chat host'), findsOneWidget);
+        expect(navigator.currentState!.canPop(), isTrue);
+      },
+    );
 
-    testWidgets('$input exits multi-select before hiding panels', (tester) async {
+    testWidgets('$input exits multi-select before hiding panels', (
+      tester,
+    ) async {
       final host = GlobalKey<_ChatHostState>();
-      final navigator = await _open(tester, _ChatHost(key: host, multiSelect: true));
+      final navigator = await _open(
+        tester,
+        _ChatHost(key: host, multiSelect: true),
+      );
       await _back(tester, edge: edge);
       expect(host.currentState!.exits, 1);
       expect(host.currentState!.hides, 0);
@@ -243,7 +257,9 @@ void main() {
     });
   }
 
-  testWidgets('closing a panel never schedules a later pop over a new dialog', (tester) async {
+  testWidgets('closing a panel never schedules a later pop over a new dialog', (
+    tester,
+  ) async {
     final host = GlobalKey<_ChatHostState>();
     await _open(tester, _ChatHost(key: host));
     await tester.binding.handlePopRoute();

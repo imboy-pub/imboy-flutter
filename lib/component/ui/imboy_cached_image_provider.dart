@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:dio/dio.dart';
@@ -211,6 +212,11 @@ class IMBoyCachedImageProvider extends ImageProvider<IMBoyCachedImageProvider> {
 
       // 理论上不会到达这里，但为了类型安全
       throw StateError('图片加载失败');
+    } on Object {
+      // ImageCache does not remove failed pending streams itself. A later
+      // authorized attempt (including the gallery) must resolve a fresh one.
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
+      rethrow;
     } finally {
       task?.finish();
     }
