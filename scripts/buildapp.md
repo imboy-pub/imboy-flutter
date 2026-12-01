@@ -40,7 +40,7 @@ bash scripts/buildapp.sh yaoxin production all        # 现在 fail-closed（正
 - 交叉核验（F12）：收据中的 `android_registered_url_schemes` / `ios_registered_url_schemes` 从**注入后的原生文件**结构化回读，与配置不一致即构建失败。
 - 真实产物复核（F13）：Android 在真实 APK 构建后用 apkanalyzer/aapt2 解析**合并 Manifest** 再断言；iOS 读取 `Runner.app/Info.plist` 与 `PlugIns/ShareExtension.appex/Info.plist`，核对主/扩展 Bundle ID、双方 App Group、普通深链和分享回调；缺扩展、旧 vendor 值或其他客户值均失败。结果写入收据 `artifact_checks`；dry-run 为 `not-built`，非 iOS 平台的源验证为 `not-applicable`。
 - 下载重试：真实 Android/iOS Flutter build 在仓库存在 `.github/scripts/ci_retry_build_downloads.sh` 时复用该有界重试器，仅重试明确的 Maven 429/504 或受限的 CocoaPods 配置下载中断；编译、签名、校验和及依赖解析错误不重试。打包副本不含 CI helper 时回退到直接 Flutter build。
-- 双 App 共存（F14）：收据记 `device_coexistence_test_status: DEVICE_TEST_VERIFIED`——2026-11-28 真机验证（Mi 8 UD 45861a：客户版私有 scheme 唯一归属、零抢注 vendor scheme、双进程并存，属主授权翻转）；后续新客户身份仍须各自真机复核。
+- 双 App 共存（F14）：构建收据固定记录 `DEVICE_TEST_PENDING` / `not-run`。构建过程不执行真机验收，也不继承历史结果；完成物理设备测试后，必须通过独立、不可覆盖的 F14 证据记录核验客户、环境、Android 身份和 APK 字节范围。
 
 ## 隔离与安全模型
 
@@ -76,7 +76,7 @@ macOS 保留已验证的原生工具（sips 重采样为交付已验证路径）
 
 1. **iOS 不出 IPA**：无客户签名凭据时仅产出 unsigned `Runner-unsigned.app.zip`（`flutter build ios --no-codesign`）；Archive/Export 需客户证书+ExportOptions。源 entitlements 与成品 plist 通过不代表签名权限已验：收据分别记录 `verified`、`verified-unsigned-plists`，且 `ios_signed_entitlements_status: NOT_VERIFIED_UNSIGNED_BUILD`。实际客户签名/描述文件须包含该客户 App Group，真机访问容器与分享回跳仍需验证。
 2. splash `regenerate` 路径实现但未被当前客户配置启用（Yaoxin 概念稿待视觉审），该分支未做真实构建验证。
-3. **双 App 共存已真机验证**（F14，2026-11-28）：收据记 `DEVICE_TEST_VERIFIED`；新客户身份启用前仍须各自真机复核（原版 IMBoy + 客户版并存、intent resolution / URL 打开归属验证）。
+3. **双 App 共存验收独立于构建**（F14）：构建收据保持 `DEVICE_TEST_PENDING` / `not-run`；真机验收必须形成单独的不可覆盖证据记录，不能由历史文字或构建 PASS 自动升级。
 4. demo 继承 vendor scheme/后端属显式披露行为，不适用于任何对外承诺；production 永不继承。
 
 ## 测试与 CI
