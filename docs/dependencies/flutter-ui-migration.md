@@ -198,6 +198,18 @@ fork 里的改动分两类：**行为修复**已按「一类改动一个 PR」�
   `This widget has been unmounted, so the State no longer has a context`。
 - #335 只把 `catchError` 回调参数写成显式类型，运行时行为无差异，不附用例。
 
+同样的用例也进了两个 gitee fork 的 `leeyi` 分支，按 fork 口径改成 `material_ui` 的
+`MaterialApp`：legacy `MaterialApp` 供的是 legacy `MaterialLocalizations`，与迁移后
+控件要找的不是同一类型，直接跑会断言 `No MaterialLocalizations found`。
+
+为此暴露出一个**此前未被记录的事实：camera fork 单独编译不过**。它依赖 hosted 的
+`wechat_picker_library 1.0.7`，那版 `buildTheme()` 返回 `package:flutter/material.dart`
+的 `ThemeData`，与本包返回的 `material_ui` `ThemeData` 类型冲突（
+`camera_picker.dart:73`）。应用侧一直被 `dependency_overrides` 顶着，所以没暴露。
+fork 里新增 `pubspec_overrides.yaml` 把该依赖钉到迁移版 gitee fork，`flutter test`
+才能跑。**该 override 只对「以本包为根」的解析生效**，不改变消费方契约——但任何
+新的消费方都必须像 imboyapp 一样在自己的 `dependency_overrides` 里钉同一来源。
+
 本机 Flutter 3.50 下 `feedback` 的 3 个 golden 用例是**既存失败**（上游 `master`
 同样 3/3 失败，像素对比随渲染版本漂移），与上述改动无关；跑全量时按
 `+23 -3` 判定基线。
