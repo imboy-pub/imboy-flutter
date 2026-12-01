@@ -236,7 +236,12 @@ class ChatAttachmentHandler {
     // Show failures from other surfaces as a list with an explicit destination.
     // The current conversation keeps its existing task-specific recovery dialog below.
     if (context != null && context.mounted) {
-      final recoveryRows = await uploader.repo.listRecoveryRequired(uid);
+      List<AttachmentUploadTask> recoveryRows;
+      try {
+        recoveryRows = await uploader.repo.listRecoveryRequired(uid);
+      } on Object {
+        recoveryRows = const [];
+      }
       if (!actor.isCurrentSession(generation) || !context.mounted) return;
       final otherSurfaces = recoveryRows.where((row) {
         final raw = row.businessIntent;
