@@ -29,7 +29,6 @@ import 'package:imboy/modules/customer_service/infrastructure/cs_asset_put_trans
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:imboy/component/http/http_client.dart';
-import 'package:imboy/service/asset_url_resolver.dart' show S3DirectHttp;
 
 import 'cs_s3_direct_fixture.dart';
 
@@ -194,7 +193,6 @@ CsSessionFlow newFlow({
 void main() {
   setUp(() async {
     installCsS3DirectFixture();
-    addTearDown(() => S3DirectHttp.adapterOverride = null);
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
     await StorageService.init();

@@ -19,7 +19,6 @@ import 'package:imboy/modules/customer_service/presentation/cs_message_bubble.da
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:imboy/component/http/http_client.dart';
-import 'package:imboy/service/asset_url_resolver.dart' show S3DirectHttp;
 
 import 'cs_s3_direct_fixture.dart';
 
@@ -345,7 +344,6 @@ void main() {
 
   setUp(() async {
     installCsS3DirectFixture();
-    addTearDown(() => S3DirectHttp.adapterOverride = null);
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
     // bootstrap 链路会读 flutter_secure_storage（平台通道）：无 mock 时
