@@ -500,7 +500,8 @@ def resolve_base_lock(root: Path, base_ref: str | None,
     return None, "unavailable"
 
 
-def run_checks(root: Path, base_lock_text: str | None = None) -> list[Violation]:
+def run_checks(root: Path, base_lock_text: str | None = None,
+               *, check_drift: bool = True) -> list[Violation]:
     """Run every contract check; ``base_lock_text`` may be pre-supplied
     (used by the unittest fixtures). Returns the violation list."""
     violations: list[Violation] = []
@@ -522,9 +523,9 @@ def run_checks(root: Path, base_lock_text: str | None = None) -> list[Violation]
     violations += check_forbidden_imports(root)
     violations += check_builder_wiring(root)
 
-    if base_lock_text is None:
+    if check_drift and base_lock_text is None:
         base_lock_text, _origin = resolve_base_lock(root, None, None)
-    if base_lock_text:
+    if check_drift and base_lock_text:
         violations += check_lock_drift(
             parse_pubspec_lock(base_lock_text), lock)
     # A missing base lock only skips the drift check (fixture trees); the
@@ -540,6 +541,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="git ref to read the base pubspec.lock from")
     parser.add_argument("--base-lock", default=None,
                         help="path to a base pubspec.lock file")
+    parser.add_argument("--contract-only", action="store_true",
+                        help="check the current Hosted contract without migration-only lock drift")
     parser.add_argument("--json", action="store_true",
                         help="emit violations as JSON")
     args = parser.parse_args(argv)
@@ -548,9 +551,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--base-ref and --base-lock are mutually exclusive")
 
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[1]
-    base_lock_text, origin = resolve_base_lock(root, args.base_ref, args.base_lock)
+    if args.contract_only and (args.base_ref or args.base_lock):
+        parser.error("--contract-only cannot be combined with a base lock")
+    base_lock_text, origin = (None, "contract-only") if args.contract_only else resolve_base_lock(
+        root, args.base_ref, args.base_lock)
 
-    violations = run_checks(root, base_lock_text)
+    violations = run_checks(root, base_lock_text, check_drift=not args.contract_only)
 
     print(f"check_flyer_chat_hosted: root={root}")
     print(f"base pubspec.lock origin: {origin}")

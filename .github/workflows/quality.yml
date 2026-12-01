@@ -247,6 +247,9 @@ jobs:
       # 2026-11-01 重采：att-v5 / channel-group-ux 批次带入新超限文件，
       # 债务被承认入基线，ratchet 拦住下一个）。
       # ----------------------------------------------------------------
+      - name: Flyer Chat Hosted dependency contract (actual checkout)
+        run: python3 scripts/check_flyer_chat_hosted.py --contract-only
+
       - name: File size ratchet gate (800-line)
         run: bash scripts/quality/check_file_size_ratchet.sh
 

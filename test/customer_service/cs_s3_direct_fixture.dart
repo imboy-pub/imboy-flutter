@@ -11,6 +11,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import 'package:imboy/service/asset_url_resolver.dart';
 
@@ -69,8 +70,12 @@ class CsS3DirectFixtureAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// 安装 S3 直连夹具（setUp 调用；用例结束自行置回 null）。
+/// 安装 S3 直连夹具，并在当前测试结束时清理。
 void installCsS3DirectFixture() {
   csS3DirectFixtures.clear();
   S3DirectHttp.adapterOverride = CsS3DirectFixtureAdapter();
+  addTearDown(() {
+    S3DirectHttp.adapterOverride = null;
+    csS3DirectFixtures.clear();
+  });
 }

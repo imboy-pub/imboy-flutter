@@ -24,7 +24,6 @@ import 'package:imboy/modules/customer_service/presentation/cs_session_attachmen
 import 'package:imboy/modules/customer_service/presentation/cs_attachment_save.dart';
 import 'package:imboy/modules/enterprise/infrastructure/enterprise_api.dart';
 import 'package:imboy/service/storage.dart';
-import 'package:imboy/service/asset_url_resolver.dart' show S3DirectHttp;
 
 import 'cs_s3_direct_fixture.dart';
 
@@ -264,7 +263,6 @@ Future<void> mount(
 void main() {
   setUp(() async {
     installCsS3DirectFixture();
-    addTearDown(() => S3DirectHttp.adapterOverride = null);
     TestWidgetsFlutterBinding.ensureInitialized();
     authExpiryCompleted = false;
     fixtureAuthEstablished = false;
