@@ -339,6 +339,11 @@ else
 fi
 check "T5d-share-identity-regressions" 0 python3 "$SCRIPT_DIR/buildapp_ios_app_group_test.py"
 check "T5e-receipt-writer-yaml" 0 python3 "$SCRIPT_DIR/buildapp_manifest_test.py"
+if [ -f "$FLUTTER_ROOT/test/tooling/test_buildapp_device_evidence.py" ]; then
+  check "T5f-device-evidence-inheritance" 0 python3 -m unittest discover -s "$FLUTTER_ROOT/test/tooling" -p test_buildapp_device_evidence.py
+else
+  bad "T5f-device-evidence-inheritance" "device evidence regression test is missing"
+fi
 
 # T6 png fallback resizer round-trip (pure-python path)
 if python3 "$PNG_TOOL" resize "$FLUTTER_ROOT/web/icons/Icon-192.png" "$TT/r64.png" 64 64 2>&1 \
@@ -426,7 +431,8 @@ S1_ART="$RECV_DIR"
 expect_file_grep "S1a-android-schemes" "$S1_ART/build-manifest.yaml" 'android_registered_url_schemes: "alphaapp, https"'
 if [ -f "$S1_ART/build-manifest.yaml" ] && ! grep -q 'imboy, https' "$S1_ART/build-manifest.yaml"; then ok "S1b-no-vendor-scheme"; else bad "S1b-no-vendor-scheme" "vendor scheme leaked into android registration"; fi
 expect_file_grep "S1c-validation-verified" "$S1_ART/build-manifest.yaml" 'url_scheme_validation_status: verified'
-expect_file_grep "S1d-device-verified" "$S1_ART/build-manifest.yaml" 'device_coexistence_test_status: DEVICE_TEST_VERIFIED'
+expect_file_grep "S1d-device-pending" "$S1_ART/build-manifest.yaml" 'device_coexistence_test_status: DEVICE_TEST_PENDING'
+expect_file_grep "S1f-device-not-run" "$S1_ART/build-manifest.yaml" 'device_coexistence_evidence_source: not-run'
 if sha_check "$S1_ART"; then ok "S1e-receipt-sha"; else bad "S1e-receipt-sha" "SHA256SUMS mismatch"; fi
 
 # S2 ios: customer deeplink, shared group, and ShareMedia callback; third-party types preserved

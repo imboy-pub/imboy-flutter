@@ -2,7 +2,7 @@
 # Install wheels only; keep versions and artifact hashes explicit.
 defusedxml==0.7.1 --hash=sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61
 
-# Buildapp receipt YAML regression tests. Official PyYAML wheel hashes from
+# Buildapp receipt tests and post-build device evidence assessment. Wheel hashes from
 # https://pypi.org/pypi/PyYAML/6.0.4/json (CPython, macOS/Linux, x64/arm64).
 PyYAML==6.0.4 \
     --hash=sha256:78be5a1b05a5d1fd46d0290393e5deeb581fa617585462c1b84f7c6b0cb1e489 \
