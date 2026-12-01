@@ -1147,7 +1147,7 @@ yaml_string() {
   [ -n "$GATE_DISCLOSURE" ] && printf '  - %s\n' "$(yaml_string "$GATE_DISCLOSURE")"
   [ -n "$CODEGEN_DISCLOSURE" ] && printf '  - %s\n' "$(yaml_string "$CODEGEN_DISCLOSURE")"
   [ -n "$DEMO_SIGNING_DISCLOSURE" ] && printf '  - %s\n' "$(yaml_string "$DEMO_SIGNING_DISCLOSURE")"
-  printf '  - %s\n' "$(yaml_string "F14 Android device coexistence acceptance was not run by this build; submit a separate immutable device-evidence attestation after physical-device testing")"
+  printf '  - %s\n' "$(yaml_string "F14 native dual-app coexistence was not run by this build; submit a separate immutable device-evidence attestation after physical-device testing")"
   echo "log: build.log"
 } > "$MANIFEST"
 
