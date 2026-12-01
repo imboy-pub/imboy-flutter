@@ -76,10 +76,29 @@ class IMBoyCachedImageProvider extends ImageProvider<IMBoyCachedImageProvider> {
     IMBoyCachedImageProvider key,
     ImageDecoderCallback decode,
   ) {
-    return MultiFrameImageStreamCompleter(
-      codec: _loadAsync(key, decode),
+    late final ImageStreamCompleter completer;
+    completer = MultiFrameImageStreamCompleter(
+      codec: _loadAsync(key, decode).onError<Object>((error, stackTrace) {
+        scheduleMicrotask(() => _evictFailedStream(key, completer));
+        Error.throwWithStackTrace(error, stackTrace);
+      }),
       scale: 1.0,
     );
+    return completer;
+  }
+
+  void _evictFailedStream(
+    IMBoyCachedImageProvider key,
+    ImageStreamCompleter failed,
+  ) {
+    final cache = PaintingBinding.instance.imageCache;
+    final status = cache.statusForKey(key);
+    if (status.untracked || status.keepAlive) return;
+    // ResizeImage calls loadImage with this base key but owns a separate stream.
+    // A late failure may also follow eviction and replacement of the base key.
+    // Read the existing tracked stream synchronously; never evict another one.
+    final current = cache.putIfAbsent(key, () => failed);
+    if (identical(current, failed)) cache.evict(key);
   }
 
   Future<ui.Codec> _loadAsync(
@@ -212,11 +231,6 @@ class IMBoyCachedImageProvider extends ImageProvider<IMBoyCachedImageProvider> {
 
       // 理论上不会到达这里，但为了类型安全
       throw StateError('图片加载失败');
-    } on Object {
-      // ImageCache does not remove failed pending streams itself. A later
-      // authorized attempt (including the gallery) must resolve a fresh one.
-      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
-      rethrow;
     } finally {
       task?.finish();
     }
