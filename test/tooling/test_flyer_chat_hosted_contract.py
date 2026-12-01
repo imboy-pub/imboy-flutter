@@ -24,10 +24,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.check_flyer_chat_hosted import (  # noqa: E402
+    CHAT_PAGE_PATH,
     FLYER_VENDOR_DIRS,
     HOSTED_TARGETS,
     KEEP_VENDOR_DIRS,
+    LOCATION_BUILDER_PATH,
     REMOVED_PACKAGES,
+    check_builder_wiring,
     check_declared_dependencies,
     check_forbidden_imports,
     check_lock_drift,
@@ -119,6 +122,24 @@ flutter:
   uses-material-design: true
 """
 
+GOOD_CHAT_PAGE = """\
+// fixture chat page: formal audio/video paths routed through IMBoy builders.
+Widget audioMessageBuilder(BuildContext context, AudioMessage message, int index) {
+  return chatUiAudioMessageBuilder(context, message, index, isSentByMe: false);
+}
+
+Widget videoMessageBuilder(BuildContext context, VideoMessage message, int index) {
+  return chatUiVideoMessageBuilder(context, message, index, isSentByMe: true);
+}
+"""
+
+GOOD_LOCATION_BUILDER = """\
+// fixture location builder keeps the existing plugin registration.
+class LocationMessageBuilder {}
+
+class LocationMessageTypePlugin {}
+"""
+
 
 class FixtureTree:
     """Builds a synthetic repo tree in a temp dir."""
@@ -135,6 +156,8 @@ class FixtureTree:
         (self.root / "lib").mkdir()
         (self.root / "lib").joinpath("main.dart").write_text(
             "void main() {}\n", encoding="utf-8")
+        self.dart_file(CHAT_PAGE_PATH, GOOD_CHAT_PAGE)
+        self.dart_file(LOCATION_BUILDER_PATH, GOOD_LOCATION_BUILDER)
         for extra in ("test", "integration_test"):
             (self.root / extra).mkdir()
 
@@ -346,6 +369,51 @@ class ForbiddenImportCheckTest(unittest.TestCase):
                          "import 'package:flutter_chat_ui/flutter_chat_ui.dart';\n"
                          "import 'package:flyer_chat_text_message/flyer_chat_text_message.dart';\n")
             self.assertEqual(check_forbidden_imports(fx.root), [])
+
+
+class BuilderWiringCheckTest(unittest.TestCase):
+    def test_clean_fixture_wiring_passes(self):
+        with FixtureTree() as fx:
+            self.assertEqual(check_builder_wiring(fx.root), [])
+
+    def test_chat_page_missing_imboy_builder_flagged(self):
+        with FixtureTree() as fx:
+            fx.dart_file(CHAT_PAGE_PATH,
+                         "Widget videoMessageBuilder(ctx, m, i) {\n"
+                         "  return FlyerChatVideoMessage(message: m, index: i);\n"
+                         "}\n")
+            codes = fx.codes(check_builder_wiring(fx.root))
+            self.assertIn("WIRING-NOT-IMBOY-BUILDER", codes)
+            self.assertIn("THIRD-PARTY-MEDIA-WIDGET", codes)
+
+    def test_third_party_media_widget_flagged_anywhere_in_lib(self):
+        with FixtureTree() as fx:
+            fx.dart_file("lib/component/chat/sneaky.dart",
+                         "Widget legacy() => FlyerChatLocationMessage(msg: m);\n")
+            codes = fx.codes(check_builder_wiring(fx.root))
+            self.assertEqual(codes, {"THIRD-PARTY-MEDIA-WIDGET"})
+
+    def test_comment_mentions_are_ignored(self):
+        with FixtureTree() as fx:
+            fx.dart_file(CHAT_PAGE_PATH,
+                         "// FlyerChatAudioMessage / FlyerChatVideoMessage retired (A4)\n"
+                         "Widget a() => chatUiAudioMessageBuilder;\n"
+                         "Widget v() => chatUiVideoMessageBuilder;\n")
+            self.assertEqual(check_builder_wiring(fx.root), [])
+
+    def test_location_plugin_loss_flagged(self):
+        with FixtureTree() as fx:
+            fx.dart_file(LOCATION_BUILDER_PATH,
+                         "// plugin registration accidentally removed\n"
+                         "class LocationMessageBuilder {}\n")
+            codes = fx.codes(check_builder_wiring(fx.root))
+            self.assertEqual(codes, {"LOCATION-PLUGIN-MISSING"})
+
+    def test_missing_chat_page_flagged(self):
+        with FixtureTree() as fx:
+            (fx.root / CHAT_PAGE_PATH).unlink()
+            codes = fx.codes(check_builder_wiring(fx.root))
+            self.assertIn("WIRING-FILE-MISSING", codes)
 
 
 class LockDriftCheckTest(unittest.TestCase):

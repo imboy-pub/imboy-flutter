@@ -96,6 +96,21 @@ VENDOR_ROOT = Path("plugin/flutter_ui_vendor")
 # Directories scanned for forbidden imports of the removed packages.
 IMPORT_SCAN_DIRS = ("lib", "test", "integration_test")
 
+# Plan FCH-20261130-V3 §9: the formal audio/video render paths in ChatPage must
+# be routed through IMBoy builders; the third-party message widgets must not
+# reappear anywhere under lib/.
+CHAT_PAGE_PATH = "lib/page/chat/chat/chat_page.dart"
+CHAT_PAGE_REQUIRED_BUILDERS = (
+    "chatUiAudioMessageBuilder",
+    "chatUiVideoMessageBuilder",
+)
+LOCATION_BUILDER_PATH = "lib/component/chat/message_location_builder.dart"
+LOCATION_PLUGIN_SYMBOL = "LocationMessageTypePlugin"
+# Constructor/type usages only; comments are skipped by the scanner, and the
+# package-import side is already covered by check_forbidden_imports.
+_FORBIDDEN_WIDGET_RE = re.compile(
+    r"\bFlyerChat(?:Audio|Video|Location)Message\b")
+
 _FORBIDDEN_IMPORT_RE = re.compile(
     r"^\s*(?:import|export|part)\s+['\"]package:(%s)/" % "|".join(REMOVED_PACKAGES)
 )
@@ -311,6 +326,69 @@ def check_forbidden_imports(root: Path) -> list[Violation]:
     return out
 
 
+def check_builder_wiring(root: Path) -> list[Violation]:
+    """Plan §9: ChatPage formal audio/video paths use IMBoy builders and the
+    removed third-party message widgets stay out of ``lib/``."""
+    out: list[Violation] = []
+
+    chat_page = root / CHAT_PAGE_PATH
+    if not chat_page.is_file():
+        out.append(Violation(
+            "WIRING-FILE-MISSING",
+            f"{CHAT_PAGE_PATH} not found; cannot verify IMBoy builder ownership"))
+    else:
+        text = chat_page.read_text(encoding="utf-8", errors="replace")
+        for builder in CHAT_PAGE_REQUIRED_BUILDERS:
+            if builder not in text:
+                out.append(Violation(
+                    "WIRING-NOT-IMBOY-BUILDER",
+                    f"{CHAT_PAGE_PATH} does not route the formal path through "
+                    f"{builder}"))
+        out.extend(_forbidden_widget_hits(root, CHAT_PAGE_PATH))
+
+    location = root / LOCATION_BUILDER_PATH
+    if not location.is_file():
+        out.append(Violation(
+            "WIRING-FILE-MISSING", f"{LOCATION_BUILDER_PATH} not found"))
+    elif LOCATION_PLUGIN_SYMBOL not in location.read_text(
+            encoding="utf-8", errors="replace"):
+        out.append(Violation(
+            "LOCATION-PLUGIN-MISSING",
+            f"{LOCATION_BUILDER_PATH} lost {LOCATION_PLUGIN_SYMBOL}"))
+
+    lib_root = root / "lib"
+    if lib_root.is_dir():
+        for path in sorted(lib_root.rglob("*.dart")):
+            rel = path.relative_to(root)
+            if str(rel) == CHAT_PAGE_PATH:
+                continue  # already scanned above
+            out.extend(_forbidden_widget_hits(root, str(rel)))
+    return out
+
+
+def _forbidden_widget_hits(root: Path, rel: str) -> list[Violation]:
+    out: list[Violation] = []
+    path = root / rel
+    if not path.is_file():
+        return out
+    try:
+        lines = path.read_text(
+            encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return out
+    for lineno, line in enumerate(lines, 1):
+        stripped = line.strip()
+        if stripped.startswith("//"):
+            continue  # comments may legitimately name the retired widgets
+        m = _FORBIDDEN_WIDGET_RE.search(line)
+        if m:
+            out.append(Violation(
+                "THIRD-PARTY-MEDIA-WIDGET",
+                f"{rel}:{lineno}: {m.group(0)} used; IMBoy builders must own "
+                "audio/video/location rendering"))
+    return out
+
+
 def check_lock_drift(base_lock: dict[str, dict[str, str]],
                      new_lock: dict[str, dict[str, str]]) -> list[Violation]:
     """Compare dependency sets; only the 8 hosted targets may change
@@ -392,6 +470,7 @@ def run_checks(root: Path, base_lock_text: str | None = None) -> list[Violation]
     violations += check_removed_from_lock(lock)
     violations += check_vendor_dirs(root)
     violations += check_forbidden_imports(root)
+    violations += check_builder_wiring(root)
 
     if base_lock_text is None:
         base_lock_text, _origin = resolve_base_lock(root, None, None)
