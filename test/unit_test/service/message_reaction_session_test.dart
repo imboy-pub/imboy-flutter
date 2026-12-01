@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -21,235 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
-class _ReactionDatabase implements Database {
-  _ReactionDatabase(
-    this.phase, {
-    this.fromId = 200,
-    this.toId = 100,
-    this.type = 'C2C',
-  });
-  final String phase;
-  final int fromId;
-  final int toId;
-  final String type;
-  Map<String, dynamic> payload = {'text': 'synthetic'};
-  final entered = Completer<void>();
-  final release = Completer<void>();
-  int updates = 0;
-  int conversationUpdates = 0;
-  bool paused = false;
-  int transactions = 0;
-  int status = IMBoyMessageStatus.delivered;
-  // These fixtures have no previously committed edits. Keep the version-table
-  // schema/read contract without accepting unrelated SQL or version writes.
-  static const _editVersionColumns = {
-    'c2c_archive_edit_version': ['owner', 'message_id', 'edit_stamp'],
-    'local_group_edit_version': [
-      'owner',
-      'group_id',
-      'sender_id',
-      'source_id',
-      'edit_seq',
-      'pending_text',
-      'pending_at',
-    ],
-  };
-  final _createdVersionTables = <String>{};
-  @override
-  bool get isOpen => true;
-  @override
-  Future<T> transaction<T>(
-    Future<T> Function(Transaction txn) action, {
-    bool? exclusive,
-  }) {
-    transactions++;
-    if (transactions == 1 && phase == 'concurrent_revoke') {
-      status = IMBoyMessageStatus.peerRevoked;
-    } else if (transactions == 1 && phase == 'concurrent_reaction') {
-      payload = {
-        'text': 'synthetic',
-        'reactions': {
-          '👍': ['300'],
-        },
-      };
-    }
-    return action(_ReactionTransaction(this));
-  }
-
-  @override
-  Future<List<Map<String, Object?>>> query(
-    String table, {
-    bool? distinct,
-    List<String>? columns,
-    String? where,
-    List<Object?>? whereArgs,
-    String? groupBy,
-    String? having,
-    String? orderBy,
-    int? limit,
-    int? offset,
-  }) async {
-    if (_editVersionColumns.containsKey(table)) {
-      if (!_createdVersionTables.contains(table)) {
-        throw StateError('Edit version table has not been created: $table');
-      }
-      return [];
-    }
-    if (table == 'conversation' && phase == 'conversation') {
-      entered.complete();
-      await release.future;
-      return [
-        {
-          'id': 1,
-          'user_id': 100,
-          'peer_id': '200',
-          'type': 'C2C',
-          'last_msg_id': 'synthetic-reaction',
-          'msg_type': 'text',
-        },
-      ];
-    }
-    if (where?.contains('status') == true) return [];
-    if (table == 'contact') {
-      return [ContactModel(peerId: 200, nickname: 'Synthetic').toJson()];
-    }
-    if (!table.startsWith('msg_')) return [];
-    if (phase == 'lookup' && !paused) {
-      paused = true;
-      entered.complete();
-      await release.future;
-    }
-    return [
-      MessageModel(
-        'synthetic-reaction',
-        autoId: 1,
-        type: type,
-        status: status,
-        fromId: fromId,
-        toId: toId,
-        payload: payload,
-        isAuthor: 0,
-        conversationUk3: 'synthetic-reaction',
-        msgType: 'text',
-      ).toJson(),
-    ];
-  }
-
-  @override
-  Future<int> update(
-    String table,
-    Map<String, Object?> values, {
-    String? where,
-    List<Object?>? whereArgs,
-    ConflictAlgorithm? conflictAlgorithm,
-  }) async {
-    if (table == 'conversation') {
-      conversationUpdates++;
-      return 1;
-    }
-    updates++;
-    if (phase == 'update') {
-      entered.complete();
-      await release.future;
-    }
-    payload = jsonDecode(values['payload']! as String) as Map<String, dynamic>;
-    return 1;
-  }
-
-  @override
-  Future<void> execute(String sql, [List<Object?>? arguments]) async {
-    for (final table in _editVersionColumns.keys) {
-      if (sql.startsWith('CREATE TABLE IF NOT EXISTS $table ') &&
-          (arguments == null || arguments.isEmpty)) {
-        _createdVersionTables.add(table);
-        return;
-      }
-    }
-    throw UnsupportedError('Unexpected SQL in reaction fixture: $sql');
-  }
-
-  @override
-  Future<List<Map<String, Object?>>> rawQuery(
-    String sql, [
-    List<Object?>? arguments,
-  ]) async {
-    for (final table in _createdVersionTables) {
-      if (sql == 'PRAGMA table_info($table)') {
-        return [
-          for (final name in _editVersionColumns[table]!) {'name': name},
-        ];
-      }
-    }
-    return [];
-  }
-
-  @override
-  Future<int> rawUpdate(String sql, [List<Object?>? arguments]) async => 0;
-  @override
-  Future<int> rawDelete(String sql, [List<Object?>? arguments]) async => 0;
-  @override
-  Future<int> rawInsert(String sql, [List<Object?>? arguments]) async => 0;
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _ReactionTransaction implements Transaction {
-  _ReactionTransaction(this.db);
-  final _ReactionDatabase db;
-
-  @override
-  Future<void> execute(String sql, [List<Object?>? arguments]) =>
-      db.execute(sql, arguments);
-
-  @override
-  Future<List<Map<String, Object?>>> rawQuery(
-    String sql, [
-    List<Object?>? arguments,
-  ]) => db.rawQuery(sql, arguments);
-
-  @override
-  Future<List<Map<String, Object?>>> query(
-    String table, {
-    bool? distinct,
-    List<String>? columns,
-    String? where,
-    List<Object?>? whereArgs,
-    String? groupBy,
-    String? having,
-    String? orderBy,
-    int? limit,
-    int? offset,
-  }) => db.query(
-    table,
-    distinct: distinct,
-    columns: columns,
-    where: where,
-    whereArgs: whereArgs,
-    groupBy: groupBy,
-    having: having,
-    orderBy: orderBy,
-    limit: limit,
-    offset: offset,
-  );
-
-  @override
-  Future<int> update(
-    String table,
-    Map<String, Object?> values, {
-    String? where,
-    List<Object?>? whereArgs,
-    ConflictAlgorithm? conflictAlgorithm,
-  }) => db.update(
-    table,
-    values,
-    where: where,
-    whereArgs: whereArgs,
-    conflictAlgorithm: conflictAlgorithm,
-  );
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
+import 'message_reaction_session_fixtures.dart';
 
 class _PausedEditDatabase implements Database {
   _PausedEditDatabase(
@@ -495,7 +268,7 @@ void main() {
     test('revoke request rejects mismatched parties $frame', () async {
       SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
       await StorageService.init();
-      final db = _ReactionDatabase('normal');
+      final db = ReactionDatabase('normal');
       SqliteService.setDbForTest(db);
       final service = MessageService.instance;
       await pumpEventQueue();
@@ -527,7 +300,7 @@ void main() {
   test('revoke request rejects session change during lookup', () async {
     SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
     await StorageService.init();
-    final db = _ReactionDatabase('lookup');
+    final db = ReactionDatabase('lookup');
     SqliteService.setDbForTest(db);
     final service = MessageService.instance;
     await pumpEventQueue();
@@ -583,7 +356,7 @@ void main() {
   test('revoke ACK rejects session change during lookup', () async {
     SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
     await StorageService.init();
-    final db = _ReactionDatabase('lookup', fromId: 100, toId: 200);
+    final db = ReactionDatabase('lookup', fromId: 100, toId: 200);
     SqliteService.setDbForTest(db);
     final service = MessageService.instance;
     await pumpEventQueue();
@@ -642,7 +415,7 @@ void main() {
     test('revoke ACK rejects mismatched parties $frame', () async {
       SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
       await StorageService.init();
-      final db = _ReactionDatabase('normal', fromId: 100, toId: 200);
+      final db = ReactionDatabase('normal', fromId: 100, toId: 200);
       SqliteService.setDbForTest(db);
       final service = MessageService.instance;
       await pumpEventQueue();
@@ -686,8 +459,8 @@ void main() {
         await StorageService.init();
         await StorageService.setMap(Keys.currentUser, {'uid': '100'});
         final db = phase == 'peer'
-            ? _ReactionDatabase(phase)
-            : _ReactionDatabase(phase, fromId: 100, toId: 200);
+            ? ReactionDatabase(phase)
+            : ReactionDatabase(phase, fromId: 100, toId: 200);
         SqliteService.setDbForTest(db);
         final service = MessageService.instance;
         await pumpEventQueue();
@@ -754,7 +527,7 @@ void main() {
     test('own edit ACK rejects mismatched frame $frame', () async {
       SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
       await StorageService.init();
-      final db = _ReactionDatabase('none', fromId: 100, toId: 200);
+      final db = ReactionDatabase('none', fromId: 100, toId: 200);
       SqliteService.setDbForTest(db);
       final service = MessageService.instance;
       await pumpEventQueue();
@@ -787,7 +560,7 @@ void main() {
     test('edit ACK rejects mismatched peer frame $frame', () async {
       SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
       await StorageService.init();
-      final db = _ReactionDatabase('none');
+      final db = ReactionDatabase('none');
       SqliteService.setDbForTest(db);
       final service = MessageService.instance;
       await pumpEventQueue();
@@ -822,7 +595,7 @@ void main() {
       SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
       await StorageService.init();
       await StorageService.setMap(Keys.currentUser, {'uid': '100'});
-      final db = _ReactionDatabase('none', fromId: 100, toId: 500, type: 'C2G');
+      final db = ReactionDatabase('none', fromId: 100, toId: 500, type: 'C2G');
       SqliteService.setDbForTest(db);
       final service = MessageService.instance;
       await pumpEventQueue();
@@ -856,7 +629,7 @@ void main() {
     test('group edit ACK checks author and group $frame', () async {
       SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
       await StorageService.init();
-      final db = _ReactionDatabase('none', toId: 500, type: 'C2G');
+      final db = ReactionDatabase('none', toId: 500, type: 'C2G');
       SqliteService.setDbForTest(db);
       final service = MessageService.instance;
       await pumpEventQueue();
@@ -895,7 +668,7 @@ void main() {
       SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
       await StorageService.init();
       final (type, originalTo, from, to, valid) = scenario;
-      final db = _ReactionDatabase('none', toId: originalTo, type: type);
+      final db = ReactionDatabase('none', toId: originalTo, type: type);
       SqliteService.setDbForTest(db);
       final service = MessageService.instance;
       await pumpEventQueue();
@@ -926,7 +699,7 @@ void main() {
     test('encrypted edit routing target=$target', () async {
       SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
       await StorageService.init();
-      final db = _ReactionDatabase('none');
+      final db = ReactionDatabase('none');
       SqliteService.setDbForTest(db);
       final service = MessageService.instance;
       await pumpEventQueue();
@@ -959,7 +732,7 @@ void main() {
   test('encrypted edit from another author is rejected', () async {
     SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
     await StorageService.init();
-    final db = _ReactionDatabase('none');
+    final db = ReactionDatabase('none');
     SqliteService.setDbForTest(db);
     final service = MessageService.instance;
     await pumpEventQueue();
@@ -990,7 +763,7 @@ void main() {
     test('edit preserves $phase', () async {
       SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
       await StorageService.init();
-      final db = _ReactionDatabase(phase);
+      final db = ReactionDatabase(phase);
       SqliteService.setDbForTest(db);
       final service = MessageService.instance;
       await pumpEventQueue();
@@ -1364,7 +1137,7 @@ void main() {
     test('edit $phase session changed', () async {
       SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
       await StorageService.init();
-      final db = _ReactionDatabase(phase);
+      final db = ReactionDatabase(phase);
       SqliteService.setDbForTest(db);
       final service = MessageService.instance;
       await pumpEventQueue();
@@ -1424,7 +1197,7 @@ void main() {
       test('reaction $phase session changed=$stale', () async {
         SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
         await StorageService.init();
-        final db = _ReactionDatabase(phase);
+        final db = ReactionDatabase(phase);
         SqliteService.setDbForTest(db);
         final service = MessageService.instance;
         await pumpEventQueue();
