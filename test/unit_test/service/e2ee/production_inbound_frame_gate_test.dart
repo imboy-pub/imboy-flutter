@@ -403,10 +403,48 @@ void main() {
 
     test('_receiveMessage 的空 payload early-return 必须对 v3 放行', () {
       final source = File('lib/service/message.dart').readAsStringSync();
+      final receiveIdx = source.indexOf('Future<bool> _receiveMessage(');
+      expect(receiveIdx, greaterThan(-1), reason: '_receiveMessage 定义不存在');
+      // dart format 后，类方法的结束括号独占两个空格缩进的一行。
+      final receiveEnd = source.indexOf('\n  }\n', receiveIdx);
       expect(
-        source.contains("final isV3 = e2ee['meta_version'] == 3;"),
-        isTrue,
+        receiveEnd,
+        greaterThan(receiveIdx),
+        reason: '_receiveMessage 方法边界消失，结构守护需重新核对',
+      );
+      final receiveSource = source.substring(receiveIdx, receiveEnd);
+      final decryptIdx = receiveSource.indexOf('await _handleE2EEMessage(');
+      expect(
+        decryptIdx,
+        greaterThan(-1),
+        reason: '_receiveMessage 必须把通过形状门的消息交给真实解密入口',
+      );
+
+      // 元数据解析可返回 null；null-aware 索引不会改变 PFv3 的判定。
+      // 只检查此接收方法在解密委托之前的代码，避免其它方法的同名变量
+      // 掩盖接线回归；同时守护 legacy 拒收条件，不能只凭 isV3 存在就通过。
+      final beforeDecrypt = receiveSource.substring(0, decryptIdx);
+      final v3Check = RegExp(
+        r"final\s+isV3\s*=\s*e2ee\??\s*\[\s*'meta_version'\s*\]\s*==\s*3\s*;",
+      ).firstMatch(beforeDecrypt);
+      expect(
+        v3Check,
+        isNotNull,
         reason: 'v3 判定消失：空串 payload 的 early return 会重新静默丢弃 v3 消息',
+      );
+      final legacyPayloadGuard = RegExp(
+        r'if\s*\(\s*!isV3\s*&&\s*\(\s*payloadRaw\s+is!\s+String\s*\|\|'
+        r'\s*payloadRaw\.isEmpty\s*\)\s*\)\s*\{[^{}]*\breturn\s+false\s*;',
+      ).firstMatch(beforeDecrypt);
+      expect(
+        legacyPayloadGuard,
+        isNotNull,
+        reason: '空/非字符串 payload 只能拒收 v1/v2；PFv3 必须继续进入解密验证',
+      );
+      expect(
+        v3Check!.end,
+        lessThan(legacyPayloadGuard!.start),
+        reason: '必须先判定 PFv3，再执行 legacy payload 形状门，最后委托解密',
       );
     });
   });

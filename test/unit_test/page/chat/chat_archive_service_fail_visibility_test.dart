@@ -15,8 +15,51 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/page/chat/chat/services/chat_archive_service.dart';
 import 'package:imboy/store/api/msg_api.dart';
 import 'package:imboy/config/const.dart';
+import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_sqlcipher/sqflite.dart' show Database;
+
+const _currentUid = '990001';
+const _groupId = '1818608297223856128';
+
+/// 群历史会先捕获本地会话身份；此单测只提供这项只读查询。
+/// 未实现的数据库调用直接失败，不能以空结果或吞错掩盖意外落库。
+class _ConversationDatabase implements Database {
+  int groupLookups = 0;
+
+  @override
+  bool get isOpen => true;
+
+  @override
+  Future<List<Map<String, Object?>>> query(
+    String table, {
+    bool? distinct,
+    List<String>? columns,
+    String? where,
+    List<Object?>? whereArgs,
+    String? groupBy,
+    String? having,
+    String? orderBy,
+    int? limit,
+    int? offset,
+  }) async {
+    expect(table, 'conversation');
+    expect(whereArgs, ['C2G', _currentUid, _groupId]);
+    groupLookups++;
+    return [
+      {
+        'id': 1,
+        'peer_id': _groupId,
+        'type': 'C2G',
+        'payload': '{"member_generation_id":"synthetic-generation"}',
+      },
+    ];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// 可控返回的 MsgApi 替身：不发起真实网络请求。
 class _FakeMsgApi extends MsgApi {
@@ -25,8 +68,9 @@ class _FakeMsgApi extends MsgApi {
   /// history() 的返回值；null 模拟 API 失败（401/5xx/超时/解析失败）
   Map<String, dynamic>? historyResult;
 
-  /// history() 被调用次数
-  int historyCalls = 0;
+  final historyRequests = <({String chatType, String peerId, int afterSeq})>[];
+  int get historyCalls => historyRequests.length;
+  int backfillCalls = 0;
 
   @override
   Future<Map<String, dynamic>?> history({
@@ -36,17 +80,39 @@ class _FakeMsgApi extends MsgApi {
     int limit = 50,
     String did = '',
   }) async {
-    historyCalls++;
+    historyRequests.add((
+      chatType: chatType,
+      peerId: peerId,
+      afterSeq: afterSeq,
+    ));
     return historyResult;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> historyBackfill({
+    required String chatType,
+    required String peerId,
+    required int afterSeq,
+    int limit = 50,
+    String did = '',
+  }) async {
+    backfillCalls++;
+    // 若 history 失败被误当成空页，syncHistory 可能继续 gap repair。
+    // 不允许该后续请求的错误冒充最初应抛出的 HistoryFetchException。
+    throw StateError('history failure must stop before gap repair');
   }
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late _ConversationDatabase database;
   setUp(() async {
-    SharedPreferences.setMockInitialValues({Keys.currentUid: '990001'});
+    SharedPreferences.setMockInitialValues({Keys.currentUid: _currentUid});
     await StorageService.init();
+    database = _ConversationDatabase();
+    SqliteService.setDbForTest(database);
   });
+  tearDown(() => SqliteService.setDbForTest(null));
   group('BUG#119 fetchAndPersistHistoryPage 失败与无数据区分', () {
     test('API 失败（返回 null）抛 HistoryFetchException，不再伪装成无数据', () async {
       final api = _FakeMsgApi(historyResult: null);
@@ -89,24 +155,42 @@ void main() {
       expect(result.nextSeq, 0);
     });
 
-    test('API 失败不推进游标语义：抛异常而非返回 nextSeq，防止保存错误游标', () async {
+    test('群历史 API 失败向同步调用方抛错，持久化游标保持原值', () async {
+      const convKey = 'C2G_${_currentUid}_$_groupId';
+      const cursorKey = '${Keys.msgHistorySeqPrefix}$convKey';
+      await StorageService.to.setInt(cursorKey, 7);
+      final historyKeysBefore = StorageService.to
+          .getKeys()
+          .where((key) => key.startsWith(Keys.msgHistorySeqPrefix))
+          .toSet();
       final api = _FakeMsgApi(historyResult: null);
       final service = ChatArchiveService(api: api);
 
-      Object? thrown;
-      try {
-        await service.fetchAndPersistHistoryPage(
+      await expectLater(
+        service.syncHistory(
+          convKey: convKey,
           chatType: 'c2g',
-          peerId: '1818608297223856128',
-          afterSeq: 7,
-        );
-      } catch (e) {
-        thrown = e;
-      }
+          peerId: _groupId,
+        ),
+        throwsA(isA<HistoryFetchException>()),
+      );
 
-      expect(thrown, isA<HistoryFetchException>());
-      // 若旧实现返回 (fetched:0, nextSeq:7)，调用方会把游标 0→7 且不落库，
-      // 下次进会话跳过前 7 条永远看不到——这是 BUG#119 的静默失败形态。
+      expect(database.groupLookups, 1);
+      expect(api.historyRequests, [
+        (chatType: 'c2g', peerId: _groupId, afterSeq: 7),
+      ]);
+      expect(api.backfillCalls, 0);
+      // 检查实际同步入口持久化的断点，不只断言 fetch 没返回 nextSeq。
+      await StorageService.to.reload();
+      expect(StorageService.to.getInt(cursorKey), 7);
+      expect(
+        StorageService.to
+            .getKeys()
+            .where((key) => key.startsWith(Keys.msgHistorySeqPrefix))
+            .toSet(),
+        historyKeysBefore,
+        reason: '失败不得生成新的 repair/gap 断点',
+      );
     });
   });
 }
