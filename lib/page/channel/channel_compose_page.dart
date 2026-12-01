@@ -641,7 +641,7 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
                   padding: AppSpacing.allRegular,
                   children: [
                     TextField(
-                      enableSuggestions: false,
+                      enableSuggestions: true,
                       autocorrect: false,
                       controller: _titleController,
                       enabled: !_isPublishing,
@@ -724,7 +724,7 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
     final separator = AppColors.getIosSeparator(brightness);
     final secondary = AppColors.getTextColor(brightness, isSecondary: true);
     return TextField(
-      enableSuggestions: false,
+      enableSuggestions: true,
       autocorrect: false,
       controller: _contentController,
       focusNode: _contentFocusNode,

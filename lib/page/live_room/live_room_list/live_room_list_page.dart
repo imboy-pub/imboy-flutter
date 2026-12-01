@@ -70,7 +70,7 @@ class _LiveRoomListPageState extends ConsumerState<LiveRoomListPage> {
       builder: (ctx) => CupertinoAlertDialog(
         title: Text(t.chat.liveRoomCreateTitle),
         content: TextField(
-          enableSuggestions: false,
+          enableSuggestions: true,
           autocorrect: false,
           controller: titleController,
           decoration: InputDecoration(

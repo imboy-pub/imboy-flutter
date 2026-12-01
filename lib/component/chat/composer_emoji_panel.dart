@@ -247,7 +247,7 @@ class _BrandSearchViewState extends SearchViewState<_BrandSearchView> {
                   AppSpacing.horizontalTiny,
                   Expanded(
                     child: TextField(
-                      enableSuggestions: false,
+                      enableSuggestions: true,
                       autocorrect: false,
                       controller: _controller,
                       focusNode: focusNode,

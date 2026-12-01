@@ -161,7 +161,7 @@ class _SendToPageState extends ConsumerState<SendToPage> {
           Padding(
             padding: const EdgeInsets.all(AppSpacing.regular),
             child: CupertinoTextField(
-              enableSuggestions: false,
+              enableSuggestions: true,
               autocorrect: false,
               controller: _searchController,
               placeholder: t.common.search,

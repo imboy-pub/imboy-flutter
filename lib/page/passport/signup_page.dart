@@ -185,7 +185,7 @@ class _SignupPageState extends ConsumerState<SignupPage>
       child: Column(
         children: [
           TextField(
-            enableSuggestions: false,
+            enableSuggestions: true,
             autocorrect: false,
             controller: _nicknameController,
             style: TextStyle(
@@ -204,7 +204,7 @@ class _SignupPageState extends ConsumerState<SignupPage>
           ),
           const SizedBox(height: 15),
           TextField(
-            enableSuggestions: false,
+            enableSuggestions: true,
             autocorrect: false,
             controller: _emailController,
             style: TextStyle(
@@ -323,7 +323,7 @@ class _SignupPageState extends ConsumerState<SignupPage>
       child: Column(
         children: [
           TextField(
-            enableSuggestions: false,
+            enableSuggestions: true,
             autocorrect: false,
             controller: _nicknameController,
             style: TextStyle(

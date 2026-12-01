@@ -414,7 +414,7 @@ class _MapLocationPickerState extends State<MapLocationPicker> with _BLoCMixin {
                                           ),
                                           child: TextField(
                                             enabled: !_sending,
-                                            enableSuggestions: false,
+                                            enableSuggestions: true,
                                             autocorrect: false,
                                             focusNode: focusNode,
                                             keyboardType: TextInputType.text,

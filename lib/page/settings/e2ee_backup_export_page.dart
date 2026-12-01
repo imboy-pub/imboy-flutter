@@ -221,7 +221,7 @@ class _E2EEBackupExportPageState extends State<E2EEBackupExportPage> {
 
   Widget _buildNotesSection() {
     return TextField(
-      enableSuggestions: false,
+      enableSuggestions: true,
       autocorrect: false,
       controller: _notesController,
       decoration: InputDecoration(

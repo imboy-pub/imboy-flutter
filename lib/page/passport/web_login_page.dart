@@ -670,7 +670,7 @@ class _WebLoginPageState extends ConsumerState<WebLoginPage> {
         AppSpacing.verticalXXLarge,
         // 账号输入
         TextField(
-          enableSuggestions: false,
+          enableSuggestions: true,
           autocorrect: false,
           controller: _accountController,
           style: TextStyle(color: AppColors.darkTextPrimary),

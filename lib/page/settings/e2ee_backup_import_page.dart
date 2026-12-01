@@ -565,7 +565,7 @@ class _E2EEBackupImportPageState extends State<E2EEBackupImportPage> {
             ),
             AppSpacing.verticalMedium,
             TextField(
-              enableSuggestions: false,
+              enableSuggestions: true,
               autocorrect: false,
               controller: _urlController,
               enabled: !_isDownloading,

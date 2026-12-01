@@ -288,7 +288,7 @@ class _TagInputState extends State<TagInput> {
         ),
       ),
       child: TextField(
-        enableSuggestions: false,
+        enableSuggestions: true,
         autocorrect: false,
         controller: _controller,
         focusNode: _focusNode,

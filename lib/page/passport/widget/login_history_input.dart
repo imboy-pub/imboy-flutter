@@ -513,7 +513,7 @@ class _LoginHistoryInputState extends State<LoginHistoryInput> {
       child: Directionality(
         textDirection: TextDirection.ltr,
         child: TextField(
-          enableSuggestions: false,
+          enableSuggestions: !widget.obscureText,
           autocorrect: false,
           enabled: interactive,
           textDirection: TextDirection.ltr,

@@ -441,7 +441,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         content: Padding(
           padding: const EdgeInsets.only(top: 12),
           child: CupertinoTextField(
-            enableSuggestions: false,
+            enableSuggestions: true,
             autocorrect: false,
             controller: controller,
             maxLength: 100,
@@ -551,7 +551,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         content: Padding(
           padding: const EdgeInsets.only(top: 12),
           child: CupertinoTextField(
-            enableSuggestions: false,
+            enableSuggestions: true,
             autocorrect: false,
             controller: controller,
             maxLines: maxLines,

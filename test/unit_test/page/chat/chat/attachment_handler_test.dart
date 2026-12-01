@@ -11,6 +11,8 @@
 /// uploadFile、handleVoiceSelection。
 library;
 
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:flutter_chat_core/flutter_chat_core.dart';
@@ -19,6 +21,10 @@ import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 import 'package:imboy/page/chat/chat/attachment_handler.dart';
 import 'package:imboy/store/model/entity_image.dart';
 import 'package:imboy/store/model/entity_video.dart';
+import 'package:imboy/service/e2ee/attachment_binding.dart';
+import 'package:imboy/service/e2ee/attachment_encryptor.dart';
+import 'package:imboy/service/e2ee/attachment_open_registry.dart';
+import 'package:imboy/service/e2ee/attachment_seal_policy.dart';
 
 class _MockAssetEntity extends Mock implements AssetEntity {}
 
@@ -97,6 +103,64 @@ void main() {
 
   setUp(() {
     captured = <Message>[];
+    AttachmentOpenRegistry.resetForTest();
+  });
+
+  tearDown(AttachmentOpenRegistry.resetForTest);
+
+  test('registers a sealed outgoing image before the UI callback runs', () async {
+    const messageId = 'sealed-image-1';
+    const objectKey = 'u1/group/photo.jpg';
+    final plaintext = Uint8List.fromList([1, 2, 3, 4, 5, 6]);
+    final sealed = AttachmentEncryptor.seal(
+      plaintext: plaintext,
+      bindingHash: AttachmentBinding.compute(
+        messageId: messageId,
+        conversationId: peerId,
+        senderUid: 'u-self',
+      ),
+      attachmentId: 'image',
+      objectKey: objectKey,
+      mime: 'image/jpeg',
+      name: 'photo.jpg',
+      contentKey: AttachmentEncryptor.randomContentKey(),
+      baseNonce: AttachmentEncryptor.randomBaseNonce(),
+      chunkSize: 32,
+    );
+    final message = ImageMessage(
+      id: messageId,
+      authorId: 'u-self',
+      source: objectKey,
+      width: 1,
+      height: 1,
+      size: sealed.ciphertext.length,
+      metadata: {
+        'peer_id': peerId,
+        AttachmentSealPolicy.descriptorPayloadKey: sealed.descriptor.toMap(),
+      },
+    );
+
+    final handler = ChatAttachmentHandler(
+      peerId: peerId,
+      type: 'C2G',
+      conversationUk3: 'C2G_u-self_peer-1',
+      currentUserOverride: const User(id: 'u-self', name: 'Self'),
+      onMessageCreated: (created) async {
+        expect(AttachmentOpenRegistry.lookup(objectKey), isNotNull);
+        expect(
+          AttachmentOpenRegistry.materialize(objectKey, sealed.ciphertext),
+          orderedEquals(plaintext),
+        );
+        captured.add(created);
+        return true;
+      },
+    );
+
+    expect(
+      await handler.completeUploadedMessageForTest(message),
+      isTrue,
+    );
+    expect(captured.single, same(message));
   });
 
   group('handleVideoUpload', () {

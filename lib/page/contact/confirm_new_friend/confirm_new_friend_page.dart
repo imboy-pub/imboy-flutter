@@ -96,7 +96,7 @@ class _ConfirmNewFriendPageState extends ConsumerState<ConfirmNewFriendPage> {
                     ),
                     Expanded(
                       child: CupertinoTextField(
-                        enableSuggestions: false,
+                        enableSuggestions: true,
                         autocorrect: false,
                         controller: _remarkC,
                         placeholder: t.contact.enterRemark,

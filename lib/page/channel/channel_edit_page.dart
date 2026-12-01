@@ -557,7 +557,7 @@ class _ChannelEditPageState extends ConsumerState<ChannelEditPage> {
 
                 // 频道名称
                 TextFormField(
-                  enableSuggestions: false,
+                  enableSuggestions: true,
                   autocorrect: false,
                   controller: _nameController,
                   readOnly: _isSaving,
@@ -582,7 +582,7 @@ class _ChannelEditPageState extends ConsumerState<ChannelEditPage> {
 
                 // 频道描述
                 TextFormField(
-                  enableSuggestions: false,
+                  enableSuggestions: true,
                   autocorrect: false,
                   controller: _descriptionController,
                   readOnly: _isSaving,
@@ -600,7 +600,7 @@ class _ChannelEditPageState extends ConsumerState<ChannelEditPage> {
 
                 // 自定义 ID
                 TextFormField(
-                  enableSuggestions: false,
+                  enableSuggestions: true,
                   autocorrect: false,
                   controller: _customIdController,
                   decoration: InputDecoration(
@@ -630,7 +630,7 @@ class _ChannelEditPageState extends ConsumerState<ChannelEditPage> {
                   children: [
                     Expanded(
                       child: TextField(
-                        enableSuggestions: false,
+                        enableSuggestions: true,
                         autocorrect: false,
                         controller: _tagController,
                         readOnly: _isSaving,

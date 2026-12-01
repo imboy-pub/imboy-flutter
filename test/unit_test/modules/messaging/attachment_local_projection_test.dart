@@ -12,6 +12,8 @@ import 'package:imboy/config/env.dart';
 import 'package:imboy/config/init.dart' show currentEnv;
 import 'package:imboy/modules/messaging/infrastructure/attachment_local_projection.dart';
 import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart';
+import 'package:imboy/page/chat/chat/attachment_handler.dart';
+import 'package:imboy/service/assets.dart';
 import 'package:imboy/service/migrations/upgrade_edges_v33.dart';
 import 'package:imboy/service/e2ee/attachment_encryptor.dart';
 import 'package:imboy/service/e2ee/attachment_opener.dart';
@@ -69,15 +71,18 @@ void main() {
     for (final sql in kUpgradeEdgesV33.single.sql.split(';')) {
       if (sql.trim().isNotEmpty) await db.execute(sql);
     }
-    await db.execute(
-      'CREATE TABLE msg_c2c (auto_id INTEGER PRIMARY KEY AUTOINCREMENT,'
-      'id TEXT UNIQUE, type TEXT, from_id INTEGER, to_id INTEGER, payload TEXT,'
-      'created_at INTEGER, is_author INTEGER, status INTEGER, conversation_uk3 TEXT,'
-      'topic_id INTEGER, msg_type TEXT, action TEXT, e2ee TEXT, sender_did TEXT)',
-    );
-    await db.execute(
-      'CREATE TABLE msg_c2c_fts (id TEXT,conversation_uk3 TEXT,text_content TEXT)',
-    );
+    for (final table in ['msg_c2c', 'msg_c2g']) {
+      final senderDidColumn = table == 'msg_c2c' ? ', sender_did TEXT' : '';
+      await db.execute(
+        'CREATE TABLE $table (auto_id INTEGER PRIMARY KEY AUTOINCREMENT,'
+        'id TEXT UNIQUE, type TEXT, from_id INTEGER, to_id INTEGER, payload TEXT,'
+        'created_at INTEGER, is_author INTEGER, status INTEGER, conversation_uk3 TEXT,'
+        'topic_id INTEGER, msg_type TEXT, action TEXT, e2ee TEXT$senderDidColumn)',
+      );
+      await db.execute(
+        'CREATE TABLE ${table}_fts (id TEXT,conversation_uk3 TEXT,text_content TEXT)',
+      );
+    }
     SqliteService.setDbForTest(db);
     repo = AttachmentUploadTaskRepo();
   });
@@ -239,6 +244,179 @@ void main() {
     expect(echoes, hasLength(1));
     expect(await db.query('msg_c2c'), hasLength(1));
   });
+
+  test(
+    'sent group image reopens after registry loss using the durable journal',
+    () async {
+      const messageId = 'group-image-restart';
+      const objectKey = 'u101/group/photo.png';
+      final plain = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+      );
+      final sealed = AttachmentEncryptor.seal(
+        plaintext: plain,
+        bindingHash: AttachmentOpener.bindingFor(
+          messageId: messageId,
+          chatType: 'C2G',
+          fromUid: '101',
+          toUid: '555',
+        ),
+        attachmentId: 'image',
+        objectKey: objectKey,
+        mime: 'image/png',
+        name: 'photo.png',
+        contentKey: AttachmentEncryptor.randomContentKey(),
+        baseNonce: AttachmentEncryptor.randomBaseNonce(),
+        chunkSize: 32,
+      );
+      final handler = ChatAttachmentHandler(
+        peerId: '555',
+        type: 'C2G',
+        conversationUk3: 'C2G_101_555',
+        currentUserOverride: const User(id: '101'),
+        onMessageCreated: (_) async => true,
+      );
+      final intent = handler.pendingMessageIntent(
+        messageId,
+        'image',
+        name: 'photo.png',
+        size: plain.length,
+        width: 1,
+        height: 1,
+      );
+      await repo.insert(
+        AttachmentUploadTask.fromMap({
+          ...task().toMap(),
+          'id': 'group-image-upload',
+          'scope': 'group',
+          'scope_ref': '555',
+          'anchor_msg_id': messageId,
+          'object_key': objectKey,
+          'file_name': 'photo.png',
+          'mime': 'image/png',
+          'plain_size': plain.length,
+          'plain_sha256': sha256.convert(plain).toString(),
+          'ciphertext_sha256': sha256.convert(sealed.ciphertext).toString(),
+          'cipher': 'AES-256-GCM',
+          'key_ref': 'group-image-key',
+          'business_intent': jsonEncode(intent),
+        }),
+      );
+      await SecureUploadKeyStore().write('group-image-key', {
+        'descriptor': jsonEncode(sealed.descriptor.toMap()),
+      });
+      final echoes = <Message>[];
+      await ResumableAttachmentUploader(repo: repo).recoverBusinessOutbox(
+        '101',
+        prepareMessage: (_, message) async =>
+            MessageModel.fromMessage(message, currentUid: '101')
+              ..type = 'C2G'
+              ..conversationUk3 = 'C2G_101_555'
+              ..status = IMBoyMessageStatus.sending
+              ..payload = ''
+              ..e2ee = {
+                'meta_version': 3,
+                'devices': {
+                  'peer-device': {'ciphertext': 'sealed'},
+                },
+              }
+              ..senderDid = 'sender-device',
+        notifyEcho: echoes.add,
+        notifyRetry: (_, _) {},
+      );
+      expect(echoes.single, isA<ImageMessage>());
+      expect((echoes.single as ImageMessage).source, objectKey);
+      expect(
+        AttachmentOpenRegistry.materialize(objectKey, sealed.ciphertext),
+        orderedEquals(plain),
+      );
+      final row = (await repo.findByAnchor(messageId, '101')).single;
+      final ready = jsonDecode(row.businessIntent!) as Map<String, dynamic>;
+      await repo.saveBusinessIntent(
+        messageId,
+        '101',
+        jsonEncode({...ready, 'state': 'committed'}),
+      );
+      await db.update(
+        'msg_c2g',
+        {'status': IMBoyMessageStatus.sent},
+        where: 'id = ?',
+        whereArgs: [messageId],
+      );
+
+      // A new reader must not rely on the registration performed by the echo.
+      AttachmentOpenRegistry.clear();
+      expect(AttachmentOpenRegistry.lookup(objectKey), isNull);
+      final messages = MessageRepo(tableName: 'msg_c2g');
+      final reread = (await messages.find(messageId))!;
+      expect(reread.senderDid, 'sender-device');
+      final before = jsonEncode(reread.toJson());
+      final restored = await reread.toTypeMessage();
+      expect(restored, isA<ImageMessage>());
+      final image = restored as ImageMessage;
+      expect(image.status, MessageStatus.sent);
+      expect(image.source, objectKey);
+      expect(AssetsService.isObjectKey(image.source), isTrue);
+      expect(AssetsService.viewUrl(image.source).toString(), objectKey);
+      expect(
+        image.metadata?['attachment_descriptor'],
+        sealed.descriptor.toMap(),
+      );
+      expect(
+        AttachmentOpenRegistry.materialize(image.source, sealed.ciphertext),
+        orderedEquals(plain),
+      );
+      final damaged = Uint8List.fromList(sealed.ciphertext);
+      damaged[0] ^= 1;
+      expect(
+        () => AttachmentOpenRegistry.materialize(image.source, damaged),
+        throwsA(isA<AttachmentOpenException>()),
+      );
+      expect(jsonEncode(reread.toJson()), before);
+      expect(reread.payload, '');
+
+      // The receiver has no sender journal: the decrypted message payload must
+      // supply the same group binding, independently of its local conversation.
+      await db.execute(
+        'CREATE TABLE contact (user_id TEXT,peer_id TEXT,nickname TEXT,avatar TEXT,'
+        'account TEXT,status TEXT,remark TEXT,tag TEXT,region TEXT,sign TEXT,'
+        'source TEXT,gender INTEGER,is_friend INTEGER,is_from INTEGER,'
+        'category_id INTEGER,account_type INTEGER,last_seen_at INTEGER,'
+        'updated_at INTEGER)',
+      );
+      await db.insert('contact', {
+        'user_id': '202',
+        'peer_id': '101',
+        'nickname': 'sender',
+        'avatar': '',
+      });
+      await StorageService.to.setString(Keys.currentUid, '202');
+      SqliteService.setDbForTest(db);
+      AttachmentOpenRegistry.clear();
+      final received = MessageModel(
+        messageId,
+        autoId: 0,
+        type: 'C2G',
+        fromId: '101',
+        toId: '555',
+        isAuthor: 0,
+        createdAt: reread.createdAt,
+        conversationUk3: 'C2G_202_555',
+        msgType: 'image',
+        status: IMBoyMessageStatus.sent,
+        payload: jsonEncode(image.metadata),
+      );
+      final receivedImage = (await received.toTypeMessage()) as ImageMessage;
+      expect(receivedImage.source, objectKey);
+      expect(
+        AttachmentOpenRegistry.materialize(
+          receivedImage.source,
+          sealed.ciphertext,
+        ),
+        orderedEquals(plain),
+      );
+    },
+  );
 
   for (final field in [
     'author_id',

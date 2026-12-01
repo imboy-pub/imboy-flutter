@@ -303,7 +303,7 @@ class _WithdrawPageState extends ConsumerState<WithdrawPage> {
                 // 提现账号
                 WalletFieldCard(
                   child: TextFormField(
-                    enableSuggestions: false,
+                    enableSuggestions: true,
                     autocorrect: false,
                     controller: _accountController,
                     decoration: walletInputDecoration(

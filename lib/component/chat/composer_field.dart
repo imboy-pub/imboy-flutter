@@ -228,8 +228,9 @@ class ComposerFieldState extends State<ComposerField> {
             // 并排会让按钮独占整条 44pt 右列、把填充区切掉一块，改为浮在右下角。
             child: _wrapWithEmoji(
               field: TextField(
-                enableSuggestions: false,
-                autocorrect: false,
+                // Keep ordinary content out of Android's password-style IME.
+                enableSuggestions: true,
+                autocorrect: true,
                 key: const Key('composer_text_field'),
                 controller: _controller,
                 focusNode: _focusNode,

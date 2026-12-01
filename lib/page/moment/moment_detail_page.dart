@@ -1029,7 +1029,7 @@ class _MomentDetailPageState extends State<MomentDetailPage> {
                     ),
                     child: Center(
                       child: TextField(
-                        enableSuggestions: false,
+                        enableSuggestions: true,
                         autocorrect: false,
                         controller: _commentController,
                         focusNode: _commentFocusNode,

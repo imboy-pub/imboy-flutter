@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:imboy/component/ui/app_back_scope.dart';
 import 'package:imboy/service/auth_session_scope.dart';
 import 'package:imboy/service/account_draft_store.dart';
 import 'package:imboy/service/pending_text_send.dart';
@@ -225,6 +224,7 @@ class ChatPageState extends ConsumerState<ChatPage>
 
   static const Duration _sendDebounceDuration = Duration(milliseconds: 500);
   late final ValueNotifier<double> composerHeightNotifier;
+  bool _inputLayerExpanded = false;
   Timer? _cleanupTimer;
   // 可视阈值已读：延迟计时与去重集合
   final Map<String, Timer> _readDelayTimers = {};
@@ -1895,22 +1895,8 @@ class ChatPageState extends ConsumerState<ChatPage>
 
   @override
   Widget build(BuildContext context) {
-    // 精准订阅：本页只在「构建期真正决定布局」的两个标量变化时重建。
-    //
-    // 历史实现是 `ref.watch(chatProvider)`（订阅整个 ChatState）。而 ChatState
-    // 里的 composerHeight 由 ChatInput 的高度监听写入（见 initState listener）、
-    // isLoading / isLoadingNewer / hasMoreMessage 由每次收发与分页写入 ——
-    // 于是「输入框长高一行」「翻页状态位翻转」都会重建整个 ChatPage 子树
-    // （含可见消息列表与输入区），这是聊天页最主要的无谓重建来源。
-    //
-    // 改成 select 后：
-    //   - composerHeight 只关心「是否收起」（决定 canPop），跨阈值才重建一次；
-    //   - connected 只关心通断，掉线提示切换时才重建；
-    //   - 其余字段（isLoading / hasMoreMessage / history*）在回调执行期用
-    //     ref.read 读最新值，或收敛到空态子树自己的 Consumer 里。
-    final bool composerCollapsed = ref.watch(
-      chatProvider.select((s) => s.composerHeight <= 52),
-    );
+    // 输入层的开闭由 ChatInput 按键盘/面板状态通知；总高度还包含安全区、
+    // 引用和多行草稿，不能用固定高度阈值决定是否允许返回。
     final bool connected = ref.watch(chatProvider.select((s) => s.connected));
 
     // 多选模式状态（chat_multi_select_v1）：flag 关闭时 provider 恒为初始
@@ -1945,22 +1931,12 @@ class ChatPageState extends ConsumerState<ChatPage>
         tooltip: t.common.chatSettings,
       ),
     ];
-    return AppBackScope<void>(
-      canPop: !galleryVisible && composerCollapsed && !multiSelectActive,
-      edgeGestureEnabled: !galleryVisible,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        // 多选激活时返回键优先退出多选，而不是离开会话页。
-        if (multiSelectActive) {
-          _exitMultiSelect();
-          return;
-        }
-        if (galleryVisible || composerCollapsed) return;
-        await popChatAfterHidingPanels(
-          context,
-          () => _chatInputKey.currentState?.hideAllPanel(),
-        );
-      },
+    return ChatBackScope(
+      inputLayerExpanded: _inputLayerExpanded,
+      galleryVisible: galleryVisible,
+      multiSelectActive: multiSelectActive,
+      hidePanels: () => _chatInputKey.currentState?.hideAllPanel(),
+      exitMultiSelect: _exitMultiSelect,
       child: LayoutBuilder(
         builder: (context, constraints) => Scaffold(
           resizeToAvoidBottomInset: false, // 禁用系统自动避让，改为手动控制高度以避免抖动
@@ -2111,6 +2087,11 @@ class ChatPageState extends ConsumerState<ChatPage>
                   child: ChatInput(
                     key: _chatInputKey,
                     composerHeight: composerHeightNotifier,
+                    onInputLayerExpandedChanged: (expanded) {
+                      if (mounted && _inputLayerExpanded != expanded) {
+                        setState(() => _inputLayerExpanded = expanded);
+                      }
+                    },
                     type: _chatType,
                     peerId: widget.peerId,
                     onSendPressed: (submission) => _submitText(

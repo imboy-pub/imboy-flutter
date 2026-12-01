@@ -285,7 +285,7 @@ void main() {
       expect(state.conversations.last.peerId, '2002');
     });
 
-    test('authoritative pull 应隐藏服务端已不存在的本地会话', () async {
+    test('authoritative pull 缺少本地会话时不得推断为删除', () async {
       final api = FakeConversationApi()
         ..entries = const <Map<String, dynamic>>[];
       await insertConversationFixture(
@@ -307,13 +307,16 @@ void main() {
           .read(conversationProvider.notifier)
           .syncAuthoritativeConversationList(trigger: 'test_pull');
 
-      final hidden = await ConversationRepo().findByPeerId('C2C', '3001');
+      final stored = await ConversationRepo().findByPeerId('C2C', '3001');
       final visible = await ConversationRepo().list();
 
-      expect(hidden, isNotNull);
-      expect(hidden!.isShow, 0);
-      expect(visible.where((c) => c.peerId == '3001'), isEmpty);
-      expect(container.read(conversationProvider).conversationMap, isEmpty);
+      expect(stored, isNotNull);
+      expect(stored!.isShow, 1);
+      expect(visible.where((c) => c.peerId == '3001'), hasLength(1));
+      expect(
+        container.read(conversationProvider).conversationMap[stored.uk3],
+        isNotNull,
+      );
 
       keepAlive.close();
       container.dispose();

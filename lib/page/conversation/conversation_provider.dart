@@ -583,43 +583,6 @@ class ConversationNotifier extends _$ConversationNotifier {
     return merged;
   }
 
-  String _authoritativeKey(String type, String peerId) => '$type::$peerId';
-
-  Future<int> _hideMissingAuthoritativeConversations(
-    ConversationRepo repo,
-    Set<String> authoritativeKeys,
-  ) async {
-    final visible = await repo.list();
-    int hidden = 0;
-
-    for (final conversation in visible) {
-      // BUG#71：群会话不参与"不在权威列表就隐藏"。
-      //
-      // 服务端 /conversation/mine 的 C2G 部分来自
-      // `msg_c2g_timeline_repo:list_by_uid`——**只含该用户尚未确认的离线群消息**。
-      // 群消息一确认，timeline 就清空，该群随即从权威列表消失，这里便把它隐藏掉：
-      // 结果是"在群里聊完天，群就从消息列表没了"，连带
-      // `group_select` 查 is_show=1 的 C2G 得到 0 条（选择群聊页空白）。
-      //
-      // 这是止血：真正的根因在后端应按"我加入的群 + 每群最后一条消息"返回。
-      // 代价是别的设备删除的群会话可能残留——远小于所有群会话集体消失。
-      if (conversation.type != 'C2C') {
-        continue;
-      }
-      final key = _authoritativeKey(
-        conversation.type,
-        conversation.peerId.toString(),
-      );
-      if (authoritativeKeys.contains(key)) {
-        continue;
-      }
-      await repo.updateById(conversation.id, {ConversationRepo.isShow: 0});
-      hidden++;
-    }
-
-    return hidden;
-  }
-
   Future<void> _persistPinnedState(
     ConversationModel conversation,
     bool pinned,
@@ -667,7 +630,11 @@ class ConversationNotifier extends _$ConversationNotifier {
       final entries = await _conversationApi.listMine();
       fetchedCount = entries.length;
       final repo = ConversationRepo();
-      final authoritativeKeys = <String>{};
+
+      // /conversation/mine aggregates retained messages with a result limit;
+      // it is not a complete directory of the user's conversations. A missing
+      // C2C/C2G row is not a deletion. Merge returned rows without hiding local
+      // history; explicit hide/delete and group-removal paths own visibility.
 
       for (final entry in entries) {
         final peerId = parseModelString(entry['conversation_id']);
@@ -677,8 +644,6 @@ class ConversationNotifier extends _$ConversationNotifier {
         if (peerId.isEmpty || type.isEmpty) {
           continue;
         }
-        authoritativeKeys.add(_authoritativeKey(type, peerId));
-
         final serverTs = _parseAuthoritativeServerTs(entry['server_ts']);
         final lastMsgId = parseModelString(entry['last_msg_id']);
         final lastMsg =
@@ -742,11 +707,6 @@ class ConversationNotifier extends _$ConversationNotifier {
         await repo.updateById(existing.id, data);
         synced++;
       }
-
-      synced += await _hideMissingAuthoritativeConversations(
-        repo,
-        authoritativeKeys,
-      );
 
       iPrint(
         'ConversationNotifier: authoritative sync finished, items=$synced',

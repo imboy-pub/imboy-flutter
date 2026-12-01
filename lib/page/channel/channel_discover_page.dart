@@ -276,7 +276,7 @@ class _ChannelDiscoverPageState extends ConsumerState<ChannelDiscoverPage> {
           Container(
             padding: const EdgeInsets.all(AppSpacing.regular),
             child: TextField(
-              enableSuggestions: false,
+              enableSuggestions: true,
               autocorrect: false,
               controller: _searchController,
               decoration: InputDecoration(

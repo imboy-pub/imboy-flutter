@@ -544,7 +544,7 @@ class _ContactPickerSheetState extends State<_ContactPickerSheet> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: TextField(
-              enableSuggestions: false,
+              enableSuggestions: true,
               autocorrect: false,
               controller: _searchCtrl,
               autofocus: false,

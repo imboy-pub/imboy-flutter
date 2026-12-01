@@ -156,7 +156,7 @@ class _PublisherPageState extends ConsumerState<PublisherPage> {
               children: [
                 // 服务器地址输入
                 TextField(
-                  enableSuggestions: false,
+                  enableSuggestions: true,
                   autocorrect: false,
                   controller: _serverController,
                   decoration: InputDecoration(

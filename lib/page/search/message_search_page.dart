@@ -215,7 +215,7 @@ class _MessageSearchPageState extends ConsumerState<MessageSearchPage> {
               ),
               child: TextField(
                 enabled: _ownerActive,
-                enableSuggestions: false,
+                enableSuggestions: true,
                 autocorrect: false,
                 controller: _searchController,
                 autofocus: true,
@@ -467,7 +467,7 @@ class _MessageSearchPageState extends ConsumerState<MessageSearchPage> {
     if (state.errorMessage.isNotEmpty &&
         !state.isLoading &&
         (state.searchResults.isEmpty || state.searchDisabled)) {
-      return _buildErrorView(context, state, t);
+      return _buildErrorView(state, t);
     }
     if (state.searchResults.isEmpty && !state.isLoading) {
       return _buildEmptyView(state, t);
@@ -593,26 +593,17 @@ class _MessageSearchPageState extends ConsumerState<MessageSearchPage> {
     );
   }
 
-  Widget _buildErrorView(
-    BuildContext context,
-    MessageSearchState state,
-    Translations t,
-  ) {
+  Widget _buildErrorView(MessageSearchState state, Translations t) {
     // E2EE 策略禁用属于预期状态，不能提供永远无法成功的重试。
-    if (state.searchDisabled) {
-      return NoDataView(
-        text: t.common.searchDisabledTitle,
-        description: state.errorMessage,
-        icon: CupertinoIcons.lock,
-        iconSize: 64,
-      );
-    }
+    final disabled = state.searchDisabled;
     return NoDataView(
-      text: t.common.searchError,
+      text: disabled ? t.common.searchDisabledTitle : t.common.searchError,
       description: state.errorMessage,
-      icon: CupertinoIcons.exclamationmark_circle,
+      icon: disabled
+          ? CupertinoIcons.lock
+          : CupertinoIcons.exclamationmark_circle,
       iconSize: 64,
-      onTop: () => _submitSearch(state.currentQuery),
+      onTop: disabled ? null : () => _submitSearch(state.currentQuery),
     );
   }
 

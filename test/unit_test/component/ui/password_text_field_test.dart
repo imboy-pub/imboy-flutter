@@ -30,6 +30,21 @@ double _contrast(Color foreground, Color background) {
 }
 
 void main() {
+  testWidgets('password visibility toggle never enables IME suggestions', (
+    tester,
+  ) async {
+    for (final obscure in [true, false, true]) {
+      await tester.pumpWidget(
+        _wrap(PasswordTextField(obscureText: obscure)),
+      );
+      await tester.showKeyboard(find.byType(TextField));
+      final config = tester.testTextInput.setClientArgs!;
+      expect(config['obscureText'], obscure);
+      expect(config['enableSuggestions'], isFalse);
+      expect(config['autocorrect'], isFalse);
+    }
+  });
+
   testWidgets('实际亮暗主题切换后默认正文、提示与图标保持可读', (tester) async {
     for (final mode in [ThemeMode.light, ThemeMode.dark, ThemeMode.light]) {
       await tester.pumpWidget(

@@ -67,7 +67,7 @@ class _ApplyFriendPageState extends ConsumerState<ApplyFriendPage> {
             children: [
               CupertinoListTile.notched(
                 title: CupertinoTextField(
-                  enableSuggestions: false,
+                  enableSuggestions: true,
                   autocorrect: false,
                   controller: _msgC,
                   placeholder: t.common.pleaseEnterVerificationMessage,
@@ -100,7 +100,7 @@ class _ApplyFriendPageState extends ConsumerState<ApplyFriendPage> {
                     ),
                     Expanded(
                       child: CupertinoTextField(
-                        enableSuggestions: false,
+                        enableSuggestions: true,
                         autocorrect: false,
                         controller: _remarkC,
                         placeholder: t.contact.pleaseEnterRemark,

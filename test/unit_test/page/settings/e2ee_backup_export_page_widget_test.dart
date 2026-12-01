@@ -42,6 +42,22 @@ void main() {
   bool isExportButtonEnabled(WidgetTester tester) =>
       tester.widget<CupertinoButton>(exportButton()).onPressed != null;
 
+  testWidgets('backup notes use a normal IME while passwords stay protected', (
+    tester,
+  ) async {
+    await tester.pumpWidget(wrap(const E2EEBackupExportPage()));
+    await tester.pump();
+    for (final index in [0, 1, 2]) {
+      final field = find.byType(TextField).at(index);
+      await tester.ensureVisible(field);
+      await tester.showKeyboard(field);
+      final config = tester.testTextInput.setClientArgs!;
+      expect(config['enableSuggestions'], index == 2);
+      expect(config['obscureText'], index != 2);
+      expect(config['autocorrect'], isFalse);
+    }
+  });
+
   group('E2EEBackupExportPage 导出按钮启用条件（BUG#132 回归）', () {
     testWidgets('初始两框为空时导出按钮 disabled', (tester) async {
       await tester.pumpWidget(wrap(const E2EEBackupExportPage()));

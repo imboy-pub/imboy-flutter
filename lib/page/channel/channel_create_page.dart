@@ -345,7 +345,7 @@ class _ChannelCreatePageState extends ConsumerState<ChannelCreatePage> {
 
               // 频道名称
               TextFormField(
-                enableSuggestions: false,
+                enableSuggestions: true,
                 autocorrect: false,
                 controller: _nameController,
                 decoration: InputDecoration(
@@ -369,7 +369,7 @@ class _ChannelCreatePageState extends ConsumerState<ChannelCreatePage> {
 
               // 频道描述
               TextFormField(
-                enableSuggestions: false,
+                enableSuggestions: true,
                 autocorrect: false,
                 controller: _descriptionController,
                 decoration: InputDecoration(
@@ -386,7 +386,7 @@ class _ChannelCreatePageState extends ConsumerState<ChannelCreatePage> {
 
               // 自定义 ID
               TextFormField(
-                enableSuggestions: false,
+                enableSuggestions: true,
                 autocorrect: false,
                 controller: _customIdController,
                 decoration: InputDecoration(
@@ -420,7 +420,7 @@ class _ChannelCreatePageState extends ConsumerState<ChannelCreatePage> {
                 children: [
                   Expanded(
                     child: TextField(
-                      enableSuggestions: false,
+                      enableSuggestions: true,
                       autocorrect: false,
                       controller: _tagController,
                       decoration: InputDecoration(
