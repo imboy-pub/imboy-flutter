@@ -256,7 +256,8 @@ class ChatAttachmentHandler {
           otherSurfaces,
           isCurrent: () => actor.isCurrentSession(generation),
         );
-        if (navigated || !context.mounted ||
+        if (navigated ||
+            !context.mounted ||
             !actor.isCurrentSession(generation)) {
           return;
         }

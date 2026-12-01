@@ -17,7 +17,13 @@ bool matchesLegacyUpload(AttachmentUploadTask task, Uint8List bytes) =>
     bytes.length == task.plainSize &&
     sha256.convert(bytes).toString() == task.plainSha256;
 
-enum LegacyUploadRecoveryKind { directChat, groupChat, channel, moment, unknown }
+enum LegacyUploadRecoveryKind {
+  directChat,
+  groupChat,
+  channel,
+  moment,
+  unknown,
+ }
 
 class LegacyUploadRecoveryEntry {
   const LegacyUploadRecoveryEntry({
@@ -124,12 +130,14 @@ Future<LegacyUploadRecoveryEntry> _resolveRecoveryEntry(
         entry.peerId!,
       );
       final name = conversation?.displayTitle.trim() ?? '';
-      if (name.isNotEmpty) return entry.copyWith(title: '${entry.title} · $name');
+      if (name.isNotEmpty)
+        return entry.copyWith(title: '${entry.title} · $name');
     } else if (entry.kind == LegacyUploadRecoveryKind.channel &&
         task.scopeRef != null) {
       final channel = await ChannelRepo().getChannel(task.scopeRef!);
       final name = channel?.name.trim() ?? '';
-      if (name.isNotEmpty) return entry.copyWith(title: '${entry.title} · $name');
+      if (name.isNotEmpty)
+        return entry.copyWith(title: '${entry.title} · $name');
     }
   } on Object {
     // A missing local title must not block navigation to a known destination.
@@ -137,8 +145,7 @@ Future<LegacyUploadRecoveryEntry> _resolveRecoveryEntry(
   if (entry.peerId != null) {
     return entry.copyWith(title: '${entry.title} · ${entry.peerId}');
   }
-  if (entry.kind == LegacyUploadRecoveryKind.channel &&
-      task.scopeRef != null) {
+  if (entry.kind == LegacyUploadRecoveryKind.channel && task.scopeRef != null) {
     return entry.copyWith(title: '${entry.title} · ${task.scopeRef}');
   }
   return entry;
@@ -153,9 +160,8 @@ Future<bool> showLegacyUploadRecoveryInbox(
 }) async {
   final unseen = tasks
       .where(
-        (task) => !_presentedRecoveryTaskIds.contains(
-          '${task.userId}:${task.id}',
-        ),
+        (task) =>
+            !_presentedRecoveryTaskIds.contains('${task.userId}:${task.id}'),
       )
       .toList();
   if (unseen.isEmpty) return false;

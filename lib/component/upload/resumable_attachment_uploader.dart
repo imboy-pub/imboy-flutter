@@ -18,8 +18,6 @@ import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 
 import 'package:crypto/crypto.dart';
 import 'package:imboy/config/init.dart' show currentEnv;
-import 'package:imboy/component/ui/app_loading.dart';
-import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/store/model/message_model.dart';

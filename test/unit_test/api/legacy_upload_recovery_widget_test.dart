@@ -90,14 +90,8 @@ void main() {
       'scope': 'moment',
       'scope_ref': null,
     });
-    expect(
-      legacyUploadRecoveryEntryFor(channel).route,
-      '/channel/channel-77',
-    );
-    expect(
-      legacyUploadRecoveryEntryFor(moment).route,
-      AppRoutes.momentCreate,
-    );
+    expect(legacyUploadRecoveryEntryFor(channel).route, '/channel/channel-77');
+    expect(legacyUploadRecoveryEntryFor(moment).route, AppRoutes.momentCreate);
   });
 
   test('缺少来源身份的 private 上传不伪造定位目标', () {
