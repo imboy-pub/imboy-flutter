@@ -52,7 +52,7 @@
 1171	lib/service/message_actions.dart
 1045	lib/service/message_retry.dart
 1649	lib/service/message_s2c.dart
-1774	lib/service/message.dart
+1778	lib/service/message.dart
 994	lib/service/migrations/downgrade_edges_all.dart
 1385	lib/service/migrations/upgrade_edges_v09_v16.dart
 997	lib/service/olm_session_service.dart
@@ -98,7 +98,7 @@
 985	test/unit_test/service/e2ee/ai_plaintext_identity_gate_test.dart
 802	test/unit_test/service/e2ee/group_revocation_semantics_test.dart
 1167	test/unit_test/service/group_session_service_test.dart
-1266	test/unit_test/service/message_reaction_session_test.dart
+1281	test/unit_test/service/message_reaction_session_test.dart
 1147	test/unit_test/service/message_retry_terminal_state_test.dart
 859	test/unit_test/service/migration_v38_fts_draft_test.dart
 1037	test/unit_test/service/qr_login_persistence_test.dart
