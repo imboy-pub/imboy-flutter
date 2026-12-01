@@ -7,7 +7,8 @@ import 'package:imboy/component/helper/func.dart';
 
 import 'package:imboy/store/repository/user_repo_local.dart';
 
-/// 请求是否发往公开/预签名 Garage 存储 host（如 s3.imboy.pub）。
+/// 请求是否发往公开 Garage 存储 host（`s3.imboy.pub` 仅为官方示例域名，
+/// 实际以 Env.publicBaseUrl——即部署侧 `IMBOY_GARAGE_PUBLIC_BASE_URL`——为准）。
 ///
 /// 这类请求**禁止**携带 App 的 JWT `Authorization` 头：否则经 nginx 反代时
 /// `if ($http_authorization != "")` 会把它路由到 S3 API(3900)，Garage 把 JWT

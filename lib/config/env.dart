@@ -131,6 +131,10 @@ abstract interface class Env implements EnvField {
   static set uploadScene(String? value) => _uploadSceneOverride = value;
 
   /// 公开资源直读基址默认值（Garage 公开读桶 / CDN，见 resource-access-control.md §9）。
+  ///
+  /// `s3.imboy.pub` 仅为官方推荐的**示例**域名兜底，并非强制域名：
+  /// init payload（`/api/v1/init` 下发的 `public_base_url`）优先于本值；
+  /// 产品部署应配置自有域名（后端侧对应 `IMBOY_GARAGE_PUBLIC_BASE_URL`）。
   static const String _publicBaseUrlDefault = 'https://s3.imboy.pub';
 
   /// 公开资源（scope=public，如头像/表情）直读基址。

@@ -86,7 +86,8 @@ class IMBoyCacheManager {
     return h == b || h.endsWith('.$b');
   }
 
-  /// BUG#137：Garage 完整 URL（`https://s3.imboy.pub/<bucket>/<object_key>`）
+  /// BUG#137：Garage 完整 URL（`https://<publicBaseUrl>/<bucket>/<object_key>`，
+  /// `s3.imboy.pub` 仅为官方示例域名，实际以部署配置为准）
   /// → object_key（剥掉第一段 bucket）。如 `/imboy/file_123_abc/a.mp4`
   /// → `file_123_abc/a.mp4`，与 [AssetsService.isObjectKey] 的
   /// `file_<ts>_<hex>/` 前缀规则匹配。
@@ -412,8 +413,9 @@ class IMBoyCacheManager {
     requireCurrent();
     final cacheKey = await _ownership.reserve(owner, resourceKey);
     requireCurrent();
-    // 验证真实下载域名：public 头像应为 s3.imboy.pub 直读；附件应为后端签发的
-    // presigned host（X-Amz-Signature）。若这里出现 pro.imboy.pub，即下载走了 API 域名。
+    // 验证真实下载域名：public 头像应为 publicBaseUrl（示例域名 s3.imboy.pub，
+    // 实际以部署配置为准）直读；附件应为后端签发的 presigned host（X-Amz-Signature）。
+    // 若这里出现 API 域名（如 pro.imboy.pub），即下载走了 API 域名。
     _log(
       '🌐 实际下载 URL: host=${Uri.tryParse(downloadUrl)?.host} '
       'publicDirect=$publicDirect isObjKey=$isObjKey',
