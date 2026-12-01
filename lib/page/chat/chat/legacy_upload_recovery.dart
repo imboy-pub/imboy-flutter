@@ -181,7 +181,7 @@ Future<bool> showLegacyUploadRecoveryInbox(
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  t.common.legacyUploadRecoveryBody,
+                  t.common.legacyUploadReturnToOriginalPage,
                   style: Theme.of(sheetContext).textTheme.bodyMedium,
                 ),
               ],
