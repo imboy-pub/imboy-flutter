@@ -523,7 +523,7 @@ python3 scripts/auto_test.py execution-summary --plan reverify-plan.json \
 
 使用仓库固定 Flutter/Dart，先 `python3 scripts/check_sdk_compatibility.py` 再 `flutter pub get --enforce-lockfile`。冻结计划后只运行 `.github/scripts/ci_patch_path_deps.sh --check`，不在执行阶段改写依赖源码。
 CI 的依赖准备复用 `ci_retry_build_downloads.sh`：`flutter pub get` 返回 69 且出现明确 Git DNS 失败，
-或 Git clone 同时出现完整的 GnuTLS/OpenSSL 接收中断或 curl 18 截断证据、early EOF 与 invalid index-pack 时，最多执行三次，间隔 10/20 秒。
+或 Git clone 同时出现完整的 GnuTLS/OpenSSL 接收中断、curl 56 connection reset（含剩余 body）、或 curl 18 截断证据，并伴随 early EOF 与 invalid index-pack 时，最多执行三次，间隔 10/20 秒。
 参数、锁文件校验与最终失败码保持不变；认证、证书、校验和及依赖解析错误不因此重试。
 这只恢复执行前的依赖下载，不重跑测试或改变 FLAKY 判定。
 CI uses bounded retries for observed Git transport failures during package preparation, preserves
