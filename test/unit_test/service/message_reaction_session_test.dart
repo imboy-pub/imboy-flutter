@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'message_reaction_session_fixtures.dart';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -22,6 +21,8 @@ import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 import 'package:sqflite_sqlcipher/sqflite.dart';
+
+import 'message_reaction_session_fixtures.dart';
 
 class _PausedEditDatabase implements Database {
   _PausedEditDatabase(
