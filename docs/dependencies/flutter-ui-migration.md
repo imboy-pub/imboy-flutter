@@ -182,6 +182,26 @@ fork 里的改动分两类：**行为修复**已按「一类改动一个 PR」�
 
 `wechat_picker_library` 无独立行为改动（仅随 picker 两件套迁移到 material_ui），不提 PR。
 
+### 回归用例 / Regression tests
+
+两个有行为改动的 PR 已各补一条能真红的用例（先回退修复确认变红，再恢复确认变绿）：
+
+- [#400](https://github.com/ueman/feedback/pull/400)：`feedback/test/feedback_test.dart`
+  走真实提交流程，在 200ms 发送延迟未到时用 `pumpWidget(SizedBox())` 卸载整树，
+  再推完延迟，断言 `onFeedback` 仍被调用且 `takeException()` 为空。修复前抛
+  `Looking up a deactivated widget's ancestor is unsafe`。
+- [#334](https://github.com/fluttercandies/flutter_wechat_camera_picker/pull/334)：
+  新增 `test/camera_picker_push_to_viewer_test.dart`（该包此前零测试，顺带加
+  `flutter_test` dev 依赖 + 传感器通道 mock）。用 `CameraPlatform` 假实现挂载
+  picker 后卸载，断言 `pushToViewer` 返回 `null` 不抛异常，且预览文件只在
+  `shouldDeletePreviewFile=true` 且未提供 `onEntitySaving` 时才删。修复前抛
+  `This widget has been unmounted, so the State no longer has a context`。
+- #335 只把 `catchError` 回调参数写成显式类型，运行时行为无差异，不附用例。
+
+本机 Flutter 3.50 下 `feedback` 的 3 个 golden 用例是**既存失败**（上游 `master`
+同样 3/3 失败，像素对比随渲染版本漂移），与上述改动无关；跑全量时按
+`+23 -3` 判定基线。
+
 上游接受后按「回归上游 hosted」一节收口：把这 4 个包从 git 依赖切回 pub.dev，
 删除 `UI_VENDOR_GIT` 条目与对应 fork。提 PR 的补丁是从「fork vs 上游发布版」
 逐 hunk 分类生成的，`git apply --check` 已在各上游 HEAD 上验过可干净落地。
