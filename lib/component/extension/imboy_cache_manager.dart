@@ -21,6 +21,8 @@ import 'package:imboy/service/e2ee/attachment_opener.dart';
 import 'package:imboy/service/assets.dart';
 import 'package:synchronized/synchronized.dart';
 
+part 'imboy_cache_image_validation.dart';
+
 class MediaCacheCleanupException implements Exception {
   const MediaCacheCleanupException();
 }
@@ -73,76 +75,6 @@ class IMBoyCacheManager {
   IMBoyCacheManager.forTest(Dio dio) : _dio = dio {
     guardWebWriterDio(_dio);
     _crossCache = CrossCache(dio: dio);
-  }
-
-  /// 验证图片数据是否有效
-  bool _isValidImageData(List<int> bytes) {
-    if (bytes.isEmpty || bytes.length < 8) {
-      return false;
-    }
-
-    // 检查常见图片格式的魔数（文件头）
-    final header = bytes.sublist(0, 8);
-
-    // JPEG: FF D8 FF
-    if (header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF) {
-      return true;
-    }
-
-    // PNG: 89 50 4E 47 0D 0A 1A 0A
-    if (header[0] == 0x89 &&
-        header[1] == 0x50 &&
-        header[2] == 0x4E &&
-        header[3] == 0x47 &&
-        header[4] == 0x0D &&
-        header[5] == 0x0A &&
-        header[6] == 0x1A &&
-        header[7] == 0x0A) {
-      return true;
-    }
-
-    // GIF: 47 49 46 38 (GIF8)
-    if (header[0] == 0x47 &&
-        header[1] == 0x49 &&
-        header[2] == 0x46 &&
-        header[3] == 0x38) {
-      return true;
-    }
-
-    // WebP: 52 49 46 46 ... 57 45 42 50
-    if (header[0] == 0x52 &&
-        header[1] == 0x49 &&
-        header[2] == 0x46 &&
-        header[3] == 0x46 &&
-        bytes.length > 11 &&
-        bytes[8] == 0x57 &&
-        bytes[9] == 0x45 &&
-        bytes[10] == 0x42 &&
-        bytes[11] == 0x50) {
-      return true;
-    }
-
-    // BMP: 42 4D
-    if (header[0] == 0x42 && header[1] == 0x4D) {
-      return true;
-    }
-
-    // HEIC/HEIF: ISO Base Media File Format — ftyp box at offset 4
-    if (bytes.length >= 12 &&
-        bytes[4] == 0x66 &&
-        bytes[5] == 0x74 &&
-        bytes[6] == 0x79 &&
-        bytes[7] == 0x70) {
-      final brand = String.fromCharCodes(bytes.sublist(8, 12));
-      if (brand.startsWith('hei') ||
-          brand.startsWith('hev') ||
-          brand == 'mif1' ||
-          brand == 'msf1') {
-        return true;
-      }
-    }
-
-    return false;
   }
 
   /// BUG#137：判断 host 是否属于 Garage 公开资源基址（Env.publicBaseUrl）。
@@ -438,7 +370,8 @@ class IMBoyCacheManager {
     // - 完整 URL（旧 go-fastdfs / 历史消息）→ 同步 viewUrl 拼 HMAC 授权，行为不变。
     final bool isObjKey = AssetsService.isObjectKey(url);
     final String resourceKey;
-    final String downloadUrl;
+    String downloadUrl;
+    String? remintKey;
     final String extSource; // 推导文件扩展名的来源串
     if (publicDirect) {
       // 公开资源：url 即完整公开 URL，直读直下，cacheKey 用规范化 URL。
@@ -449,6 +382,7 @@ class IMBoyCacheManager {
       extSource = rawUri.path;
     } else if (isObjKey) {
       resourceKey = 'objkey://$url';
+      remintKey = url;
       downloadUrl = await (revalidate
           ? AssetUrlResolver.instance.resolveFresh(url)
           : AssetUrlResolver.instance.resolve(url));
@@ -466,6 +400,7 @@ class IMBoyCacheManager {
         downloadUrl = url;
       } else if (_isGarageHost(rawUri.host)) {
         final key = _objectKeyFromUrl(rawUri);
+        remintKey = key;
         downloadUrl = await (revalidate
             ? AssetUrlResolver.instance.resolveFresh(key)
             : AssetUrlResolver.instance.resolve(key));
@@ -519,6 +454,10 @@ class IMBoyCacheManager {
         requireCurrent();
         // 缓存失败，尝试下载
         try {
+          if (retry > 0 && remintKey != null) {
+            downloadUrl = await AssetUrlResolver.instance.resolveFresh(remintKey);
+            requireCurrent();
+          }
           final rawDownloaded = kIsWeb
               ? await readBrowserResourceBytes(
                   downloadUrl,
@@ -619,17 +558,9 @@ class IMBoyCacheManager {
             _log('❌ 资源不存在 (404)');
             rethrow;
           }
-          // V3 直连卫生（合同 B01 §3 + GAP-1）：下载失败（S3 任意 4xx——
-          // 含 Garage 过期 400 "Date is too old"/403/410——或网络错误）时
-          // 作废 resolver 内存签发缓存，下一次重试立即重新 mint（服务端
-          // 重验 ACL），不带着可能已过期的 URL 空转。
-          if (isObjKey) {
-            AssetUrlResolver.instance.invalidate(url);
-          } else if (!publicDirect) {
-            final u = Uri.parse(url);
-            if (_isGarageHost(u.host)) {
-              AssetUrlResolver.instance.invalidate(_objectKeyFromUrl(u));
-            }
+          // Invalidate the logical grant; the next attempt mints a fresh URL.
+          if (remintKey != null) {
+            AssetUrlResolver.instance.invalidate(remintKey);
           }
           _log(
             '下载失败 (尝试 ${retry + 1}/$maxRetries): ${downloadError.runtimeType}',
