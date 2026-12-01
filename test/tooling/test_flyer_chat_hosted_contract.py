@@ -28,6 +28,8 @@ from scripts.check_flyer_chat_hosted import (  # noqa: E402
     FLYER_VENDOR_DIRS,
     HOSTED_TARGETS,
     LOCATION_BUILDER_PATH,
+    PICKER_FAMILY,
+    PICKER_TYPE_BASE,
     REMOVED_PACKAGES,
     RETIRED_VENDOR_DIRS,
     UI_VENDOR_GIT,
@@ -39,6 +41,7 @@ from scripts.check_flyer_chat_hosted import (  # noqa: E402
     check_lock_drift,
     check_lock_hosted,
     check_no_overrides,
+    check_picker_fork_coherence,
     check_removed_from_lock,
     check_ui_vendor_migration,
     check_vendor_dirs,
@@ -55,7 +58,8 @@ SHA_C = "cc" * 32
 
 def lock_entry(name: str, version: str, sha: str = SHA_A,
                source: str = "hosted", dependency: str = '"direct main"',
-               url: str = "https://pub.dev") -> str:
+               url: str = "https://pub.dev",
+               git_ref: str = UI_VENDOR_GIT_REF) -> str:
     lines = [
         "  %s:" % name,
         '    dependency: %s' % dependency,
@@ -68,10 +72,14 @@ def lock_entry(name: str, version: str, sha: str = SHA_A,
             '      url: "%s"' % url,
         ]
     else:
+        # pub writes git descriptions exactly like this: a "." path plus the
+        # repository url and the requested ref, followed by resolved-ref.
         lines += [
-            "      path: %s" % url,
-            "      ref: main",
-            "      resolved-ref: abc123",
+            '      path: "."',
+            "      ref: %s" % git_ref,
+            '      resolved-ref: "abc123"%s'
+            % ("4" * 36),
+            '      url: "%s"' % url,
         ]
     lines += [
         "    source: %s" % source,
@@ -441,6 +449,114 @@ class UiVendorMigrationTest(unittest.TestCase):
                            url="https://gitee.com/x/y.git")))
         codes = self.fx.codes(check_ui_vendor_migration(self.fx.root))
         self.assertIn("UI-LOCK-NOT-HOSTED", codes)
+
+
+class PickerForkCoherenceTest(unittest.TestCase):
+    """The picker forks must share one source with their type base.
+
+    ``wechat_picker_library`` supplies ``buildTheme()``; hosted 1.0.7 returns
+    ``flutter/material.dart``'s ``ThemeData`` while the migrated picker forks
+    return ``material_ui``'s, and ``camera_picker.dart`` returns it directly.
+    """
+
+    def setUp(self):
+        self.fx = FixtureTree()
+        self.addCleanup(self.fx.cleanup)
+
+    def _base_git_block(self) -> str:
+        return ("  %s:\n    git:\n      url: %s\n      ref: %s\n"
+                % (PICKER_TYPE_BASE, UI_VENDOR_GIT[PICKER_TYPE_BASE],
+                   UI_VENDOR_GIT_REF))
+
+    def test_good_tree_passes(self):
+        self.assertEqual(check_picker_fork_coherence(self.fx.root), [])
+
+    def test_family_covers_both_pickers(self):
+        self.assertEqual(len(PICKER_FAMILY), 2)
+        self.assertIn("wechat_camera_picker", PICKER_FAMILY)
+        self.assertNotIn(PICKER_TYPE_BASE, PICKER_FAMILY)
+
+    def test_bare_any_base_without_git_block_is_flagged(self):
+        # The real-world regression: the override is deleted, the base keeps
+        # `any` in dependencies, and pub silently resolves pub.dev 1.0.7.
+        # A stale lock (still source: git) hides it from every other check.
+        text = GOOD_PUBSPEC.replace(self._base_git_block(), "")
+        self.assertNotEqual(text, GOOD_PUBSPEC, "fixture replacement must apply")
+        text = text.replace(
+            "dependencies:\n  flutter:\n",
+            "dependencies:\n  %s: any\n  flutter:\n" % PICKER_TYPE_BASE)
+        self.fx.write_pubspec(text)
+        violations = check_picker_fork_coherence(self.fx.root)
+        codes = self.fx.codes(violations)
+        self.assertIn("UI-PICKER-BASE-FLOATING", codes)
+        detail = " ".join(v["detail"] for v in violations
+                          if v["code"] == "UI-PICKER-BASE-FLOATING")
+        # The message has to point at the symptom, not just at the rule.
+        self.assertIn("camera_picker.dart", detail)
+        self.assertIn("dependency_overrides", detail)
+        # The generic check only says "declaration does not match the
+        # contract"; the lock still looks fine, which is exactly the trap.
+        self.assertIn(
+            "UI-GIT-MISSING",
+            self.fx.codes(check_ui_vendor_migration(self.fx.root)))
+
+    def test_undeclared_base_is_flagged(self):
+        # Removing the block entirely leaves the base as a transitive dep of the
+        # picker forks, which resolves from pub.dev for the same reason.
+        text = GOOD_PUBSPEC.replace(self._base_git_block(), "")
+        self.assertNotEqual(text, GOOD_PUBSPEC, "fixture replacement must apply")
+        self.fx.write_pubspec(text)
+        violations = check_picker_fork_coherence(self.fx.root)
+        self.assertIn("UI-PICKER-BASE-FLOATING", self.fx.codes(violations))
+        detail = " ".join(v["detail"] for v in violations
+                          if v["code"] == "UI-PICKER-BASE-FLOATING")
+        self.assertIn("not declared at all", detail)
+
+    def test_lock_url_from_another_fork_is_flagged(self):
+        self.fx.write_lock(good_lock_text().replace(
+            UI_VENDOR_GIT[PICKER_TYPE_BASE],
+            "https://github.com/fluttercandies/flutter_wechat_picker_library"))
+        codes = self.fx.codes(check_picker_fork_coherence(self.fx.root))
+        self.assertIn("UI-PICKER-FAMILY-URL", codes)
+
+    def test_picker_lock_url_from_another_fork_is_flagged(self):
+        self.fx.write_lock(good_lock_text().replace(
+            UI_VENDOR_GIT["wechat_camera_picker"],
+            "https://github.com/fluttercandies/flutter_wechat_camera_picker"))
+        codes = self.fx.codes(check_picker_fork_coherence(self.fx.root))
+        self.assertIn("UI-PICKER-FAMILY-URL", codes)
+
+    def test_lock_ref_without_the_migration_is_flagged(self):
+        self.fx.write_lock(good_lock_text().replace(
+            lock_entry(PICKER_TYPE_BASE, "1.0.0", source="git",
+                       url=UI_VENDOR_GIT[PICKER_TYPE_BASE]),
+            lock_entry(PICKER_TYPE_BASE, "1.0.0", source="git",
+                       url=UI_VENDOR_GIT[PICKER_TYPE_BASE],
+                       git_ref="1.0.7")))
+        codes = self.fx.codes(check_picker_fork_coherence(self.fx.root))
+        self.assertIn("UI-PICKER-FAMILY-REF", codes)
+
+    def test_hosted_base_is_left_to_the_generic_check(self):
+        # A hosted base already fails UI-LOCK-NOT-GIT; reporting it twice would
+        # bury the compile-failure explanation in duplicate noise.
+        self.fx.write_lock(good_lock_text().replace(
+            lock_entry(PICKER_TYPE_BASE, "1.0.0", source="git",
+                       url=UI_VENDOR_GIT[PICKER_TYPE_BASE]),
+            lock_entry(PICKER_TYPE_BASE, "1.0.7", sha=SHA_B)))
+        self.assertEqual(check_picker_fork_coherence(self.fx.root), [])
+        self.assertIn(
+            "UI-LOCK-NOT-GIT",
+            self.fx.codes(check_ui_vendor_migration(self.fx.root)))
+
+    def test_aggregate_run_checks_reports_the_coupling(self):
+        with FixtureTree() as fx:
+            fx.write_pubspec(GOOD_PUBSPEC.replace(self._base_git_block(), "")
+                             .replace("dependencies:\n  flutter:\n",
+                                      "dependencies:\n  %s: any\n  flutter:\n"
+                                      % PICKER_TYPE_BASE))
+            codes = fx.codes(run_checks(fx.root,
+                                        base_lock_text=good_lock_text()))
+        self.assertIn("UI-PICKER-BASE-FLOATING", codes)
 
 
 class ForbiddenImportCheckTest(unittest.TestCase):

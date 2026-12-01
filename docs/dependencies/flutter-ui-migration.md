@@ -210,6 +210,25 @@ fork 里新增 `pubspec_overrides.yaml` 把该依赖钉到迁移版 gitee fork�
 才能跑。**该 override 只对「以本包为根」的解析生效**，不改变消费方契约——但任何
 新的消费方都必须像 imboyapp 一样在自己的 `dependency_overrides` 里钉同一来源。
 
+「新消费方会踩这个坑」已做成机器可检的断言，见下一节。
+
+### 消费方接入检查：picker 三件套必须同源
+
+`scripts/check_flyer_chat_hosted.py` 的 `check_picker_fork_coherence` 断言两个 picker
+fork 与它们的类型基座 `wechat_picker_library` 解析到**同一个 fork、同一个 ref**：
+
+| 违规码 | 触发条件 | 后果 |
+|---|---|---|
+| `UI-PICKER-BASE-FLOATING` | 基础库只剩裸约束（`any`）且没有任何 git 块 | `any` 落到 pub.dev 1.0.7，`camera_picker.dart` 编译失败 |
+| `UI-PICKER-FAMILY-URL` | `pubspec.lock` 里某个 picker / 基础库的 git url 不是文档地址 | 同上（`ThemeData` 类型对不上） |
+| `UI-PICKER-FAMILY-REF` | `pubspec.lock` 里 ref 不是 `leeyi` | 该 ref 未迁 `material_ui`，重新引入类型分裂 |
+
+关键点是它比别的检查更早一步：`dependency_overrides` 被删掉、基础库在
+`dependencies` 里留着 `any` 时，**`pubspec.lock` 仍是旧 git 条目**，`UI-GIT-MISSING`
+只说得清「声明不符文档」，说不清「为什么明天 `flutter pub get` 后会编译不过」——
+这条检查直接点出 `camera_picker.dart` 与修法。hosted 来源仍归 `UI-LOCK-NOT-GIT` 报，
+不重复报。
+
 本机 Flutter 3.50 下 `feedback` 的 3 个 golden 用例是**既存失败**（上游 `master`
 同样 3/3 失败，像素对比随渲染版本漂移），与上述改动无关；跑全量时按
 `+23 -3` 判定基线。
@@ -229,7 +248,7 @@ fork 里新增 `pubspec_overrides.yaml` 把该依赖钉到迁移版 gitee fork�
 
 迁移当次（2026-12-01）实测基线：`flutter analyze lib test` 无问题；全量
 `flutter test test/unit_test` 为 **12641 通过 / 177 跳过 / 0 失败**；
-`scripts/check_flyer_chat_hosted.py` 通过，其契约单测 52 例全绿。改动依赖来源后
+`scripts/check_flyer_chat_hosted.py` 通过，其契约单测 60 例全绿。改动依赖来源后
 请重跑这三项并把新的数字写回本段。
 
 媒体选择器的 host 测试不初始化实际相机或扫描用户相册；这不能替代真机权限、拍摄、

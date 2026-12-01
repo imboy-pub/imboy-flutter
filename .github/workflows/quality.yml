@@ -242,14 +242,20 @@ jobs:
         run: dart run tool/check_riverpod_lifecycle.dart
 
       # ----------------------------------------------------------------
-      # 1.6) 文件行数 ratchet 门（APP-02）：新文件超 800 行 / 存量超限
-      # 文件再增长即 FAIL（存量 93 个已入 file_size_baseline.txt 基线；
-      # 2026-11-01 重采：att-v5 / channel-group-ux 批次带入新超限文件，
-      # 债务被承认入基线，ratchet 拦住下一个）。
+      # 1.6) 依赖来源契约：Flyer Chat 8 个 hosted pin + 12 个 UI 包
+      # （8 hosted / 4 gitee fork），并断言 picker 三件套同源同 ref
+      # （check_picker_fork_coherence：基础库落到 hosted 会让 camera fork
+      # 编译不过，见 docs/dependencies/flutter-ui-migration.md）。
       # ----------------------------------------------------------------
       - name: Flyer Chat Hosted dependency contract (actual checkout)
         run: python3 scripts/check_flyer_chat_hosted.py --contract-only
 
+      # ----------------------------------------------------------------
+      # 1.7) 文件行数 ratchet 门（APP-02）：新文件超 800 行 / 存量超限
+      # 文件再增长即 FAIL（存量 93 个已入 file_size_baseline.txt 基线；
+      # 2026-11-01 重采：att-v5 / channel-group-ux 批次带入新超限文件，
+      # 债务被承认入基线，ratchet 拦住下一个）。
+      # ----------------------------------------------------------------
       - name: File size ratchet gate (800-line)
         run: bash scripts/quality/check_file_size_ratchet.sh
 
