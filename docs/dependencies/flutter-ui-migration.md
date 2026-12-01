@@ -165,6 +165,27 @@ v2.11.0 之上含 imboy 四笔本地修复）；2026-11-30 起改为 `dependenci
 Dependency resolution and runtime validation must use the real declarations in
 `pubspec.yaml` / `pubspec.lock`, never a modified copy in the global package cache.
 
+## 上游 PR 跟踪 / Upstream PRs
+
+fork 里的改动分两类：**行为修复**已按「一类改动一个 PR」提交给上游；
+**material_ui / cupertino_ui 迁移**不提上游（上游仍按 `package:flutter/material.dart`
+写，`flutter/material.dart` 要到 3.50 才弃用，接受迁移等于强制全量用户升 SDK）。
+
+| 上游仓库 | PR | 内容 |
+|---|---|---|
+| `fluttercandies/flutter_wechat_assets_picker` | [#767](https://github.com/fluttercandies/flutter_wechat_assets_picker/pull/767) | `await` 后 `context.mounted` 守卫（7 处） |
+| 同上 | [#768](https://github.com/fluttercandies/flutter_wechat_assets_picker/pull/768) | `Color.withOpacity` → `withValues(alpha:)`（18 处，弃用 API） |
+| 同上 | [#769](https://github.com/fluttercandies/flutter_wechat_assets_picker/pull/769) | 隐式 `dynamic` 显式化（`Map<Object?, Object?>`、`Future<void>.delayed`） |
+| `fluttercandies/flutter_wechat_camera_picker` | [#334](https://github.com/fluttercandies/flutter_wechat_camera_picker/pull/334) | `mounted` 守卫 + 预览缓存 `finally` 回收（3 处） |
+| 同上 | [#335](https://github.com/fluttercandies/flutter_wechat_camera_picker/pull/335) | `catchError` 参数显式类型（4 处） |
+| `ueman/feedback` | [#400](https://github.com/ueman/feedback/pull/400) | 提交后 `context.mounted` 守卫（monorepo，路径 `feedback/`） |
+
+`wechat_picker_library` 无独立行为改动（仅随 picker 两件套迁移到 material_ui），不提 PR。
+
+上游接受后按「回归上游 hosted」一节收口：把这 4 个包从 git 依赖切回 pub.dev，
+删除 `UI_VENDOR_GIT` 条目与对应 fork。提 PR 的补丁是从「fork vs 上游发布版」
+逐 hunk 分类生成的，`git apply --check` 已在各上游 HEAD 上验过可干净落地。
+
 ## 验证 / Validation
 
 使用固定 SDK 解析依赖，然后通过仓库统一执行入口验证。主题回归分别覆盖明暗模式；
