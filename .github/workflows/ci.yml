@@ -507,10 +507,14 @@ jobs:
           path: ~/.cocoapods/repos
           key: cocoapods-repos-${{ runner.os }}-${{ steps.specs_cache_key.outputs.week }}
 
+      - name: Test CocoaPods Specs prefetch bounds
+        run: bash .github/scripts/test_ci_pod_specs_prefetch.sh
+
       - name: Prefetch CocoaPods specs mirror (bounded retry)
+        timeout-minutes: 65
         # pod install 对未配置 source 会现场 clone tuna Specs（排队+curl56
         # 竞态，2026-11-21 run 44938305238 实测 188s 失败且不在既有重试窗内）；
-        # 预取 + 带界重试，pod repo update 语义保留。
+        # 预取只操作目标源，并对 clone/update 做进程组级超时与有界重试。
         run: bash .github/scripts/ci_pod_specs_prefetch.sh
 
       - name: Build iOS (Release)

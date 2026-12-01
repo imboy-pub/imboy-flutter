@@ -176,6 +176,14 @@ class ReactionDatabase implements Database {
   @override
   Future<int> rawDelete(String sql, [List<Object?>? arguments]) async => 0;
   @override
+  Future<int> insert(
+    String table,
+    Map<String, Object?> values, {
+    String? nullColumnHack,
+    ConflictAlgorithm? conflictAlgorithm,
+  }) async => 1;
+
+  @override
   Future<int> rawInsert(String sql, [List<Object?>? arguments]) async => 0;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -234,6 +242,21 @@ class ReactionTransaction implements Transaction {
     whereArgs: whereArgs,
     conflictAlgorithm: conflictAlgorithm,
   );
+
+  @override
+  Future<int> rawInsert(String sql, [List<Object?>? arguments]) =>
+      db.rawInsert(sql, arguments);
+
+  @override
+  Future<int> insert(
+    String table,
+    Map<String, Object?> values, {
+    String? nullColumnHack,
+    ConflictAlgorithm? conflictAlgorithm,
+  }) => db.insert(table, values, conflictAlgorithm: conflictAlgorithm);
+
+  // Return the pre-edit schema version so the offline-edit guard stays skipped.
+  Future<int> getVersion() async => 0;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

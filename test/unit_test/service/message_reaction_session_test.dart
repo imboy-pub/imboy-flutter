@@ -112,6 +112,21 @@ class _PausedEditTransaction implements Transaction {
   ]) => inner.rawQuery(sql, arguments);
 
   @override
+  Future<int> rawInsert(String sql, [List<Object?>? arguments]) =>
+      inner.rawInsert(sql, arguments);
+
+  @override
+  Future<int> insert(
+    String table,
+    Map<String, Object?> values, {
+    String? nullColumnHack,
+    ConflictAlgorithm? conflictAlgorithm,
+  }) => inner.insert(table, values, conflictAlgorithm: conflictAlgorithm);
+
+  // The product's edit-version guard reads the transaction's schema version.
+  Future<int> getVersion() => inner.getVersion();
+
+  @override
   Future<List<Map<String, Object?>>> query(
     String table, {
     bool? distinct,
