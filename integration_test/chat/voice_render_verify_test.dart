@@ -7,6 +7,10 @@
 // chatService.insertMessage（页面层 UI 插入）发送 voice 消息，
 // 验证其在聊天页渲染为 AudioMessageBuilder（语音气泡）。
 //
+// A03 接管：断言只指向 IMBoy 自有 AudioMessageBuilder——
+// 第三方 FlyerChatAudioMessage 在 Hosted 迁移（A01/A02 删除
+// flyer_chat_audio_message 依赖）后不复存在。
+//
 // 注：payload.source 用 s3:// 前缀（本地测试数据），会被 getSingleFile 的
 // scheme 白名单拦截（SSRF 防护，设计行为，见 imboy_cache_manager.dart:141），
 // 气泡进入错误态——但不影响验证目标：voice 消息渲染为
@@ -19,8 +23,6 @@ import 'package:flutter_chat_core/flutter_chat_core.dart' show AudioMessage;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:flyer_chat_audio_message/flyer_chat_audio_message.dart'
-    show FlyerChatAudioMessage;
 import 'package:imboy/component/chat/message_audio_builder.dart'
     show AudioMessageBuilder;
 import 'package:imboy/page/chat/chat/chat_page.dart';
@@ -143,13 +145,14 @@ void main() {
     );
     flowLog('步骤4: voice 已白盒发送 msgId=$messageId');
 
-    // 5. 轮询断言：voice 消息渲染为语音气泡（本地回显走 core 类型分发
-    // FlyerChatAudioMessage；接收路径经 ChatMessageItem 分发为
-    // AudioMessageBuilder——两条路径任一命中即达标）
+    // 5. 轮询断言：voice 消息渲染为 IMBoy 自有 AudioMessageBuilder 语音气泡
+    //（A03 接管后唯一合法断言对象；A4 接线完成前，chat_page 的
+    // audioMessageBuilder 仍分发 FlyerChatAudioMessage，此断言在该期间
+    // 预期失败属计划内状态，接线后即转绿）
     var found = false;
     bool hasVoiceBubble(WidgetTester t) => t.any(
       find.byWidgetPredicate(
-        (w) => w is FlyerChatAudioMessage || w is AudioMessageBuilder,
+        (w) => w is AudioMessageBuilder,
         skipOffstage: false,
       ),
     );

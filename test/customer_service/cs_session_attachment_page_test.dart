@@ -5,7 +5,6 @@ import 'cs_auth_fixture.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:dio/dio.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
@@ -25,6 +24,10 @@ import 'package:imboy/modules/customer_service/presentation/cs_session_attachmen
 import 'package:imboy/modules/customer_service/presentation/cs_attachment_save.dart';
 import 'package:imboy/modules/enterprise/infrastructure/enterprise_api.dart';
 import 'package:imboy/service/storage.dart';
+import 'package:imboy/service/asset_url_resolver.dart' show S3DirectHttp;
+
+import 'cs_s3_direct_fixture.dart';
+
 import 'package:imboy/service/websocket_message_queue.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 
@@ -176,16 +179,11 @@ class AttachmentPageAdapter implements HttpClientAdapter {
     ],
   };
   ResponseBody contentResponse() {
-    final data = utf8.encode('%PDF-A');
-    return ResponseBody.fromBytes(
-      data,
-      200,
-      headers: {
-        'content-type': ['application/pdf'],
-        'content-length': ['${data.length}'],
-        'x-asset-id': [aid],
-        'x-asset-sha256': [sha256.convert(data).toString()],
-      },
+    // V3 直连（合同 B01 §1）：grant envelope + S3 直取夹具。
+    return csAssetGrantResponse(
+      aid,
+      utf8.encode('%PDF-A'),
+      mime: 'application/pdf',
     );
   }
 
@@ -265,6 +263,8 @@ Future<void> mount(
 
 void main() {
   setUp(() async {
+    installCsS3DirectFixture();
+    addTearDown(() => S3DirectHttp.adapterOverride = null);
     TestWidgetsFlutterBinding.ensureInitialized();
     authExpiryCompleted = false;
     fixtureAuthEstablished = false;

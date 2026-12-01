@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_from": {
-    "app_head": "3a5985fe9bbc02bcf908a9c82d2f772fc81f1288",
+    "app_head": "deda2b1fb7241169f59d3dc2b7d89dc6b2f8d53f",
     "backend_head": "NOT_A_GIT_REPO",
     "integration_test_count": 213,
     "lib_page_count": 174,
@@ -777,7 +777,7 @@
     {
       "id": "test:integration_test/chat/voice_render_verify_test.dart",
       "target": "integration_test/chat/voice_render_verify_test.dart",
-      "target_sha256": "247deb173ef8fd814446d0dd8e7af7e16c001d4da34a30467ff0735b234f25f9",
+      "target_sha256": "14797a46e6b691eb48aa5027250e83c3cb8ad3a5fae87941af1136aeb3130fbc",
       "sources": [
         "lib/page/chat/chat/chat_page.dart"
       ],
@@ -2320,7 +2320,7 @@
     {
       "id": "test:integration_test/r_upgrade_component_test.dart",
       "target": "integration_test/r_upgrade_component_test.dart",
-      "target_sha256": "89832e858f6610c74f7fa3faa1bdf0376586ff8124dba893b40fc313d2f4df33",
+      "target_sha256": "afc34a14177d776b251bee7aef8ebe4dda2a5bf274b8a4f6f427b39bd91e90ed",
       "sources": [],
       "dependencies": [],
       "risk": "device-readonly",

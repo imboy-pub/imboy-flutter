@@ -8,7 +8,6 @@ import 'dart:convert';
 import 'dart:ui' show ViewFocusEvent, ViewFocusState, ViewFocusDirection;
 
 import 'package:dio/dio.dart';
-import 'package:crypto/crypto.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +19,10 @@ import 'package:imboy/modules/customer_service/presentation/cs_message_bubble.da
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:imboy/component/http/http_client.dart';
+import 'package:imboy/service/asset_url_resolver.dart' show S3DirectHttp;
+
+import 'cs_s3_direct_fixture.dart';
+
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 
@@ -92,15 +95,11 @@ class _SeqAdapter implements HttpClientAdapter {
     }
     final raw = _matchRaw(options.uri.path);
     if (raw != null) {
-      return ResponseBody.fromBytes(
+      // V3 直连（合同 B01 §1）：grant envelope + S3 直取夹具。
+      return csAssetGrantResponse(
+        options.uri.path.split('/').reversed.elementAt(1),
         raw,
-        200,
-        headers: {
-          Headers.contentTypeHeader: ['text/plain'],
-          'x-asset-id': [options.uri.path.split('/').reversed.elementAt(1)],
-          'x-asset-sha256': [sha256.convert(raw).toString()],
-          'content-length': ['${raw.length}'],
-        },
+        mime: 'text/plain',
       );
     }
     final (status, body) = _match(options.uri.path);
@@ -345,6 +344,8 @@ void main() {
   });
 
   setUp(() async {
+    installCsS3DirectFixture();
+    addTearDown(() => S3DirectHttp.adapterOverride = null);
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
     // bootstrap 链路会读 flutter_secure_storage（平台通道）：无 mock 时

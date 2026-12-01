@@ -434,6 +434,15 @@ final talkRecordSpeakersProvider =
 /// 4. detach()：stop 并释放（预取量最小化，见后端声明）。
 class TalkRecordPlayerNotifier extends Notifier<TalkRecordPlayerState> {
   static const Duration renewLead = Duration(seconds: 60);
+
+  /// Range/源失败自动恢复预算（合同 B01 §3 + B4 GAP-1 修正：Garage 对过期
+  /// presigned URL 返回 400 "Date is too old"，故任意 S3 4xx 均按 URL 失效
+  /// 处理 → 重新 mint → 按当前播放位置 resume）。播放器侧拿不到 HTTP 状态，
+  /// 以「票据已进入续签/过期窗口」为失败签名（presigned TTL 120s 内的 4xx
+  /// 过期必然落此窗口）；预算按用户交互（play/seek/attach）重置，防坏源
+  /// 无限重试。撤权场景：re-mint 被服务端拒绝 → 走既定停止路径。
+  static const int _maxAutoResumeAttempts = 2;
+  int _autoResumeBudget = _maxAutoResumeAttempts;
   late TalkRecordDetailRequestFence _requests;
   StreamSubscription<TalkRecordPlayerBackendState>? _subscription;
   TalkRecordPlaybackTicket? _ticket;
@@ -527,6 +536,7 @@ class TalkRecordPlayerNotifier extends Notifier<TalkRecordPlayerState> {
     _loadedUrl = null;
     _renewal = null;
     _sourceValid = false;
+    _autoResumeBudget = _maxAutoResumeAttempts;
   }
 
   Future<void> _stopAttached() {
@@ -611,6 +621,8 @@ class TalkRecordPlayerNotifier extends Notifier<TalkRecordPlayerState> {
       await seekTo(0);
       return;
     }
+    // 用户主动交互：恢复预算重置（自动恢复仅限同一交互后的有限次数）。
+    _autoResumeBudget = _maxAutoResumeAttempts;
     final request = _requests.begin();
     final backend = _backend;
     try {
@@ -633,6 +645,8 @@ class TalkRecordPlayerNotifier extends Notifier<TalkRecordPlayerState> {
     if (state.unavailable || state.recordId.isEmpty) {
       return;
     }
+    // 用户主动交互：恢复预算重置（同 play()）。
+    _autoResumeBudget = _maxAutoResumeAttempts;
     final request = _requests.begin();
     _completed = false;
     final backend = _backend;
@@ -689,6 +703,25 @@ class TalkRecordPlayerNotifier extends Notifier<TalkRecordPlayerState> {
     }
     if (value.failed) {
       final request = _requests.begin();
+      // 失败事件自带最后已知位置（原生 errorStream 与进度流不同步）：
+      // 先并入全局播放位置，保证「按当前播放位置 resume」取点不回跳。
+      // parts 模式下 value.positionMs 为段内位置，需映射到全局。
+      final parts = _partsTicket?.parts;
+      final part = parts != null && _partIndex >= 0 && _partIndex < parts.length
+          ? parts[_partIndex]
+          : null;
+      final failedGlobalMs = part == null
+          ? value.positionMs
+          : part.offsetMs + value.positionMs;
+      if (failedGlobalMs > state.positionMs) {
+        state = state.copyWith(positionMs: failedGlobalMs);
+      }
+      if (_shouldAutoResumeAfterFailure()) {
+        // 直连合同 §3（+ GAP-1：任意 S3 4xx=URL 失效）→ 重新 mint →
+        // 按当前播放位置 resume（预算内自动，一次失败至多恢复有限次）。
+        unawaited(_autoResumeAfterSourceFailure(request));
+        return;
+      }
       state = state.copyWith(playing: false, loaded: false, failure: true);
       unawaited(_failed(request));
       return;
@@ -735,6 +768,62 @@ class TalkRecordPlayerNotifier extends Notifier<TalkRecordPlayerState> {
       await _failed(request);
     } finally {
       _movingPart = false;
+    }
+  }
+
+  /// 失败是否为「presigned URL 过期/失效」签名且预算可用：仅当当前票据
+  /// 已进入续签窗口或已过期、且确有已加载源时才自动恢复；新鲜票据上的
+  /// 失败（撤权断流/解码错误等）保持原语义（停止 + 可手动重试）。
+  bool _shouldAutoResumeAfterFailure() {
+    if (_autoResumeBudget <= 0 ||
+        _renewal != null ||
+        !_sourceValid ||
+        state.recordId.isEmpty) {
+      return false;
+    }
+    final now = DateTime.now();
+    if (_useParts) {
+      final ticket = _partsTicket;
+      return ticket != null &&
+          (ticket.isExpired(now) || ticket.needsRenew(now, renewLead));
+    }
+    final ticket = _ticket;
+    return ticket != null &&
+        (ticket.isExpired(now) || ticket.needsRenew(now, renewLead));
+  }
+
+  /// Range 失败恢复：重新 mint（服务端重验 ACL）→ 按当前播放位置热载 resume。
+  Future<void> _autoResumeAfterSourceFailure(
+    TalkRecordDetailRequest request,
+  ) async {
+    _autoResumeBudget--;
+    final backend = _backend;
+    try {
+      if (_useParts) {
+        final position = state.positionMs;
+        _partsTicket = null;
+        _partIndex = -1;
+        await _ensurePartsAt(request, backend, position);
+        if (!request.current) return;
+        state = state.copyWith(playing: true, failure: false);
+        await backend.play();
+      } else {
+        final fresh = await ref
+            .read(talkRecordPlaybackGatewayProvider)
+            .openTicket(state.recordId, positionMs: state.positionMs);
+        if (!request.current) return;
+        final position = state.positionMs;
+        if (!await _loadSource(request, backend, fresh.url, position)) {
+          return;
+        }
+        _ticket = fresh;
+        _loadedUrl = fresh.url;
+        state = state.copyWith(playing: true, loaded: true, failure: false);
+        await backend.play();
+      }
+    } on Object {
+      // re-mint 被拒（撤权 → 403/404）或恢复失败：走既定停止路径。
+      await _failed(request);
     }
   }
 

@@ -224,8 +224,28 @@ bool _uuid(String value) =>
     RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
         .hasMatch(value);
 bool _taskId(String value) => RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(value);
+
+/// V3 直连合同（B01 §1/§2）：client-audio source URL 为 S3 presigned GET
+/// （X-Amz-Signature，TTL ≤300s 且 ≤source lease——窗口上限由
+/// source_authorization.expires_at 强校验），不再固定同源 ticket 形态；
+/// 过渡期同源 ticket URL 继续接受。
 void _sourceUrl(Uri url, String origin) {
   final values = url.queryParametersAll;
+  if (values.containsKey('X-Amz-Signature')) {
+    // 直连 presigned：https、无 userInfo/fragment、host 非空、签名参数齐全。
+    final signed =
+        (values['X-Amz-Algorithm']?.length == 1 &&
+        (values['X-Amz-Credential']?.every((v) => v.isNotEmpty) ?? false) &&
+        (values['X-Amz-Signature']?.every((v) => v.isNotEmpty) ?? false));
+    if (url.scheme != 'https' ||
+        url.host.isEmpty ||
+        url.userInfo.isNotEmpty ||
+        url.hasFragment ||
+        !signed) {
+      throw _invalid();
+    }
+    return;
+  }
   if (url.scheme != 'https' ||
       url.origin != origin ||
       url.userInfo.isNotEmpty ||

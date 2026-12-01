@@ -671,7 +671,10 @@ class WorkspaceApi extends HttpClient {
         !row.containsKey('url');
   }
 
-  Future<String> attachmentUrl(
+  /// V3 直连签发载荷（合同 B01 §1）：`{url, expires_at, method}`。
+  /// `expiresAtSec` 为 unix 秒；载荷无该键时为 null（客户端按 scope 缓存
+  /// 上限兜底）。
+  Future<(String, int?)> attachmentGrant(
     EntityId workspaceId,
     EntityId attachmentId,
   ) async {
@@ -683,8 +686,28 @@ class WorkspaceApi extends HttpClient {
     if (url is! String || url.isEmpty) {
       throw const WorkspaceApiException(502, 'Invalid attachment URL');
     }
-    return url;
+    int? expiresAtSec;
+    final raw = payload['expires_at'];
+    if (raw is int && raw > 0) {
+      expiresAtSec = raw.abs() < 1000000000000 ? raw : raw ~/ 1000;
+    } else if (raw is String) {
+      final asInt = int.tryParse(raw);
+      if (asInt != null && asInt > 0) {
+        expiresAtSec = asInt.abs() < 1000000000000 ? asInt : asInt ~/ 1000;
+      } else {
+        final parsed = DateTime.tryParse(raw);
+        if (parsed != null) {
+          expiresAtSec = parsed.millisecondsSinceEpoch ~/ 1000;
+        }
+      }
+    }
+    return (url, expiresAtSec);
   }
+
+  Future<String> attachmentUrl(
+    EntityId workspaceId,
+    EntityId attachmentId,
+  ) async => (await attachmentGrant(workspaceId, attachmentId)).$1;
 
   Map<String, dynamic> _ensureOk(IMBoyHttpResponse resp) {
     if (!resp.ok) {
