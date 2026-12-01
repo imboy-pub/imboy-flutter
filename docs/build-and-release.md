@@ -163,6 +163,65 @@ evidence, and terminal `Error running pod install`. The existing three-attempt
 mixed failures. Podfile, lockfile, source settings and arguments stay intact;
 successful configuration still requires the subsequent full iOS Release build.
 
+### 本机 macOS / iOS 真机签名（个人团队 7 天有效期）
+
+个人团队（如 `JUYGWVJJ4C`）的描述文件 **7 天过期**，且 iOS 主 App、ShareExtension、
+macOS 三类各自独立过期。过期后构建会以一条极易误读的方式失败：
+
+```
+warning: no rule to process file '.../photo_manager-3.12.0/.../PrivacyInfo.xcprivacy' ...
+** BUILD FAILED **
+```
+
+这条 `PrivacyInfo.xcprivacy` 警告是 **photo_manager 3.12.0 podspec 的已知噪声**
+（`source_files` 通配把 `Resources/` 也纳入编译源），与失败无关。真错在同一条日志的
+上一行：
+
+```
+error: No profiles for 'pub.imboy.app' were found: Xcode couldn't find any
+Mac App Development provisioning profiles matching 'pub.imboy.app'
+```
+
+失败发生在依赖图规划阶段——**一个文件都没编译**，所以它不会是代码或依赖问题。
+判据：加 `CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO` 能构建成功，即纯签名问题。
+
+**不要**退回 ad-hoc 签名（`CODE_SIGN_IDENTITY = "-"`）来绕过：`af39c3969` 已实测，
+无 profile 时产物缺 `application-identifier` / `keychain-access-groups`，
+`flutter_secure_storage` 走 data-protection keychain 返回 `errSecMissingEntitlement(-34018)`，
+登录写 token 直接失败。同理，只删 `keychain-access-groups` 授权项虽然能免 profile 通过
+签名（本地已实测 BUILD SUCCEEDED），但核对产物授权列表后确认其中**没有**
+`application-identifier`——即与上述缺陷的前提相同。该路径未做运行时登录验证，
+不作为可用方案。
+
+修法（一次 GUI 操作，之后 IDE 与 CLI 都能用）：
+
+1. Xcode → Settings → Accounts，确认 Apple ID 已登录且无 “Sign in again”。
+   CLI 的 `xcodebuild ... -allowProvisioningUpdates` 若报 `No Accounts: Add a new
+   account in Accounts settings.`，就是该会话对 xcodebuild 不可用，必须先在 GUI 里恢复。
+2. 打开 `macos/Runner.xcworkspace` → Runner target → Signing & Capabilities，
+   确认 Team = 个人团队、勾选 Automatically manage signing；Xcode 会自动补
+   `Mac App Development: pub.imboy.app`。iOS 侧同理（含 ShareExtension target）。
+3. 回 IDE 直接跑。校验：`codesign -dv <产物>.app` 应显示
+   `Identifier=pub.imboy.app` 与 `TeamIdentifier=JUYGWVJJ4C`。
+
+已安装描述文件一览（排查时先看这张表里缺哪类）：
+
+```bash
+for f in ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/*; do
+  security cms -D -i "$f" 2>/dev/null \
+    | plutil -extract Name raw - 2>/dev/null
+done
+# macOS 需要 "Mac App Development: pub.imboy.app"；
+# 只有 "Mac Catalyst Team Provisioning Profile" 不算（原生 macOS 目标用不上）。
+```
+
+The `PrivacyInfo.xcprivacy` warning is noise from the photo_manager podspec; the real
+error is the missing `Mac App Development` profile on the line above it. Do not fall
+back to ad-hoc signing — without a profile the app loses `application-identifier` and
+`keychain-access-groups`, and secure storage fails with `errSecMissingEntitlement`
+(-34018), which breaks login (see `af39c3969`). Re-authorize the Apple ID in Xcode,
+then let Signing & Capabilities regenerate the profile.
+
 ## Web Shell 验证
 
 ```bash
