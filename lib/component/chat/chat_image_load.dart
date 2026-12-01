@@ -35,7 +35,6 @@ class _ChatImageLoadState extends State<ChatImageLoad> {
   late final AuthSessionScope _session;
   late final int _cacheGeneration;
   late ImageProvider<Object> _provider;
-  bool _awaitingConfirmation = false;
   bool _failed = false;
   bool _retryConsumed = false;
   int _retryEpoch = 0;
@@ -46,18 +45,7 @@ class _ChatImageLoadState extends State<ChatImageLoad> {
     _owner = AccountLocalTaskOwner.capture();
     _session = authSessionReader.current;
     _cacheGeneration = IMBoyCacheManager().generationFor(_owner);
-    _observePendingMessage();
     _provider = widget.imageProviderFactory();
-  }
-
-  void _observePendingMessage() {
-    // A reopened failed message can be retried with the same ID and source.
-    // Its UI may receive the ACK without an intermediate sending update.
-    if (widget.message.authorId == _owner.uid &&
-        (widget.message.status == MessageStatus.sending ||
-            widget.message.status == MessageStatus.error)) {
-      _awaitingConfirmation = true;
-    }
   }
 
   bool get _confirmed => const {
@@ -76,21 +64,18 @@ class _ChatImageLoadState extends State<ChatImageLoad> {
   @override
   void didUpdateWidget(ChatImageLoad oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _observePendingMessage();
     _retryAfterConfirmation();
   }
 
   void _retryAfterConfirmation() {
-    if (!_awaitingConfirmation ||
-        !_failed ||
-        !_confirmed ||
-        _retryConsumed ||
-        !_current) {
+    if (!_failed || !_confirmed || _retryConsumed || !_current) {
       return;
     }
     _retryConsumed = true;
     // The first grant can precede the group message's server anchor. Either
-    // the failure or the trusted ACK can arrive first; neither sends a message.
+    // the failure or the trusted ACK can arrive first. A remounted bubble may
+    // only see the ACK while inheriting that pending image stream. Reloading
+    // the failed preview never sends another message.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_reloadConfirmedImage());
     });

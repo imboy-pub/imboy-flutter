@@ -399,26 +399,73 @@ void main() {
     });
   }
 
-  testWidgets('ACK before the pending grant fails still recovers once', (
-    tester,
-  ) async {
-    final firstLoad = Completer<ImageInfo>();
-    final provider = _AckImageProvider(image, firstLoad: firstLoad);
-    final sending = _msg().copyWith(status: MessageStatus.sending);
-    ImageProvider<Object> factory(ImageMessage _) => provider;
-    await tester.pumpWidget(_host(sending, factory));
-    provider.authorized = true;
-    await tester.pumpWidget(
-      _host(sending.copyWith(status: MessageStatus.sent), factory),
+  for (final remount in [false, true]) {
+    testWidgets('ACK before pending failure recovers once (remount=$remount)', (
+      tester,
+    ) async {
+      final firstLoad = Completer<ImageInfo>();
+      final provider = _AckImageProvider(image, firstLoad: firstLoad);
+      final sending = _msg().copyWith(status: MessageStatus.sending);
+      ImageProvider<Object> factory(ImageMessage _) => provider;
+      await tester.pumpWidget(_host(sending, factory));
+      if (remount) {
+        final state = _imageState(tester);
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(state.mounted, isFalse);
+      }
+      provider.authorized = true;
+      await tester.pumpWidget(
+        _host(sending.copyWith(status: MessageStatus.sent), factory),
+      );
+      expect(provider.loadCount, 1, reason: 'reuse the pre-ACK pending stream');
+      firstLoad.completeError(ImageNotFoundException('403'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(provider.loadCount, 2);
+      expect(provider.evictions, 1);
+      expect(find.byIcon(CupertinoIcons.photo), findsNothing);
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final message in [
+    _msg(),
+    _msg().copyWith(status: MessageStatus.sending),
+    _msg().copyWith(status: MessageStatus.error),
+    _msg().copyWith(authorId: 'other', status: MessageStatus.sent),
+  ]) {
+    testWidgets(
+      'no preview retry for ${message.authorId}/${message.status}',
+      (tester) async {
+        final provider = _AckImageProvider(image);
+        await tester.pumpWidget(_host(message, (_) => provider));
+        await tester.pump();
+        await tester.pump();
+        expect(provider.loadCount, 1);
+        expect(provider.evictions, 0);
+        expect(find.byIcon(CupertinoIcons.photo), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
     );
-    expect(provider.loadCount, 1);
-    firstLoad.completeError(ImageNotFoundException('403'));
+  }
+
+  testWidgets('a confirmed failure retries only once', (tester) async {
+    final provider = _AckImageProvider(image);
+    final sent = _msg().copyWith(status: MessageStatus.sent);
+    ImageProvider<Object> factory(ImageMessage _) => provider;
+    await tester.pumpWidget(_host(sent, factory));
     await tester.pump();
     await tester.pump();
     await tester.pump();
+    for (final status in [MessageStatus.delivered, MessageStatus.seen]) {
+      await tester.pumpWidget(_host(sent.copyWith(status: status), factory));
+      await tester.pump();
+    }
     expect(provider.loadCount, 2);
     expect(provider.evictions, 1);
-    expect(find.byIcon(CupertinoIcons.photo), findsNothing);
+    expect(find.byIcon(CupertinoIcons.photo), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -470,25 +517,27 @@ void main() {
     });
   }
 
-  testWidgets('ACK does not retry an attachment integrity failure', (
-    tester,
-  ) async {
-    final provider = _AckImageProvider(
-      image,
-      failure: AttachmentOpenException('integrity check failed'),
-    );
-    final sending = _msg().copyWith(status: MessageStatus.sending);
-    ImageProvider<Object> factory(ImageMessage _) => provider;
-    await tester.pumpWidget(_host(sending, factory));
-    await tester.pump();
-    await tester.pumpWidget(
-      _host(sending.copyWith(status: MessageStatus.sent), factory),
-    );
-    await tester.pump();
-    expect(provider.loadCount, 1);
-    expect(provider.evictions, 0);
-    expect(find.byIcon(CupertinoIcons.photo), findsOneWidget);
-  });
+  for (final failure in [
+    AttachmentOpenException('integrity check failed'),
+    const AccountLocalTaskCancelledException(),
+    const MediaCacheCleanupException(),
+  ]) {
+    testWidgets('ACK does not retry ${failure.runtimeType}', (tester) async {
+      final provider = _AckImageProvider(image, failure: failure);
+      final sending = _msg().copyWith(status: MessageStatus.sending);
+      ImageProvider<Object> factory(ImageMessage _) => provider;
+      await tester.pumpWidget(_host(sending, factory));
+      await tester.pump();
+      await tester.pumpWidget(
+        _host(sending.copyWith(status: MessageStatus.sent), factory),
+      );
+      await tester.pump();
+      expect(provider.loadCount, 1);
+      expect(provider.evictions, 0);
+      expect(find.byIcon(CupertinoIcons.photo), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   test(
     'a failed production provider permits a fresh gallery authorization',
