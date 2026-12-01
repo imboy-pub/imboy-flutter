@@ -266,10 +266,10 @@ class BuildDownloadRetryTest(unittest.TestCase):
     def test_pub_curl56_reset_requires_full_truncation_chain(self):
         incomplete = (
             GIT_CURL56_RESET_ERROR.replace(
-                'error: 3436 bytes of body are still expected\\n', ''),
-            GIT_CURL56_RESET_ERROR.replace('fatal: early EOF\\n', ''),
+                'error: 3436 bytes of body are still expected\n', ''),
+            GIT_CURL56_RESET_ERROR.replace('fatal: early EOF\n', ''),
             GIT_CURL56_RESET_ERROR.replace(
-                'fatal: fetch-pack: invalid index-pack output\\n', ''),
+                'fatal: fetch-pack: invalid index-pack output\n', ''),
         )
         for target in DEPENDENCY_STEPS:
             for error in incomplete:
