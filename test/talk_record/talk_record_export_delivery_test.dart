@@ -122,6 +122,80 @@ void main() {
       await expectLater(deliver(service), throwsA(anything));
     }
   });
+  group('V3 direct presigned export (credentials omit)', () {
+    const directUrl =
+        'https://s3.example.test/bucket/tr/export.txt'
+        '?X-Amz-Algorithm=AWS4-HMAC-SHA256'
+        '&X-Amz-Credential=ak%2F20261130%2Fgarage%2Fs3%2Faws4_request'
+        '&X-Amz-Signature=beef';
+    Future<TalkRecordExportSaveResult> deliverDirect(
+      TalkRecordExportDelivery service,
+    ) => service.deliver(
+      url: directUrl,
+      recordId: '1',
+      exportId: '2',
+      extension: 'txt',
+      owner: service.account,
+      isCurrent: () => true,
+    );
+
+    test(
+      'presigned URL goes through the credential-free direct fetch',
+      () async {
+        final seenUrls = <String>[];
+        var legacyCalls = 0;
+        final service = TalkRecordExportDelivery(
+          account: () => owner,
+          // 直连通道：URL 原样直达，无 scopedPath 改写、无 JWT 链。
+          directFetch: (url) async {
+            seenUrls.add(url);
+            return ResponseBody.fromString('直连导出\n', 200);
+          },
+          fetch: (_) async {
+            legacyCalls++;
+            return ResponseBody.fromString('legacy', 200);
+          },
+          save: ({required fileName, required bytes, required mimeType}) async {
+            expect(utf8.decode(bytes), '直连导出\n');
+            return Uri.file('/synthetic/direct.txt');
+          },
+        );
+        expect(await deliverDirect(service), TalkRecordExportSaveResult.saved);
+        expect(seenUrls, [directUrl]);
+        expect(legacyCalls, 0);
+      },
+    );
+
+    test('non-200 on the direct channel never invokes save', () async {
+      for (final code in [400, 403, 410]) {
+        final service = TalkRecordExportDelivery(
+          account: () => owner,
+          directFetch: (_) async => ResponseBody.fromString('gone', code),
+          save: ({required fileName, required bytes, required mimeType}) async {
+            fail('save invoked');
+          },
+        );
+        await expectLater(deliverDirect(service), throwsA(anything));
+      }
+    });
+
+    test('legacy ticket URL still uses the authenticated fetch', () async {
+      var directCalls = 0;
+      final service = TalkRecordExportDelivery(
+        account: () => owner,
+        directFetch: (_) async {
+          directCalls++;
+          return ResponseBody.fromString('x', 200);
+        },
+        fetch: (_) async => ResponseBody.fromString('legacy', 200),
+        save: ({required fileName, required bytes, required mimeType}) async =>
+            Uri.file('/synthetic/legacy.txt'),
+      );
+      expect(await deliver(service), TalkRecordExportSaveResult.saved);
+      expect(directCalls, 0);
+    });
+  });
+
   test('account change during fetch prevents native save', () async {
     var account = owner;
     final service = TalkRecordExportDelivery(

@@ -1,9 +1,15 @@
-/// Same-origin, current-account requests for the JWT-protected media gateway.
+/// Controlled-playback source resolution (V3: direct S3 presigned GET or
+/// legacy same-origin ticket during transition).
+///
+/// 合同 B01 §3：S3 直连请求一律无凭据（不发 JWT/Cookie/visit token/业务
+/// Authorization；`credentials: 'omit'`）——presigned URL 自带 SigV4 鉴权。
+/// 同源 ticket 形态（过渡期）仍走设备签名 + 当前 JWT。
 library;
 
 import 'package:imboy/component/http/http_client.dart' show defaultHeaders;
 import 'package:imboy/config/const.dart' show Keys;
 import 'package:imboy/config/env.dart';
+import 'package:imboy/service/assets.dart' show AssetsService;
 import 'package:imboy/store/repository/user_repo_local.dart';
 
 class TalkRecordPlaybackRequest {
@@ -30,6 +36,35 @@ Uri talkRecordPlaybackUri(String input, Uri base, {String? recordId}) {
     throw StateError('Invalid controlled playback endpoint');
   }
   return uri;
+}
+
+/// V3 直连形态校验：S3 presigned GET URL（X-Amz-Signature 查询签名）。
+///
+/// 仅接受 https（http 限 localhost/127.0.0.1 本地联调）；拒绝 userInfo/
+/// fragment/空 host。presigned 自带签名鉴权，消费方**不得**附加任何凭据头。
+Uri talkRecordDirectUri(String input) {
+  final uri = Uri.tryParse(input);
+  if (uri == null ||
+      !AssetsService.isPresignedUrl(input) ||
+      !{'http', 'https'}.contains(uri.scheme) ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasFragment ||
+      (uri.scheme != 'https' &&
+          uri.host != 'localhost' &&
+          uri.host != '127.0.0.1')) {
+    throw StateError('Invalid direct playback endpoint');
+  }
+  return uri;
+}
+
+/// playback/parts 源 URL 统一校验：presigned 直连或同源 ticket 二选一，
+/// 其余一律拒绝。
+Uri validateTalkRecordSourceUrl(String input, Uri base, {String? recordId}) {
+  if (AssetsService.isPresignedUrl(input)) {
+    return talkRecordDirectUri(input);
+  }
+  return talkRecordPlaybackUri(input, base, recordId: recordId);
 }
 
 class TalkRecordPlaybackRequestResolver {
@@ -73,6 +108,11 @@ class TalkRecordPlaybackRequestResolver {
       throw StateError('Playback account changed');
     }
     _boundAccount = account;
+    // V3 直连：presigned S3 GET 无凭据（空头；credentials omit 合同 §3）。
+    if (AssetsService.isPresignedUrl(url)) {
+      final uri = talkRecordDirectUri(url);
+      return TalkRecordPlaybackRequest(uri, const <String, String>{});
+    }
     final uri = talkRecordPlaybackUri(url, baseUri());
     final headers = await authenticationHeaders();
     if (account != accountKey || accountId().isEmpty) {

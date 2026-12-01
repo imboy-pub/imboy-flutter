@@ -85,6 +85,84 @@ void main() {
     await expectLater(resolver.resolve(path), throwsStateError);
   });
 
+  group('V3 direct presigned (credentials omit)', () {
+    const directUrl =
+        'https://s3.example.test/bucket/u9/file_9_z/a.aac'
+        '?X-Amz-Algorithm=AWS4-HMAC-SHA256'
+        '&X-Amz-Credential=ak%2F20261130%2Fgarage%2Fs3%2Faws4_request'
+        '&X-Amz-Signature=cafe';
+
+    test('presigned URL loads without any authentication headers', () async {
+      var authCalls = 0;
+      final resolver = TalkRecordPlaybackRequestResolver(
+        baseUri: () => base,
+        accountId: () => '700001',
+        authenticationHeaders: () async {
+          authCalls++;
+          return {'authorization': 'never-attached'};
+        },
+      );
+      final request = await resolver.resolve(directUrl);
+      // 直连合同 B01 §3：S3 fetch 无凭据——不发 JWT/Cookie/业务头。
+      expect(request.headers, isEmpty);
+      expect(request.uri.host, 's3.example.test');
+      expect(request.uri.queryParameters['X-Amz-Signature'], 'cafe');
+      // 与同源 ticket 不同：根本不取认证头。
+      expect(authCalls, 0);
+    });
+
+    test(
+      'presigned URL still fails closed on account change/anonymous',
+      () async {
+        var uid = '';
+        final resolver = TalkRecordPlaybackRequestResolver(
+          baseUri: () => base,
+          accountId: () => uid,
+          authenticationHeaders: () async => {},
+        );
+        await expectLater(resolver.resolve(directUrl), throwsStateError);
+        uid = '700001';
+        expect((await resolver.resolve(directUrl)).headers, isEmpty);
+      },
+    );
+
+    test('malformed presigned (http non-local / fragment) is denied', () async {
+      final resolver = TalkRecordPlaybackRequestResolver(
+        baseUri: () => base,
+        accountId: () => '700001',
+        authenticationHeaders: () async => {'authorization': 'x'},
+      );
+      await expectLater(
+        resolver.resolve(
+          'http://s3.example.test/bucket/a?X-Amz-Algorithm=AWS4-HMAC-SHA256'
+          '&X-Amz-Credential=c&X-Amz-Signature=d',
+        ),
+        throwsStateError,
+      );
+    });
+
+    test(
+      'validateTalkRecordSourceUrl accepts presigned or legacy ticket only',
+      () {
+        expect(
+          validateTalkRecordSourceUrl(directUrl, base).host,
+          's3.example.test',
+        );
+        expect(
+          validateTalkRecordSourceUrl(path, base, recordId: '800001').host,
+          'api.example.test',
+        );
+        expect(
+          () => validateTalkRecordSourceUrl(
+            'https://api.example.test/other',
+            base,
+          ),
+          throwsStateError,
+        );
+      },
+    );
+  });
+
   test('anonymous and missing token requests fail closed', () async {
     var uid = '';
     final resolver = TalkRecordPlaybackRequestResolver(
