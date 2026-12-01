@@ -23,7 +23,7 @@ enum LegacyUploadRecoveryKind {
   channel,
   moment,
   unknown,
- }
+}
 
 class LegacyUploadRecoveryEntry {
   const LegacyUploadRecoveryEntry({
