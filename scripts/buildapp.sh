@@ -477,8 +477,9 @@ echo "$WORKTREE" > "$LOCK_DIR/last_worktree"
 SRC_COMMIT="$(git -C "$FLUTTER_ROOT" rev-parse HEAD)"
 git -C "$FLUTTER_ROOT" worktree add --detach "$WORKTREE" "$SRC_COMMIT" >/dev/null
 info "isolated worktree: $WORKTREE (from $SRC_COMMIT)"
-# flutter_chat_ui is vendored in plugin/flutter_ui_vendor (submodule retired
-# 2026-11-28): path dependencies resolve without any submodule init.
+# All Flutter UI/chat packages come from pub.dev or the imboy gitee forks
+# (submodule and plugin/flutter_ui_vendor retired 2026-12-01): dependency
+# resolution needs no submodule init and no local vendor tree.
 # test-only determinism hook: hold the run inside the isolated phase so
 # SIGINT/SIGTERM recovery can be exercised deterministically (see case 15).
 # The sleep runs in a background subshell and we wait on it with the `wait`

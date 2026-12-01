@@ -7,6 +7,7 @@ import 'package:cupertino_ui/cupertino_ui.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:imboy/component/ui/app_loading.dart';
+import 'package:imboy/component/ui/legacy_material_bridge.dart';
 import 'package:imboy/modules/talk_record/presentation/talk_record_recording_host.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -453,13 +454,19 @@ class _IMBoyAppState extends ConsumerState<IMBoyApp> {
           // CupertinoPageScaffold 迁移后页面缺 Material 祖先，Text 无显式
           // 样式时回退到框架黄色双下划线兜底样式。透明 Material 在导航器之上
           // 恢复全局 DefaultTextStyle/Material 祖先，无视觉影响。
-          builder: (context, child) => AppLoading.init()(
-            context,
-            Material(
-              type: MaterialType.transparency,
-              child: TalkRecordRecordingHost(
-                navigatorKey: navigatorKey,
-                child: child ?? const SizedBox.shrink(),
+          //
+          // LegacyMaterialBridge 必须在最外层：Flutter 3.50 仍有第三方包按旧口径
+          // 引用 `package:flutter/material.dart`，与 material_ui 同名不同类型，
+          // 需要同类型祖先（Material / MaterialLocalizations）才能工作。
+          builder: (context, child) => LegacyMaterialBridge(
+            child: AppLoading.init()(
+              context,
+              Material(
+                type: MaterialType.transparency,
+                child: TalkRecordRecordingHost(
+                  navigatorKey: navigatorKey,
+                  child: child ?? const SizedBox.shrink(),
+                ),
               ),
             ),
           ),

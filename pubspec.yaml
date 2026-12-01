@@ -30,7 +30,7 @@ dependencies:
   flutter_screenutil: ^5.9.3    # Screen adaptation utility
   octo_image: ^2.1.1              # Multi-purpose Flutter image widget
   flutter_svg: ^2.2.4             # SVG rendering support
-  flutter_easyloading: ^4.0.0     # Toast/loading widgets (updated: 3.0.5 → 4.0.0)
+  flutter_easyloading: ^4.0.2     # Toast/loading widgets (hosted latest)
   flutter_native_splash: ^2.4.7    # Splash screen generation utility
 
   # ┌─────────────────────────────────────────────────────────────────┐
@@ -84,8 +84,15 @@ dependencies:
   # ┌─────────────────────────────────────────────────────────────────┐
   # │ 📷 Media & Camera                                               │
   # └─────────────────────────────────────────────────────────────────┘
-  wechat_assets_picker: ^10.1.1     # Asset picker for photos/videos (album)
-  wechat_camera_picker: ^4.5.0      # 原生相机取景界面（拍照/录像），移动端唯一相机拍摄入口
+  wechat_assets_picker:
+    git:
+      url: https://gitee.com/imboy-tripartite-deps/flutter_wechat_assets_picker.git
+      ref: leeyi
+  wechat_camera_picker:
+    git:
+      url: https://gitee.com/imboy-tripartite-deps/flutter_wechat_camera_picker.git
+      ref: leeyi
+  wechat_picker_library: any          # 源由 dependency_overrides 固定到 fork
   camera: ^0.12.1                    # 官方相机 API（拍摄页仅用此包的接口编码）
   camera_desktop: 2.0.0              # 桌面(macOS/Windows/Linux)相机平台实现：实现官方
                                      # camera_platform_interface，AVFoundation 后端；
@@ -133,7 +140,7 @@ dependencies:
 
   emoji_picker_flutter: ^4.5.4       # Emoji picker integration
   highlight_text: ^1.8.0            # Text highlighting support
-  flutter_markdown_plus: ^1.0.7      # Markdown rendering (replaces flutter_markdown)
+  flutter_markdown_plus: ^1.0.12     # Markdown rendering (replaces flutter_markdown)
 
   # ┌─────────────────────────────────────────────────────────────────┐
   # 📋 Lists & Navigation                                            │
@@ -143,7 +150,7 @@ dependencies:
       url: https://gitee.com/imboy-tripartite-deps/azlistview.git
       ref: leeyi
   easy_refresh: ^4.0.0               # Pull-to-refresh functionality (updated: 3.4.0 → 3.5.1)
-  flutter_slidable: ^4.0.3           # Slidable list items with actions
+  flutter_slidable: ^5.2.0           # Slidable list items with actions
 
   # ┌─────────────────────────────────────────────────────────────────┐
   # 📍 Maps & Location                                               │
@@ -230,7 +237,10 @@ dependencies:
   # └─────────────────────────────────────────────────────────────────┘
   lpinyin: ^2.0.3                    # Chinese pinyin conversion
   intl: ^0.20.2                      # Internationalization utilities
-  feedback: ^3.2.0                   # Feedback collection UI
+  feedback:
+    git:
+      url: https://gitee.com/imboy-tripartite-deps/feedback.git
+      ref: leeyi
 
   # ┌─────────────────────────────────────────────────────────────────┐
   # 🏗️ State Management & Navigation                                   │
@@ -288,38 +298,19 @@ dependency_overrides:
   # 与 win32 5.x pin 同命运：待 file_picker 迁移 6.x 后统一解锁。
   win32_registry: ^3.0.0
 
-  # ┌─ Local Plugin Overrides ──────────────────────────────────────────┐
-  # Flyer Chat 11 个 path override 已随 vendor 退出删除（A02/FCH-20261130-V3）：
-  # 8 个包（flutter_chat_core / flutter_chat_ui / cross_cache / flyer_chat_file /
-  # image / system / text / text_stream）改用 dependencies 段的 hosted 精确 pin；
-  # audio / video / location 三个包整体移除，由 IMBoy 自有 Builder 承接。
-  # 以下 12 个非 Flyer vendor override 保留不动。
-  # Locked upstream sources with only the required standalone UI migration.
-  # Provenance, licenses and removal criteria: docs/dependencies/flutter-ui-migration.md.
-  flutter_markdown_plus:
-    path: plugin/flutter_ui_vendor/flutter_markdown_plus
-  flutter_easyloading:
-    path: plugin/flutter_ui_vendor/flutter_easyloading
-  feedback:
-    path: plugin/flutter_ui_vendor/feedback
-  intl_phone_number_input:
-    path: plugin/flutter_ui_vendor/intl_phone_number_input
-  wechat_assets_picker:
-    path: plugin/flutter_ui_vendor/wechat_assets_picker
-  wechat_camera_picker:
-    path: plugin/flutter_ui_vendor/wechat_camera_picker
+  # ┌─ Gitee fork overrides ────────────────────────────────────────────┐
+  # 3 个带 mounted 守卫（+ 其共享基础库）的包，vendor 补丁不随 hosted 迁移，
+  # 因此走 imboy-tripartite-deps 的 fork（分支 leeyi）。
   wechat_picker_library:
-    path: plugin/flutter_ui_vendor/wechat_picker_library
-  extended_image:
-    path: plugin/flutter_ui_vendor/extended_image
-  emoji_picker_flutter:
-    path: plugin/flutter_ui_vendor/emoji_picker_flutter
-  flutter_slidable:
-    path: plugin/flutter_ui_vendor/flutter_slidable
-  highlight_text:
-    path: plugin/flutter_ui_vendor/highlight_text
-  flutter_rating_bar:
-    path: plugin/flutter_ui_vendor/flutter_rating_bar
+    git:
+      url: https://gitee.com/imboy-tripartite-deps/flutter_wechat_picker_library.git
+      ref: leeyi
+
+  # ┌─ Local Plugin Overrides ──────────────────────────────────────────┐
+  # 2026-12-01：12 个 UI 第三方包的 path override 全部退役，改用 pub.dev
+  # hosted 最新稳定版 + 4 个 gitee fork（见 docs/dependencies/
+  # flutter-ui-migration.md）。plugin/flutter_ui_vendor/ 已整目录删除；
+  # 历史补丁只保留在 git 历史与 fork 仓库里。
 
 
 #  characters: ^1.4.0
@@ -393,8 +384,9 @@ dev_dependencies:
   camera_platform_interface: any
   url_launcher_platform_interface: any
   video_player_platform_interface: any
+  # 传递引入（无 lib/ 直引），此处按本仓惯例做精确锁版；原 path 覆盖随
+  # 2026-12-01 迁移退役，改由 pub.dev 解析。
   extended_image: ^10.1.0
-  wechat_picker_library: ^1.0.7
   connectivity_plus_platform_interface: any
   url_launcher_web: any
   test_api: any

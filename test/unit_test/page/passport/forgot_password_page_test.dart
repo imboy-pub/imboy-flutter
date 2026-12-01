@@ -1,5 +1,8 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+// 电话输入插件（pub.dev 版）内部仍是 legacy TextField，这里按 legacy 类型定位。
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as legacy;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -199,7 +202,7 @@ void main() {
         await tester.enterText(
           find.descendant(
             of: find.byType(PhoneInputWidget),
-            matching: find.byType(TextField),
+            matching: find.byType(legacy.TextField),
           ),
           '13800000001',
         );

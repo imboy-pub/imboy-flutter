@@ -9,10 +9,16 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:highlight_text/highlight_text.dart';
 import 'package:material_ui/material_ui.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as legacy;
+import 'package:imboy/component/ui/legacy_material_bridge.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-// The root deliberately supplies only the public, extracted UI libraries.
-// Legacy Theme/Material/localization wrappers would hide the integration fault.
+// 2026-12-01：12 个第三方包改回 pub.dev hosted 后，它们仍按 legacy
+// `package:flutter/material.dart` 口径构建控件，因此 root 必须提供
+// `LegacyMaterialBridge`（legacy Theme/Material/Localizations 作用域），
+// 否则控件会因缺少同类型祖先直接抛 "No Material widget found"。
+// 断言也因此需要按 legacy 类型定位这些包的内部控件。
 Widget _newUiRoot(Widget child, ThemeData theme) {
   return ProviderScope(
     child: MaterialApp(
@@ -24,6 +30,8 @@ Widget _newUiRoot(Widget child, ThemeData theme) {
         GlobalCupertinoLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
       ],
+      builder: (context, child) =>
+          LegacyMaterialBridge(child: child ?? const SizedBox.shrink()),
       home: Scaffold(
         body: Center(child: SizedBox(width: 360, child: child)),
       ),
@@ -50,8 +58,8 @@ ThemeData _theme(Brightness brightness) {
 }
 
 List<CategoryEmoji> _emojiFixture(Locale locale) => const [
-  CategoryEmoji(Category.smileys, [Emoji('😀', 'smile')]),
-  CategoryEmoji(Category.animals, [Emoji('🐱', 'cat')]),
+  CategoryEmoji(Category.SMILEYS, [Emoji('😀', 'smile')]),
+  CategoryEmoji(Category.ANIMALS, [Emoji('🐱', 'cat')]),
 ];
 
 void main() {
@@ -75,8 +83,8 @@ void main() {
                 emojiSet: _emojiFixture,
                 locale: Locale('zh', 'CN'),
                 categoryViewConfig: CategoryViewConfig(
-                  initCategory: Category.smileys,
-                  recentTabBehavior: RecentTabBehavior.none,
+                  initCategory: Category.SMILEYS,
+                  recentTabBehavior: RecentTabBehavior.NONE,
                 ),
                 emojiViewConfig: EmojiViewConfig(columns: 4),
                 skinToneConfig: SkinToneConfig(enabled: false),
@@ -88,12 +96,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.byType(TabBar), findsOneWidget);
-        final tabContext = tester.element(find.byType(TabBar));
+        expect(find.byType(legacy.TabBar), findsOneWidget);
+        final tabContext = tester.element(find.byType(legacy.TabBar));
         expect(Theme.of(tabContext).brightness, brightness);
         expect(MaterialLocalizations.of(tabContext).closeButtonTooltip, '关闭');
 
-        await tester.tap(find.byType(Tab).last);
+        await tester.tap(find.byType(legacy.Tab).last);
         await tester.pumpAndSettle();
         await tester.tap(find.text('🐱'));
         await tester.pumpAndSettle();
@@ -102,8 +110,8 @@ void main() {
         await tester.tap(find.byType(SearchButton));
         await tester.pumpAndSettle();
         expect(find.byType(DefaultSearchView), findsOneWidget);
-        expect(find.byType(TextField), findsOneWidget);
-        await tester.enterText(find.byType(TextField), 'smile');
+        expect(find.byType(legacy.TextField), findsOneWidget);
+        await tester.enterText(find.byType(legacy.TextField), 'smile');
         await tester.pumpAndSettle();
         expect(find.text('😀'), findsOneWidget);
         expect(find.text('🐱'), findsNothing);

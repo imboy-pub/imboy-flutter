@@ -147,20 +147,27 @@ class _MessageSearchPageState extends ConsumerState<MessageSearchPage> {
     final t = context.t;
     _updateHighlightWords(state.currentQuery);
     return CupertinoPageScaffold(
-      child: SafeArea(
-        child: Column(
-          children: [
-            _buildSearchBar(context, state, t),
-            if (_ownerActive && state.currentQuery.isNotEmpty)
-              _buildFilterBar(context, state, t),
-            if (_ownerActive && widget.conversationTitle != null)
-              _buildScopeHint(context, state, t),
-            Expanded(
-              child: _ownerActive
-                  ? _buildContent(context, state, t)
-                  : const SizedBox.shrink(),
-            ),
-          ],
+      // 页面根是 CupertinoPageScaffold，它**不提供** Material 祖先；而搜索栏用的是
+      // material_ui 的 `TextField` / `IconButton`，二者都要求同类型 `Material`
+      // 祖先，否则直接抛 “No Material widget found ... LookupBoundary” 崩溃。
+      // 这里补一层透明 Material，视觉零影响。
+      child: Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          child: Column(
+            children: [
+              _buildSearchBar(context, state, t),
+              if (_ownerActive && state.currentQuery.isNotEmpty)
+                _buildFilterBar(context, state, t),
+              if (_ownerActive && widget.conversationTitle != null)
+                _buildScopeHint(context, state, t),
+              Expanded(
+                child: _ownerActive
+                    ? _buildContent(context, state, t)
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
         ),
       ),
     );

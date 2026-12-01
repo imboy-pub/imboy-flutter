@@ -551,9 +551,10 @@ packages:
   emoji_picker_flutter:
     dependency: "direct main"
     description:
-      path: "plugin/flutter_ui_vendor/emoji_picker_flutter"
-      relative: true
-    source: path
+      name: emoji_picker_flutter
+      sha256: "50f4da413a3dc5d2f59f2b0835ab3b3cce76c0779eb275058213506e6709503b"
+      url: "https://pub.dev"
+    source: hosted
     version: "4.5.4"
   envied:
     dependency: "direct main"
@@ -590,9 +591,10 @@ packages:
   extended_image:
     dependency: "direct dev"
     description:
-      path: "plugin/flutter_ui_vendor/extended_image"
-      relative: true
-    source: path
+      name: extended_image
+      sha256: e81d801cd692921f152834e01f39bba8b3d6302c48ad420d499c6062a7e24737
+      url: "https://pub.dev"
+    source: hosted
     version: "10.1.0"
   extended_image_library:
     dependency: transitive
@@ -613,9 +615,11 @@ packages:
   feedback:
     dependency: "direct main"
     description:
-      path: "plugin/flutter_ui_vendor/feedback"
-      relative: true
-    source: path
+      path: "."
+      ref: leeyi
+      resolved-ref: "0a5bfbc5b3e8f0290ed77d1d195ffc1884f8d72f"
+      url: "https://gitee.com/imboy-tripartite-deps/feedback.git"
+    source: git
     version: "3.2.0"
   ffi:
     dependency: transitive
@@ -774,9 +778,10 @@ packages:
   flutter_easyloading:
     dependency: "direct main"
     description:
-      path: "plugin/flutter_ui_vendor/flutter_easyloading"
-      relative: true
-    source: path
+      name: flutter_easyloading
+      sha256: "764e83a3537c8bf00353750ec90cf42967949c47225d222277c218ca5f200ae8"
+      url: "https://pub.dev"
+    source: hosted
     version: "4.0.2"
   flutter_lints:
     dependency: "direct dev"
@@ -834,9 +839,10 @@ packages:
   flutter_markdown_plus:
     dependency: "direct main"
     description:
-      path: "plugin/flutter_ui_vendor/flutter_markdown_plus"
-      relative: true
-    source: path
+      name: flutter_markdown_plus
+      sha256: fce641d6c2106cc495de1cd603f97a4f9d615a97a64011928ded380dbdade935
+      url: "https://pub.dev"
+    source: hosted
     version: "1.0.12"
   flutter_native_splash:
     dependency: "direct main"
@@ -857,9 +863,10 @@ packages:
   flutter_rating_bar:
     dependency: "direct main"
     description:
-      path: "plugin/flutter_ui_vendor/flutter_rating_bar"
-      relative: true
-    source: path
+      name: flutter_rating_bar
+      sha256: d2af03469eac832c591a1eba47c91ecc871fe5708e69967073c043b2d775ed93
+      url: "https://pub.dev"
+    source: hosted
     version: "4.0.1"
   flutter_riverpod:
     dependency: "direct main"
@@ -936,10 +943,11 @@ packages:
   flutter_slidable:
     dependency: "direct main"
     description:
-      path: "plugin/flutter_ui_vendor/flutter_slidable"
-      relative: true
-    source: path
-    version: "4.0.3"
+      name: flutter_slidable
+      sha256: "373a94a50169bc4732267539af312b3cc6c5ab5b5b240364163255ff4c9a8adc"
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.2.0"
   flutter_sound:
     dependency: "direct main"
     description:
@@ -1191,9 +1199,10 @@ packages:
   highlight_text:
     dependency: "direct main"
     description:
-      path: "plugin/flutter_ui_vendor/highlight_text"
-      relative: true
-    source: path
+      name: highlight_text
+      sha256: c5c6ae54f89183b10b1029ab33549d32e5f52841524fd0da3df92e11c4534127
+      url: "https://pub.dev"
+    source: hosted
     version: "1.8.0"
   hooks:
     dependency: transitive
@@ -1292,9 +1301,10 @@ packages:
   intl_phone_number_input:
     dependency: "direct main"
     description:
-      path: "plugin/flutter_ui_vendor/intl_phone_number_input"
-      relative: true
-    source: path
+      name: intl_phone_number_input
+      sha256: "9d4d7f174cfc3a85b238e0b465ec0e7232fc0815a779e5a58fbf118dee26dfa0"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.7.5"
   io:
     dependency: transitive
@@ -2794,23 +2804,29 @@ packages:
   wechat_assets_picker:
     dependency: "direct main"
     description:
-      path: "plugin/flutter_ui_vendor/wechat_assets_picker"
-      relative: true
-    source: path
+      path: "."
+      ref: leeyi
+      resolved-ref: "38f24665d9f7a1797294bb5841279f414e34aca7"
+      url: "https://gitee.com/imboy-tripartite-deps/flutter_wechat_assets_picker.git"
+    source: git
     version: "10.1.3"
   wechat_camera_picker:
     dependency: "direct main"
     description:
-      path: "plugin/flutter_ui_vendor/wechat_camera_picker"
-      relative: true
-    source: path
+      path: "."
+      ref: leeyi
+      resolved-ref: f34edf5db7c08db84e44cb7b741f544d5de10c83
+      url: "https://gitee.com/imboy-tripartite-deps/flutter_wechat_camera_picker.git"
+    source: git
     version: "4.6.0"
   wechat_picker_library:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
-      path: "plugin/flutter_ui_vendor/wechat_picker_library"
-      relative: true
-    source: path
+      path: "."
+      ref: leeyi
+      resolved-ref: "49cbf78253229e9fa9c6a232035a671f83bf59bd"
+      url: "https://gitee.com/imboy-tripartite-deps/flutter_wechat_picker_library.git"
+    source: git
     version: "1.0.7"
   win32:
     dependency: "direct overridden"

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:highlight_text/highlight_text.dart';
+import 'package:imboy/component/ui/highlighted_text.dart';
 import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/modules/enterprise_app/public.dart'
@@ -106,7 +107,7 @@ class MessageSearchResultCard extends StatelessWidget {
               ),
               AppSpacing.verticalSmall,
               // 消息内容（高亮显示）
-              TextHighlight(
+              HighlightedText(
                 text: _getMessageContent(result),
                 words: highlightWords,
                 textStyle: context

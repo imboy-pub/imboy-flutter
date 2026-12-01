@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_chat_core/flutter_chat_core.dart';
 import 'package:imboy/service/message_type_constants.dart';
 import 'package:highlight_text/highlight_text.dart';
+import 'package:imboy/component/ui/highlighted_text.dart';
 import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/component/ui/nodata_view.dart';
 import 'package:go_router/go_router.dart';
@@ -567,7 +568,7 @@ class _SearchChatPageState extends ConsumerState<_SearchChatBody> {
           ],
         ),
       ),
-      subtitle: TextHighlight(
+      subtitle: HighlightedText(
         text: parseModelString(message.metadata?['text']),
         words: words,
         textStyle: context.textStyle(

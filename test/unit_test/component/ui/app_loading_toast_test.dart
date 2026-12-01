@@ -6,6 +6,7 @@ import 'package:flutter_easyloading/flutter_easyloading.dart'
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:imboy/component/ui/app_loading.dart';
+import 'package:imboy/component/ui/legacy_material_bridge.dart';
 
 /// 真机取证背景（2026-08-09）：uiautomator dump 在 toast 的 2s 生命周期内
 /// 连续抓取都读不到 toast 文本。
@@ -48,7 +49,11 @@ void main() {
           locale: const Locale('zh', 'CN'),
           supportedLocales: const [Locale('zh', 'CN')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          builder: AppLoading.init(),
+          // 与 run.dart 同构：easyloading 来自 pub.dev，仍是 legacy 口径，
+          // 取色走 legacy `Theme.of`。没有这层桥它拿不到 material_ui 主题，
+          // 只能回落到 ThemeData.fallback()（亮色）——暗色下取到黑字。
+          builder: (context, child) =>
+              LegacyMaterialBridge(child: AppLoading.init()(context, child)),
           home: const Scaffold(),
         ),
       );

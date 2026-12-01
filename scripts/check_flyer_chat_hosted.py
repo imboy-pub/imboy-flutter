@@ -10,12 +10,13 @@ packages and that the local vendor copies are fully retired:
   3. The 3 removed packages (audio / video / location) are absent from
      pubspec.yaml declarations, overrides and pubspec.lock.
   4. The 11 Flyer vendor directories under ``plugin/flutter_ui_vendor/``
-     are gone; the 12 unrelated vendor directories are intact.
+     are gone, and so are the 12 migrated Flutter UI vendor directories
+     (8 now resolve from pub.dev, 4 from the gitee ``leeyi`` forks).
   5. No ``package:flyer_chat_{audio,video,location}_message/...``
      import/export/part remains in lib/ test/ integration_test/.
   6. No unrelated dependency drifted compared to the base pubspec.lock
-     (only the 8 hosted targets may change, only the 3 removed packages
-     may disappear).
+     (only the 8 hosted targets, the 12 migrated UI packages and the 3
+     removed packages may differ).
 
 Usage:
     python3 scripts/check_flyer_chat_hosted.py [--root DIR]
@@ -75,21 +76,40 @@ FLYER_VENDOR_DIRS = (
     "flyer_chat_video_message",
 )
 
-# Vendor packages that must NOT be touched by this migration.
-KEEP_VENDOR_DIRS = (
-    "emoji_picker_flutter",
-    "extended_image",
-    "feedback",
-    "flutter_easyloading",
-    "flutter_markdown_plus",
-    "flutter_rating_bar",
-    "flutter_slidable",
-    "highlight_text",
-    "intl_phone_number_input",
-    "wechat_assets_picker",
-    "wechat_camera_picker",
-    "wechat_picker_library",
-)
+# 12 个 Flutter UI 第三方包在 2026-12-01 完成迁移（见
+# docs/dependencies/flutter-ui-migration.md）：本地打过补丁的
+# plugin/flutter_ui_vendor/ 副本全部退役。其中 8 个直接吃 pub.dev hosted
+# 最新稳定版，4 个到 imboy-tripartite-deps 的 fork（分支 leeyi）——3 个是为
+# 保住 vendor 补丁里的真缺陷修复（await 后 mounted 守卫等），第 4 个
+# wechat_picker_library 是 picker 的类型基座（ThemeData 扩展、PickerPageRoute
+# 等），必须与 picker 同源同迁，且版本解算要求它与 git 依赖同源。
+UI_VENDOR_HOSTED = {
+    "emoji_picker_flutter": "^4.5.4",
+    "extended_image": "^10.1.0",
+    "flutter_easyloading": "^4.0.2",
+    "flutter_markdown_plus": "^1.0.12",
+    "flutter_rating_bar": "^4.0.1",
+    "flutter_slidable": "^5.2.0",
+    "highlight_text": "^1.8.0",
+    "intl_phone_number_input": "^0.7.5",
+}
+
+UI_VENDOR_GIT = {
+    "feedback":
+        "https://gitee.com/imboy-tripartite-deps/feedback.git",
+    "wechat_assets_picker":
+        "https://gitee.com/imboy-tripartite-deps/flutter_wechat_assets_picker.git",
+    "wechat_camera_picker":
+        "https://gitee.com/imboy-tripartite-deps/flutter_wechat_camera_picker.git",
+    "wechat_picker_library":
+        "https://gitee.com/imboy-tripartite-deps/flutter_wechat_picker_library.git",
+}
+
+UI_VENDOR_GIT_REF = "leeyi"
+
+# Vendor packages retired by the 2026-12-01 migration: their directories must
+# no longer exist under plugin/flutter_ui_vendor/.
+RETIRED_VENDOR_DIRS = tuple(sorted(set(UI_VENDOR_HOSTED) | set(UI_VENDOR_GIT)))
 
 VENDOR_ROOT = Path("plugin/flutter_ui_vendor")
 
@@ -280,8 +300,8 @@ def check_vendor_dirs(root: Path) -> list[Violation]:
     out: list[Violation] = []
     vendor_root = root / VENDOR_ROOT
     if not vendor_root.is_dir():
-        out.append(Violation(
-            "VENDOR-ROOT-MISSING", f"{VENDOR_ROOT} does not exist"))
+        # 全部退役后的终态：12 个 UI 包与 11 个 Flyer 包都已删除，目录本身
+        # 也可以不存在。此处不再视为违约。
         return out
     present = {p.name for p in vendor_root.iterdir() if p.is_dir()}
     for d in FLYER_VENDOR_DIRS:
@@ -289,18 +309,113 @@ def check_vendor_dirs(root: Path) -> list[Violation]:
             out.append(Violation(
                 "VENDOR-DIR-PRESENT",
                 f"vendor dir {VENDOR_ROOT / d} still exists; it must be deleted"))
-    for d in KEEP_VENDOR_DIRS:
-        if d not in present:
+    for d in RETIRED_VENDOR_DIRS:
+        if d in present:
             out.append(Violation(
-                "VENDOR-KEEP-MISSING",
-                f"unrelated vendor dir {VENDOR_ROOT / d} is missing; "
-                "this migration must not delete it"))
-    unknown = present - set(FLYER_VENDOR_DIRS) - set(KEEP_VENDOR_DIRS)
+                "VENDOR-UI-DIR-PRESENT",
+                f"vendor dir {VENDOR_ROOT / d} still exists; the 2026-12-01 "
+                "migration retires it (see docs/dependencies/"
+                "flutter-ui-migration.md)"))
+    unknown = present - set(FLYER_VENDOR_DIRS) - set(RETIRED_VENDOR_DIRS)
     for d in sorted(unknown):
         out.append(Violation(
             "VENDOR-DIR-UNKNOWN",
             f"unrecognized vendor dir {VENDOR_ROOT / d}; contract lists only "
-            "the 11 Flyer dirs (deleted) and the 12 preserved dirs"))
+            "the 11 Flyer dirs and the 12 retired UI dirs"))
+    return out
+
+
+def _nested_block(text: str, pkg: str) -> str:
+    """Return the indented YAML block of ``pkg:`` (any top-level section).
+
+    ``pubspec_sections`` only records inline scalars, so git sources
+    (``git:\\n  url: ...\\n  ref: ...``) collapse to ``<nested>``. This helper
+    recovers the raw block so the gate can assert the URL and ref.
+    """
+    lines = text.splitlines()
+    head = re.compile(r"^  %s:\s*$" % re.escape(pkg))
+    for i, line in enumerate(lines):
+        if not head.match(line):
+            continue
+        block: list[str] = []
+        for follow in lines[i + 1:]:
+            if follow.strip() and not follow.startswith("    "):
+                break
+            block.append(follow)
+        return "\n".join(block)
+    return ""
+
+
+def check_ui_vendor_migration(root: Path) -> list[Violation]:
+    """2026-12-01: the 12 UI packages must declare their new sources.
+
+    8 hosted (pub.dev) with the documented constraint, 4 git (gitee fork,
+    ``ref: leeyi``). Also asserts the resolved ``pubspec.lock`` agrees, so a
+    stale lock cannot hide a leftover ``path:`` override.
+    """
+    out: list[Violation] = []
+    pubspec_path = root / "pubspec.yaml"
+    if not pubspec_path.is_file():
+        return [Violation("PUBSPEC-MISSING", "pubspec.yaml not found")]
+    text = pubspec_path.read_text(encoding="utf-8", errors="replace")
+    sections = pubspec_sections(text)
+    deps = sections.get("dependencies", {})
+    overrides = sections.get("dependency_overrides", {})
+    dev_deps = sections.get("dev_dependencies", {})
+    lock = parse_pubspec_lock((root / "pubspec.lock").read_text(
+        encoding="utf-8", errors="replace")) if (root / "pubspec.lock").is_file() else {}
+
+    for pkg, constraint in sorted(UI_VENDOR_HOSTED.items()):
+        # 声明位置三选一：直接依赖、overrides 精确块、或本仓惯例的 dev 段
+        # 传递锁版（extended_image 无 lib/ 直引，一直在 dev_dependencies）。
+        declared = deps.get(pkg) or overrides.get(pkg) or dev_deps.get(pkg)
+        if declared is None:
+            out.append(Violation(
+                "UI-DECL-MISSING",
+                f"no declaration for {pkg} in dependencies / "
+                f"dependency_overrides / dev_dependencies "
+                f"(expected hosted {constraint})"))
+        elif declared != constraint:
+            out.append(Violation(
+                "UI-DECL-MISMATCH",
+                f"declaration for {pkg} is {declared!r}, expected hosted "
+                f"constraint {constraint!r}"))
+        entry = lock.get(pkg)
+        if entry is not None and entry.get("source") != "hosted":
+            out.append(Violation(
+                "UI-LOCK-NOT-HOSTED",
+                f"{pkg}: pubspec.lock source={entry.get('source')!r}, "
+                "expected 'hosted'"))
+
+    for pkg, url in sorted(UI_VENDOR_GIT.items()):
+        block = _nested_block(text, pkg)
+        if not block:
+            out.append(Violation(
+                "UI-GIT-MISSING",
+                f"{pkg} has no nested declaration; expected git {url} "
+                f"(ref {UI_VENDOR_GIT_REF})"))
+        else:
+            if url not in block:
+                out.append(Violation(
+                    "UI-GIT-URL",
+                    f"{pkg}: git url missing/mismatched, expected {url}"))
+            if not re.search(r"^\s+ref:\s*%s\s*$" % re.escape(UI_VENDOR_GIT_REF),
+                             block, re.M):
+                out.append(Violation(
+                    "UI-GIT-REF",
+                    f"{pkg}: git ref must be {UI_VENDOR_GIT_REF!r}"))
+        entry = lock.get(pkg)
+        if entry is not None and entry.get("source") != "git":
+            out.append(Violation(
+                "UI-LOCK-NOT-GIT",
+                f"{pkg}: pubspec.lock source={entry.get('source')!r}, "
+                "expected 'git'"))
+
+    for pkg in RETIRED_VENDOR_DIRS:
+        if "path:" in _nested_block(text, pkg):
+            out.append(Violation(
+                "UI-PATH-OVERRIDE",
+                f"{pkg}: declaration still resolves to a local path"))
     return out
 
 
@@ -441,10 +556,11 @@ def _forbidden_widget_hits(root: Path, rel: str) -> list[Violation]:
 
 def check_lock_drift(base_lock: dict[str, dict[str, str]],
                      new_lock: dict[str, dict[str, str]]) -> list[Violation]:
-    """Compare dependency sets; only the 8 hosted targets may change
-    (version/source/sha) and only the 3 removed packages may disappear."""
+    """Compare dependency sets; only the 8 Flyer hosted targets and the 12
+    migrated UI packages may change (version/source/sha), and only the 3
+    removed packages may disappear."""
     out: list[Violation] = []
-    allowed_changed = set(HOSTED_TARGETS)
+    allowed_changed = set(HOSTED_TARGETS) | set(RETIRED_VENDOR_DIRS)
     allowed_removed = set(REMOVED_PACKAGES)
 
     def fingerprint(entry: dict[str, str]) -> tuple:
@@ -520,6 +636,7 @@ def run_checks(root: Path, base_lock_text: str | None = None,
     violations += check_declared_dependencies(sections)
     violations += check_removed_from_lock(lock)
     violations += check_vendor_dirs(root)
+    violations += check_ui_vendor_migration(root)
     violations += check_forbidden_imports(root)
     violations += check_builder_wiring(root)
 
@@ -564,8 +681,9 @@ def main(argv: list[str] | None = None) -> int:
         print("OK: flyer chat hosted contract satisfied "
               f"({len(HOSTED_TARGETS)} hosted pins, "
               f"{len(REMOVED_PACKAGES)} packages removed, "
-              f"{len(FLYER_VENDOR_DIRS)} vendor dirs retired, "
-              f"{len(KEEP_VENDOR_DIRS)} vendor dirs preserved)")
+              f"{len(FLYER_VENDOR_DIRS)} Flyer vendor dirs retired, "
+              f"{len(UI_VENDOR_HOSTED)} UI packages on pub.dev + "
+              f"{len(UI_VENDOR_GIT)} on gitee forks)")
         return 0
 
     print(f"VIOLATIONS: {len(violations)}")

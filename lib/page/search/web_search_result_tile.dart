@@ -1,5 +1,6 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:highlight_text/highlight_text.dart';
+import 'package:imboy/component/ui/highlighted_text.dart';
 
 import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/component/ui/avatar.dart';
@@ -84,7 +85,7 @@ class WebSearchResultTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // 标题
-                  TextHighlight(
+                  HighlightedText(
                     text: item.title,
                     words: words,
                     textStyle: context.textStyle(
@@ -97,7 +98,7 @@ class WebSearchResultTile extends StatelessWidget {
                   ),
                   if (item.subtitle != null) ...[
                     const SizedBox(height: 2),
-                    TextHighlight(
+                    HighlightedText(
                       text: item.subtitle!,
                       words: words,
                       textStyle: context.textStyle(

@@ -25,7 +25,27 @@ MarkdownStyleSheet channelMarkdownStyle(BuildContext context) {
       .textStyle(FontSizeType.body, color: textColor)
       .copyWith(height: 1.5);
 
-  return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+  // hosted `flutter_markdown_plus` 的 `fromTheme` 形参是 legacy `ThemeData`
+  // （Flutter 3.50 把 Material 拆到独立的 material_ui 包，两套同名不同类型），
+  // 这里直接构造，并用 token 补齐原 fromTheme 提供的排版默认值。
+  return MarkdownStyleSheet(
+    pPadding: EdgeInsets.zero,
+    listIndent: 24,
+    blockSpacing: 8,
+    listBulletPadding: const EdgeInsets.only(right: 4),
+    blockquotePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+    codeblockPadding: const EdgeInsets.all(16),
+    del: const TextStyle(decoration: TextDecoration.lineThrough),
+    tableHead: body.copyWith(fontWeight: FontWeight.w600),
+    tableBody: body,
+    tableHeadAlign: TextAlign.center,
+    tablePadding: const EdgeInsets.only(bottom: 4),
+    tableBorder: TableBorder.all(color: separator),
+    tableColumnWidth: const FlexColumnWidth(),
+    tableCellsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+    horizontalRuleDecoration: BoxDecoration(
+      border: Border(top: BorderSide(color: separator)),
+    ),
     p: body,
     a: context
         .textStyle(FontSizeType.body, color: AppColors.primary)

@@ -21,8 +21,7 @@ done < <(
   git diff --name-only --diff-filter=ACMR "$DIFF_RANGE" -- '*.dart' \
     ':!**/*.g.dart' \
     ':!**/*.freezed.dart' \
-    ':!**/generated/**' \
-    ':!plugin/flutter_ui_vendor/**'
+    ':!**/generated/**'
 )
 
 if [[ ${#CHANGED_DART_FILES[@]} -eq 0 ]]; then

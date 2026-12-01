@@ -15,9 +15,13 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+// hosted 版 intl_phone_number_input 基于 legacy material，控件类型按 legacy 断言。
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as legacy;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:imboy/component/ui/phone_input.dart';
+import 'package:imboy/component/ui/legacy_material_bridge.dart';
 import 'package:imboy/component/ui/phone_input_mobile.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/theme/default/theme.dart';
@@ -34,6 +38,8 @@ void main() {
     await tester.pumpWidget(
       TranslationProvider(
         child: MaterialApp(
+          builder: (context, child) =>
+              LegacyMaterialBridge(child: child ?? const SizedBox.shrink()),
           theme: AppTheme.getDarkTheme(),
           locale: const Locale('zh', 'CN'),
           supportedLocales: const [Locale('zh', 'CN')],
@@ -54,10 +60,10 @@ void main() {
     await tester.pumpAndSettle();
     final input = find.descendant(
       of: find.byType(MobilePhoneInputWidget),
-      matching: find.byType(TextField),
+      matching: find.byType(legacy.TextField),
     );
     expect(input, findsOneWidget);
-    final field = tester.widget<TextField>(input);
+    final field = tester.widget<legacy.TextField>(input);
     expect(field.decoration!.labelText, decoration.labelText);
     expect(field.decoration!.fillColor, decoration.fillColor);
     expect(Theme.of(tester.element(input)).brightness, Brightness.dark);
@@ -91,7 +97,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('intl_dropdown_key')));
     await tester.pumpAndSettle();
-    final dialog = find.byType(AlertDialog);
+    final dialog = find.byType(legacy.AlertDialog);
     expect(dialog, findsOneWidget);
     final dialogContext = tester.element(dialog);
     expect(Theme.of(dialogContext).brightness, Brightness.dark);
@@ -118,6 +124,8 @@ void main() {
       await tester.pumpWidget(
         TranslationProvider(
           child: MaterialApp(
+            builder: (context, child) =>
+                LegacyMaterialBridge(child: child ?? const SizedBox.shrink()),
             theme: AppTheme.getLightTheme(),
             darkTheme: AppTheme.getDarkTheme(),
             themeMode: mode,
@@ -161,10 +169,12 @@ void main() {
       TranslationProvider(
         child: MaterialApp(
           theme: AppTheme.getLightTheme(),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: const TextScaler.linear(2)),
-            child: child!,
+          builder: (context, child) => LegacyMaterialBridge(
+            child: MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
           home: Scaffold(
             body: PhoneInputWidget(
@@ -181,7 +191,7 @@ void main() {
     expect(find.text('+86'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.enterText(find.byType(TextField), '13800000001');
+    await tester.enterText(find.byType(legacy.TextField), '13800000001');
     await tester.pumpAndSettle();
     expect(capturedFull, '+8613800000001');
     expect(capturedLocal, '13800000001');
@@ -195,6 +205,8 @@ void main() {
     await tester.pumpWidget(
       TranslationProvider(
         child: MaterialApp(
+          builder: (context, child) =>
+              LegacyMaterialBridge(child: child ?? const SizedBox.shrink()),
           home: Scaffold(
             body: PhoneInputWidget(
               initialValue: '',
@@ -208,7 +220,7 @@ void main() {
       ),
     );
 
-    await tester.enterText(find.byType(TextField), '13800000001');
+    await tester.enterText(find.byType(legacy.TextField), '13800000001');
     await tester.pump();
 
     expect(
@@ -232,6 +244,8 @@ void main() {
     await tester.pumpWidget(
       TranslationProvider(
         child: MaterialApp(
+          builder: (context, child) =>
+              LegacyMaterialBridge(child: child ?? const SizedBox.shrink()),
           home: Scaffold(
             body: PhoneInputWidget(
               initialValue: '',
@@ -247,7 +261,7 @@ void main() {
 
     // 输入以国家码 "86" 开头：组件将其规范化为完整号码
     // （"+86" + "13800861234"）；号码主体仍含 "86" 子串。
-    await tester.enterText(find.byType(TextField), '8613800861234');
+    await tester.enterText(find.byType(legacy.TextField), '8613800861234');
     await tester.pump();
 
     expect(capturedFull, '+8613800861234');

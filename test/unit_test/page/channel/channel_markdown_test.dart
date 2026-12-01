@@ -7,10 +7,15 @@
 //   flutter test test/page/channel/channel_markdown_test.dart
 
 import 'package:material_ui/material_ui.dart';
+// hosted 版 flutter_markdown_plus 仍基于 legacy material，内部 SelectableText
+// 需按 legacy 类型定位。
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as legacy;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/channel/widgets/channel_markdown.dart';
+import 'package:imboy/component/ui/legacy_material_bridge.dart';
 import 'package:imboy/theme/default/app_colors.dart';
 
 void main() {
@@ -67,6 +72,8 @@ void main() {
         await tester.pumpWidget(
           TranslationProvider(
             child: MaterialApp(
+              builder: (context, child) =>
+                  LegacyMaterialBridge(child: child ?? const SizedBox.shrink()),
               theme: theme,
               locale: const Locale('zh', 'CN'),
               supportedLocales: const [Locale('zh', 'CN')],
@@ -87,12 +94,16 @@ void main() {
 
         final paragraph = find.byWidgetPredicate(
           (widget) =>
-              widget is SelectableText &&
+              widget is legacy.SelectableText &&
               widget.textSpan?.toPlainText() == '可选择正文',
         );
         expect(paragraph, findsOneWidget);
         expect(
-          tester.widget<SelectableText>(paragraph).textSpan!.style!.color,
+          tester
+              .widget<legacy.SelectableText>(paragraph)
+              .textSpan!
+              .style!
+              .color,
           AppColors.getTextColor(brightness),
         );
         expect(Theme.of(tester.element(paragraph)).brightness, brightness);
@@ -114,6 +125,8 @@ void main() {
       await tester.pumpWidget(
         TranslationProvider(
           child: MaterialApp(
+            builder: (context, child) =>
+                LegacyMaterialBridge(child: child ?? const SizedBox.shrink()),
             home: Scaffold(
               body: Builder(
                 builder: (context) =>

@@ -1,5 +1,6 @@
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:imboy/component/ui/legacy_material_bridge.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/theme/default/app_colors.dart';
@@ -69,23 +70,29 @@ class ComposerEmojiPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: kComposerEmojiPanelHeight,
-      // 列数按实际拿到的宽度算，不假设屏宽 —— 面板可能被分栏/弹窗收窄。
-      child: LayoutBuilder(
-        builder: (context, constraints) => EmojiPicker(
-          onEmojiSelected: (Category? category, Emoji emoji) =>
-              insertEmojiAtCursor(
-                controller,
-                emoji.emoji,
-                maxLength: maxLength,
-                onChanged: onChanged,
-              ),
-          onBackspacePressed: () => deleteLastGrapheme(controller),
-          config: buildComposerEmojiConfig(
-            context,
-            backgroundColor,
-            columns: emojiColumnsFor(constraints.maxWidth),
+    // emoji_picker_flutter 来自 pub.dev，仍是 legacy `package:flutter/material.dart`
+    // 口径：其 `TabBar` / `TextField` 要求同类型的 `MaterialLocalizations` 与
+    // `Material` 祖先，而应用树是 material_ui 的。壳挂在组件上（不只挂
+    // `run.dart`），任何宿主直接 pump 面板时也不会崩。
+    return LegacyMaterialBridge(
+      child: SizedBox(
+        height: kComposerEmojiPanelHeight,
+        // 列数按实际拿到的宽度算，不假设屏宽 —— 面板可能被分栏/弹窗收窄。
+        child: LayoutBuilder(
+          builder: (context, constraints) => EmojiPicker(
+            onEmojiSelected: (Category? category, Emoji emoji) =>
+                insertEmojiAtCursor(
+                  controller,
+                  emoji.emoji,
+                  maxLength: maxLength,
+                  onChanged: onChanged,
+                ),
+            onBackspacePressed: () => deleteLastGrapheme(controller),
+            config: buildComposerEmojiConfig(
+              context,
+              backgroundColor,
+              columns: emojiColumnsFor(constraints.maxWidth),
+            ),
           ),
         ),
       ),
@@ -127,7 +134,7 @@ Config buildComposerEmojiConfig(
       emojiSizeMax: 28,
       backgroundColor: backgroundColor,
       gridPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.small),
-      buttonMode: ButtonMode.cupertino,
+      buttonMode: ButtonMode.CUPERTINO,
       noRecents: Text(
         t.common.noData,
         style: context.textStyle(FontSizeType.body, color: AppColors.iosGray3),
@@ -138,7 +145,7 @@ Config buildComposerEmojiConfig(
       tabBarHeight: 40,
       backgroundColor: backgroundColor,
       // 首屏落在「最近使用」时若无历史只有一句空文案，改落笑脸分类，开箱即有内容。
-      initCategory: Category.smileys,
+      initCategory: Category.SMILEYS,
       iconColor: iconColor,
       iconColorSelected: AppColors.primary,
       indicatorColor: AppColors.primary,

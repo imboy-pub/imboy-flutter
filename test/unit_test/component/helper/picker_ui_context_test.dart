@@ -6,6 +6,9 @@ import 'package:flutter/foundation.dart' as foundation;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+// extended_image 走 pub.dev hosted（仍为 legacy material），需要宿主提供
+// legacy 作用域才能读到正确主题；picker 三件套走 gitee fork（material_ui 原生）。
+import 'package:imboy/component/ui/legacy_material_bridge.dart';
 import 'package:wechat_assets_picker/wechat_assets_picker.dart'
     show
         AssetEntity,
@@ -98,6 +101,8 @@ Widget _host(
       supportedLocales: const [Locale('en'), Locale('zh')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: theme,
+      builder: (context, child) =>
+          LegacyMaterialBridge(child: child ?? const SizedBox.shrink()),
       home: Scaffold(body: child),
     ),
   );

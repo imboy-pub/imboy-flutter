@@ -992,7 +992,7 @@ class ChatInputState extends State<ChatInput> with TickerProviderStateMixin {
                         verticalSpacing: 0,
                         horizontalSpacing: 4,
                         recentsLimit: columns * 3 - 2,
-                        buttonMode: ButtonMode.material,
+                        buttonMode: ButtonMode.MATERIAL,
                         backgroundColor: _themeColor('surface'),
                       ),
                       skinToneConfig: SkinToneConfig(

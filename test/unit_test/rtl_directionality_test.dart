@@ -184,6 +184,9 @@ void main() {
         .listSync()
         .whereType<Directory>()
         .map((d) => d.uri.pathSegments[d.uri.pathSegments.length - 2])
+        // 隐藏目录不是 locale 目录：`assets/i18n` 下常被误落 `.dart_tool`
+        // （dart 工具在该 cwd 运行时生成），把它算进来会让本断言无故转红。
+        .where((tag) => !tag.startsWith('.'))
         .toSet();
     final enumTags = explicitLocaleTags.keys.map((l) {
       final (lang, country, script) = explicitLocaleTags[l]!;
