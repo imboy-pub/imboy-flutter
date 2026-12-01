@@ -115,7 +115,7 @@ Future<void> _withChatPage(
       await tester.pumpWidget(const SizedBox.shrink());
       container.dispose();
       router.dispose();
-      MessageRetry.instance.dispose();
+      MessageRetry.instance.clearRetryQueue();
       PersistentMessageQueue.to.dispose();
       await _pumpFrames(tester);
     } finally {
@@ -145,12 +145,21 @@ void _installConnectivityFixture() {
 }
 
 void main() {
-  setUpAll(() {
+  late final MessageRetry retry;
+  setUpAll(() async {
     installSmokeHttpOverrides();
-    // Keep this process-wide stream alive across all page fixtures.
+    SharedPreferences.setMockInitialValues({});
+    await StorageService.init();
+    // MessageActions retains the retry instance, so both services live for
+    // the suite. The empty initial account makes its startup scan a no-op.
     MessageService.instance;
+    retry = MessageRetry.instance;
+    await retry.debugWaitForIdle();
   });
-  tearDownAll(() => MessageService.instance.dispose());
+  tearDownAll(() {
+    retry.dispose();
+    MessageService.instance.dispose();
+  });
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await StorageService.init();

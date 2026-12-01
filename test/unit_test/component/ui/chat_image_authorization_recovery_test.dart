@@ -356,8 +356,12 @@ void main() {
         expect(tester.takeException(), isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
+        // postTest checks fake timers before tearDown closes idle HTTP clients.
+        client.dio.close(force: true);
+        network.close();
         message.dispose();
         controller.dispose();
+        await tester.pump();
       }
     },
   );

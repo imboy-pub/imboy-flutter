@@ -436,19 +436,18 @@ void main() {
     _msg().copyWith(status: MessageStatus.error),
     _msg().copyWith(authorId: 'other', status: MessageStatus.sent),
   ]) {
-    testWidgets(
-      'no preview retry for ${message.authorId}/${message.status}',
-      (tester) async {
-        final provider = _AckImageProvider(image);
-        await tester.pumpWidget(_host(message, (_) => provider));
-        await tester.pump();
-        await tester.pump();
-        expect(provider.loadCount, 1);
-        expect(provider.evictions, 0);
-        expect(find.byIcon(CupertinoIcons.photo), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+    testWidgets('no preview retry for ${message.authorId}/${message.status}', (
+      tester,
+    ) async {
+      final provider = _AckImageProvider(image);
+      await tester.pumpWidget(_host(message, (_) => provider));
+      await tester.pump();
+      await tester.pump();
+      expect(provider.loadCount, 1);
+      expect(provider.evictions, 0);
+      expect(find.byIcon(CupertinoIcons.photo), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   }
 
   testWidgets('a confirmed failure retries only once', (tester) async {
