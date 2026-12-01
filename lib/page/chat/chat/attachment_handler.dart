@@ -224,117 +224,40 @@ class ChatAttachmentHandler {
     intentExtra: intentExtra,
   );
 
-  /// Recovery uses the original conversation, template and sending callback.
-  Future<void> recoverPendingMessages({BuildContext? context}) async {
+  /// Inspect current failed uploads without starting upload or outbox recovery.
+  static Future<void> showFailedUploads(
+    BuildContext context, {
+    required int ownerGeneration,
+    required bool Function() isCurrent,
+  }) async {
     final actor = UserRepoLocal.to;
     final uid = actor.currentUid;
-    final generation = actor.sessionGeneration;
-    await ResumableAttachmentUploader.recoverCurrentSession();
-    if (!actor.isCurrentSession(generation)) return;
-    final uploader = ResumableAttachmentUploader();
-
-    // Show failures from other surfaces as a list with an explicit destination.
-    // The current conversation keeps its existing task-specific recovery dialog below.
-    if (context != null && context.mounted) {
-      List<AttachmentUploadTask> recoveryRows;
-      try {
-        recoveryRows = await uploader.repo.listRecoveryRequired(uid);
-      } on Object {
-        recoveryRows = const [];
-      }
-      if (!actor.isCurrentSession(generation) || !context.mounted) return;
-      final otherSurfaces = recoveryRows.where((row) {
-        final raw = row.businessIntent;
-        if (raw == null) return true;
-        try {
-          final intent = jsonDecode(raw) as Map<String, dynamic>;
-          return intent['peer_id']?.toString() != peerId ||
-              intent['chat_type']?.toString().toLowerCase() !=
-                  type.toLowerCase();
-        } on Object {
-          return true;
-        }
-      }).toList();
-      if (otherSurfaces.isNotEmpty) {
-        final navigated = await showLegacyUploadRecoveryInbox(
-          context,
-          otherSurfaces,
-          isCurrent: () => actor.isCurrentSession(generation),
-        );
-        if (navigated ||
-            !context.mounted ||
-            !actor.isCurrentSession(generation)) {
-          return;
-        }
-      }
+    bool current() =>
+        context.mounted &&
+        isCurrent() &&
+        uid.isNotEmpty &&
+        actor.currentUid == uid &&
+        actor.isCurrentSession(ownerGeneration);
+    if (!current()) return;
+    final List<AttachmentUploadTask> rows;
+    try {
+      rows = await AttachmentUploadTaskRepo().listRecoveryRequired(uid);
+    } on Object {
+      if (current()) AppLoading.showError(t.attachmentManager.loadFailed);
+      return;
     }
-
-    final seen = <String>{};
-    for (final row in await uploader.repo.listBusinessPending(uid)) {
-      if (!actor.isCurrentSession(generation)) return;
-      if (row.anchorMsgId == null || !seen.add(row.anchorMsgId!)) continue;
-      final intent = jsonDecode(row.businessIntent!) as Map<String, dynamic>;
-      if (intent['peer_id'] != peerId ||
-          intent['chat_type'] != type.toLowerCase()) {
-        continue;
-      }
-      if (intent['state'] == 'committed' || intent['state'] == 'outbox_ready') {
-        continue;
-      }
-      final group = await uploader.repo.findByAnchor(row.anchorMsgId!, uid);
-      if (group.any((r) => r.stage != AttachmentUploadStage.confirmed)) {
-        final actionable = group
-            .where(
-              (r) => {
-                'legacy_reselect',
-                'legacy_outbox_check',
-                'upload cache lost; new task and key required',
-                'cipher material lost; new task and key required',
-              }.contains(r.lastError),
-            )
-            .toList();
-        if (context != null && context.mounted && actionable.isNotEmpty) {
-          final task = actionable.first;
-          final outboxMayExist = await uploader.repo.legacyOutboxMayExist(task);
-          if (!context.mounted || !actor.isCurrentSession(generation)) return;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!context.mounted || !actor.isCurrentSession(generation)) return;
-            unawaited(
-              showLegacyUploadRecovery(
-                context,
-                task,
-                outboxMayExist: outboxMayExist,
-                selectAndSend: () async {
-                  if (!actor.isCurrentSession(generation) ||
-                      await uploader.repo.legacyOutboxMayExist(task)) {
-                    throw const LegacyOutboxConflict();
-                  }
-                  if (!context.mounted) return;
-                  await handleFileSelection(
-                    context,
-                    legacyTask: task,
-                    legacySessionCurrent: () =>
-                        actor.isCurrentSession(generation),
-                  );
-                },
-              ),
-            );
-          });
-          return;
-        }
-        AppLoading.showError('附件恢复未完成，原上传记录已保留；请保留原文件，联网后重新打开会话恢复');
-        continue;
-      }
-      if (intent['state'] != 'uploading' ||
-          intent['message_template'] == null) {
-        AppLoading.showError('附件消息提交结果未知，已保留原消息，请联网后重新打开会话核对；不会重复发送');
-        continue;
-      }
-      if (intent['state'] == 'uploading') {
-        AppLoading.showError('附件消息暂未进入发送队列，上传记录已保留；请联网后重试恢复');
-      }
-    }
+    if (!context.mounted || !current()) return;
+    await showLegacyUploadRecoveryInbox(
+      context,
+      rows,
+      isCurrent: current,
+      onlyUnseen: false,
+    );
   }
+
+  /// Recovery uses the original conversation, template and sending callback.
+  Future<void> recoverPendingMessages({BuildContext? context}) =>
+      _recoverPendingMessages(context: context);
 
   static Message messageFromPendingTemplate(Map<String, dynamic> json) =>
       ResumableAttachmentUploader.messageFromPendingTemplate(json);

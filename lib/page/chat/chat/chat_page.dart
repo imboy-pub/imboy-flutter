@@ -8,6 +8,7 @@ import 'package:imboy/config/env.dart';
 import 'package:imboy/page/chat/chat/services/chat_archive_service.dart';
 
 import 'chat_back_handler.dart';
+import 'chat_header_actions.dart';
 
 import 'package:imboy/component/chat/chat_web_links.dart';
 
@@ -1935,16 +1936,12 @@ class ChatPageState extends ConsumerState<ChatPage>
     // 数据来源就是该 notifier 自身，属于自循环。
 
     final theme = Theme.of(context);
-    final topRightWidget = [
-      IconButton(
-        onPressed: _navigateToChatSettings,
-        icon: Icon(
-          CupertinoIcons.ellipsis,
-          color: themeNotifier.getThemeColor('textPrimary'),
-        ),
-        tooltip: t.common.chatSettings,
-      ),
-    ];
+    final topRightWidget = buildChatHeaderActions(
+      ownerGeneration: _locationSession.generation,
+      isCurrent: () => _locationIsCurrent,
+      onSettings: _navigateToChatSettings,
+      color: themeNotifier.getThemeColor('textPrimary'),
+    );
     return AppBackScope<void>(
       canPop: !galleryVisible && composerCollapsed && !multiSelectActive,
       edgeGestureEnabled: !galleryVisible,

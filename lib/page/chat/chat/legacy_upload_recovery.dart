@@ -3,14 +3,18 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoButton;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:imboy/component/ui/app_loading.dart';
+import 'package:imboy/component/ui/flat_list_tile.dart';
 import 'package:imboy/config/routes.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/store/repository/attachment_upload_task_repo_sqlite.dart';
 import 'package:imboy/store/repository/channel_repo_sqlite.dart';
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
+import 'package:imboy/theme/default/app_colors.dart';
+import 'package:imboy/theme/default/app_spacing.dart';
 
 /// Only the original plaintext may be selected for a legacy upload retry.
 bool matchesLegacyUpload(AttachmentUploadTask task, Uint8List bytes) =>
@@ -130,14 +134,16 @@ Future<LegacyUploadRecoveryEntry> _resolveRecoveryEntry(
         entry.peerId!,
       );
       final name = conversation?.displayTitle.trim() ?? '';
-      if (name.isNotEmpty)
+      if (name.isNotEmpty) {
         return entry.copyWith(title: '${entry.title} · $name');
+      }
     } else if (entry.kind == LegacyUploadRecoveryKind.channel &&
         task.scopeRef != null) {
       final channel = await ChannelRepo().getChannel(task.scopeRef!);
       final name = channel?.name.trim() ?? '';
-      if (name.isNotEmpty)
+      if (name.isNotEmpty) {
         return entry.copyWith(title: '${entry.title} · $name');
+      }
     }
   } on Object {
     // A missing local title must not block navigation to a known destination.
@@ -153,20 +159,23 @@ Future<LegacyUploadRecoveryEntry> _resolveRecoveryEntry(
 
 /// Present failed uploads from other conversations/surfaces without a blocking
 /// global error overlay. Selecting a row returns to its original business page.
+/// Manual entry points pass onlyUnseen: false to include dismissed tasks.
 Future<bool> showLegacyUploadRecoveryInbox(
   BuildContext context,
   List<AttachmentUploadTask> tasks, {
   bool Function()? isCurrent,
+  bool onlyUnseen = true,
 }) async {
-  final unseen = tasks
+  final visibleTasks = tasks
       .where(
         (task) =>
+            !onlyUnseen ||
             !_presentedRecoveryTaskIds.contains('${task.userId}:${task.id}'),
       )
       .toList();
-  if (unseen.isEmpty) return false;
+  if (visibleTasks.isEmpty && onlyUnseen) return false;
 
-  final entries = await Future.wait(unseen.map(_resolveRecoveryEntry));
+  final entries = await Future.wait(visibleTasks.map(_resolveRecoveryEntry));
   if (!context.mounted || (isCurrent != null && !isCurrent())) return false;
   final selectedEntry = await showModalBottomSheet<LegacyUploadRecoveryEntry>(
     context: context,
@@ -177,7 +186,12 @@ Future<bool> showLegacyUploadRecoveryInbox(
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.regular,
+              AppSpacing.large,
+              AppSpacing.regular,
+              AppSpacing.small,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -185,9 +199,11 @@ Future<bool> showLegacyUploadRecoveryInbox(
                   t.common.legacyUploadRecoveryTitle,
                   style: Theme.of(sheetContext).textTheme.titleLarge,
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: AppSpacing.small),
                 Text(
-                  t.common.legacyUploadReturnToOriginalPage,
+                  entries.isEmpty
+                      ? t.common.noData
+                      : t.common.legacyUploadReturnToOriginalPage,
                   style: Theme.of(sheetContext).textTheme.bodyMedium,
                 ),
               ],
@@ -208,23 +224,29 @@ Future<bool> showLegacyUploadRecoveryInbox(
                     '${updated.day.toString().padLeft(2, '0')} '
                     '${updated.hour.toString().padLeft(2, '0')}:'
                     '${updated.minute.toString().padLeft(2, '0')}';
-                return ListTile(
+                return FlatListTile(
                   title: Text(entry.title),
                   subtitle: Text('${entry.task.fileName} · $stamp'),
+                  onTap: entry.route == null
+                      ? null
+                      : () => Navigator.of(sheetContext).pop(entry),
                   trailing: entry.route == null
                       ? null
-                      : TextButton(
-                          onPressed: () =>
-                              Navigator.of(sheetContext).pop(entry),
-                          child: Text(t.common.details),
+                      : Text(
+                          t.common.details,
+                          style: TextStyle(
+                            color: AppColors.getIosBlue(
+                              Theme.of(sheetContext).brightness,
+                            ),
+                          ),
                         ),
                 );
               },
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(12),
-            child: TextButton(
+            padding: const EdgeInsets.all(AppSpacing.medium),
+            child: CupertinoButton(
               onPressed: () => Navigator.of(sheetContext).pop(),
               child: Text(t.common.cancel),
             ),
@@ -239,7 +261,7 @@ Future<bool> showLegacyUploadRecoveryInbox(
   }
   if (selectedEntry == null) {
     _presentedRecoveryTaskIds.addAll(
-      unseen.map((task) => '${task.userId}:${task.id}'),
+      visibleTasks.map((task) => '${task.userId}:${task.id}'),
     );
     return false;
   }

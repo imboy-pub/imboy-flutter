@@ -28,6 +28,7 @@ import 'package:imboy/service/e2ee/protected_frame_v3.dart';
 export 'package:imboy/store/model/attachment_upload_task.dart';
 
 part 'attachment_upload_browser_material.dart';
+part 'attachment_upload_recovery_queries.dart';
 
 class LegacyOutboxConflict implements Exception {
   const LegacyOutboxConflict();
@@ -1088,28 +1089,8 @@ class AttachmentUploadTaskRepo {
   ///
   /// Keep the complete task rows: scope/scope_ref identify channel and moment
   /// uploads, while business_intent + anchor_msg_id identify chat messages.
-  Future<List<AttachmentUploadTask>> listRecoveryRequired(String userId) async {
-    final db = await _boundDb;
-    if (db == null) throw StateError('upload journal database unavailable');
-    final rows = await db.query(
-      tableName,
-      where: 'user_id = ? AND stage IN (?, ?, ?, ?) AND last_error IN (?, ?, ?, ?, ?)',
-      whereArgs: [
-        userId,
-        AttachmentUploadStage.pending.value,
-        AttachmentUploadStage.presigned.value,
-        AttachmentUploadStage.putDone.value,
-        AttachmentUploadStage.abandoned.value,
-        'legacy_return_page',
-        'legacy_reselect',
-        'legacy_outbox_check',
-        'upload cache lost; new task and key required',
-        'cipher material lost; new task and key required',
-      ],
-      orderBy: 'created_at DESC, rowid DESC',
-    );
-    return rows.map(AttachmentUploadTask.fromMap).toList();
-  }
+  Future<List<AttachmentUploadTask>> listRecoveryRequired(String userId) =>
+      _listRecoveryRequired(userId);
 
   /// 显式放弃（密钥材料丢失/授权撤销）：任何非终态 → abandoned。
   Future<bool> abandon(String id, String userId, String reason) async {

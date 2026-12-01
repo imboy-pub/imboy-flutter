@@ -55,6 +55,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 part 'attachment_upload_cleanup_test_cases.dart';
 part 'attachment_browser_material_test_cases.dart';
+part 'attachment_upload_recovery_inventory_cases.dart';
 
 late Directory _uploadCache;
 
@@ -1009,6 +1010,7 @@ void main() {
 
   _registerAccountUploadCleanupTest(() => repo, () => keys, () => f);
   _registerBrowserMaterialTests(() => db, () => repo, () => keys);
+  _registerRecoveryInventoryTests(() => repo, () => keys, () => f);
 
   test('并发任务插入和无任务发送栅栏只能有一方成功', () async {
     final base = await _seedRow(
@@ -3255,50 +3257,6 @@ void main() {
     expect(await repo.findByAnchor(anchor, _uidA), hasLength(1));
   });
 
-  test('无业务意图的旧任务保留并提示返回原页面', () async {
-    const id = 'legacy-no-intent';
-    await expectLater(
-      _uploader(repo, keys).upload(
-        idempotencyKey: id,
-        userId: _uidA,
-        bytes: _testBytes(),
-        fileName: 'resume.bin',
-        mime: 'application/octet-stream',
-        bindingHashHex: _binding,
-        presignFn: f.presign,
-        putFn: f.put,
-        confirmFn: f.confirm,
-        checkpoint: (event) async {
-          if (event.stage == UploadCheckpointStage.presigned) {
-            throw _KillSignal('presigned');
-          }
-        },
-      ),
-      throwsA(isA<_KillSignal>()),
-    );
-    final before = (await repo.find(id))!;
-    final resumed = ResumableAttachmentUploader(
-      repo: repo,
-      keyStore: keys,
-      sessionGuard: (_) => true,
-      cacheDirectory: _uploadCache,
-      cacheWriter: (write, _) => write(),
-      directSessionFn: (_, {body}) async =>
-          IMBoyHttpResponse.failure(errMsg: 'legacy_session_conflict'),
-    );
-    expect(await resumed.resumeAll(_uidA), isEmpty);
-    final old = (await repo.find(id))!;
-    expect(old.stage, AttachmentUploadStage.presigned);
-    expect(old.lastError, 'legacy_return_page');
-    expect(old.objectKey, before.objectKey);
-    expect(
-      (await repo.listRecoveryRequired(_uidA)).map((row) => row.id),
-      contains(id),
-    );
-    expect(await File(old.uploadPath!).exists(), isTrue);
-    expect(keys.store[id], isNotNull);
-  });
-
   test('direct 密文 PUT 后中断，重启后 renew 并完成原身份', () async {
     var state = 'RESERVED';
     Map<String, dynamic>? expected;
@@ -4999,51 +4957,6 @@ void main() {
       MessageRetry.instance.clearRetryQueue();
       await MessageRetry.instance.debugWaitForIdle();
       MessageRetry.instance.dispose();
-    },
-  );
-
-  test(
-    'recovery inventory returns actionable failed uploads from every surface',
-    () async {
-      final rows = <AttachmentUploadTask>[
-        (await _seedRow(
-          'recover-channel',
-          uid: _uidA,
-          stage: AttachmentUploadStage.putDone,
-          objectKey: 'channel-object',
-        )).copyWith(lastError: 'legacy_return_page'),
-        (await _seedRow(
-          'recover-chat',
-          uid: _uidA,
-          stage: AttachmentUploadStage.pending,
-          objectKey: '',
-        )).copyWith(lastError: 'legacy_reselect'),
-        (await _seedRow(
-          'recover-abandoned',
-          uid: _uidA,
-          stage: AttachmentUploadStage.abandoned,
-          objectKey: '',
-        )).copyWith(lastError: 'upload cache lost; new task and key required'),
-        (await _seedRow(
-          'recover-done',
-          uid: _uidA,
-          stage: AttachmentUploadStage.confirmed,
-          objectKey: 'done-object',
-        )).copyWith(lastError: 'legacy_return_page'),
-        (await _seedRow(
-          'recover-other-user',
-          uid: _uidB,
-          stage: AttachmentUploadStage.pending,
-          objectKey: '',
-        )).copyWith(lastError: 'legacy_return_page'),
-      ];
-      for (final row in rows) {
-        await repo.insert(row);
-      }
-      expect(
-        (await repo.listRecoveryRequired(_uidA)).map((row) => row.id).toSet(),
-        {'recover-channel', 'recover-chat', 'recover-abandoned'},
-      );
     },
   );
 

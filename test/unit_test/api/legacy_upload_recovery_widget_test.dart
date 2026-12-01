@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:imboy/component/ui/app_loading.dart';
 import 'package:imboy/config/routes.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/page/chat/chat/chat_header_actions.dart';
 import 'package:imboy/page/chat/chat/legacy_upload_recovery.dart';
 import 'package:imboy/store/repository/attachment_upload_task_repo_sqlite.dart';
 
@@ -33,6 +34,31 @@ AttachmentUploadTask task(String error) => AttachmentUploadTask(
 );
 
 void main() {
+  testWidgets('聊天头部保留设置入口，失效账号不能打开失败附件列表', (tester) async {
+    var openedSettings = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: AppBar(
+            actions: buildChatHeaderActions(
+              ownerGeneration: 1,
+              isCurrent: () => false,
+              onSettings: () => openedSettings = true,
+              color: Colors.blue,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byTooltip(t.common.legacyUploadRecoveryTitle), findsOneWidget);
+    await tester.tap(find.byTooltip(t.common.chatSettings));
+    expect(openedSettings, isTrue);
+    await tester.tap(find.byTooltip(t.common.legacyUploadRecoveryTitle));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   test('重新选择的文件必须与旧任务大小和摘要均一致', () {
     final bytes = Uint8List.fromList([1, 2, 3]);
     final original = task('legacy_reselect');
@@ -67,6 +93,7 @@ void main() {
     final original = task('legacy_reselect');
     final row = AttachmentUploadTask.fromMap({
       ...original.toMap(),
+      'anchor_msg_id': 'group-anchor',
       'business_intent': jsonEncode({
         'peer_id': '3003',
         'chat_type': 'c2g',
@@ -76,6 +103,27 @@ void main() {
     final entry = legacyUploadRecoveryEntryFor(row);
     expect(entry.kind, LegacyUploadRecoveryKind.groupChat);
     expect(entry.route, '/chat/3003?type=C2G&msg_id=group-anchor');
+  });
+
+  test('消息定位优先使用已保存的锚点，缺少锚点时使用业务消息 ID', () {
+    for (final anchor in <String?>['saved-anchor', '', null]) {
+      final row = AttachmentUploadTask.fromMap({
+        ...task('legacy_reselect').toMap(),
+        'anchor_msg_id': anchor,
+        'business_intent': jsonEncode({
+          'peer_id': '3003',
+          'chat_type': 'c2g',
+          'message_id': 'intent-anchor',
+        }),
+      });
+      final messageId = anchor == 'saved-anchor'
+          ? 'saved-anchor'
+          : 'intent-anchor';
+      expect(
+        legacyUploadRecoveryEntryFor(row).route,
+        '/chat/3003?type=C2G&msg_id=$messageId',
+      );
+    }
   });
 
   test('频道与朋友圈任务定位到各自业务页面', () {
@@ -100,7 +148,7 @@ void main() {
     expect(entry.route, isNull);
   });
 
-  testWidgets('失败附件列表显示来源并定位到原单聊消息', (tester) async {
+  testWidgets('关闭失败附件列表后仍可手动打开并定位同一条未处理记录', (tester) async {
     final original = task('legacy_reselect');
     final row = AttachmentUploadTask.fromMap({
       ...original.toMap(),
@@ -116,9 +164,22 @@ void main() {
         GoRoute(
           path: '/',
           builder: (context, state) => Scaffold(
-            body: TextButton(
-              onPressed: () => showLegacyUploadRecoveryInbox(context, [row]),
-              child: const Text('open'),
+            body: Column(
+              children: [
+                TextButton(
+                  onPressed: () =>
+                      showLegacyUploadRecoveryInbox(context, [row]),
+                  child: const Text('open'),
+                ),
+                TextButton(
+                  onPressed: () => showLegacyUploadRecoveryInbox(
+                    context,
+                    [row],
+                    onlyUnseen: false,
+                  ),
+                  child: const Text('manual'),
+                ),
+              ],
             ),
           ),
         ),
@@ -138,11 +199,89 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('2002'), findsOneWidget);
     expect(find.textContaining('original.png'), findsOneWidget);
+    await tester.tap(find.text(t.common.cancel));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('original.png'), findsNothing);
+    await tester.tap(find.text('manual'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('original.png'), findsOneWidget);
+    await tester.tap(find.text(t.common.details));
+    await tester.pumpAndSettle();
+    expect(find.text('2002|anchor'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('manual'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('original.png'), findsOneWidget);
     await tester.tap(find.text(t.common.details));
     await tester.pumpAndSettle();
     expect(find.text('2002|anchor'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
+  });
+
+  testWidgets('手动打开空列表显示空状态', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showLegacyUploadRecoveryInbox(
+              context,
+              const [],
+              onlyUnseen: false,
+            ),
+            child: const Text('manual'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('manual'));
+    await tester.pumpAndSettle();
+    expect(find.text(t.common.noData), findsOneWidget);
+    expect(find.text(t.common.details), findsNothing);
+    expect(find.text(t.common.legacyUploadReturnToOriginalPage), findsNothing);
+  });
+
+  testWidgets('列表展示后切换账号不再跳转到旧账号的原消息', (tester) async {
+    var current = true;
+    bool? navigated;
+    final row = AttachmentUploadTask.fromMap({
+      ...task('legacy_reselect').toMap(),
+      'id': 'session-inbox-id',
+      'business_intent': jsonEncode({
+        'peer_id': '2002',
+        'chat_type': 'c2c',
+        'message_id': 'anchor',
+      }),
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              navigated = await showLegacyUploadRecoveryInbox(
+                context,
+                [row],
+                isCurrent: () => current,
+                onlyUnseen: false,
+              );
+            },
+            child: const Text('manual'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('manual'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('original.png'), findsOneWidget);
+    current = false;
+    await tester.tap(find.text(t.common.details));
+    await tester.pumpAndSettle();
+    expect(navigated, isFalse);
+    expect(find.text('manual'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('用户核对后可主动选择文件发送新消息', (tester) async {
