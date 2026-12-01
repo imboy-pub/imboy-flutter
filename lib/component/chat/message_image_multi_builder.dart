@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_chat_core/flutter_chat_core.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:octo_image/octo_image.dart';
+import 'package:imboy/component/chat/chat_image_load.dart';
 import 'package:imboy/component/chat/message_spacing.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/component/image_gallery/image_gallery.dart'
@@ -26,11 +27,15 @@ class ImageMultiMessageBuilder extends StatefulWidget {
     required this.type,
     required this.message,
     required this.user,
+    this.imageProviderFactory,
   });
 
   final String type; // C2C C2G
   final CustomMessage message;
   final User user;
+
+  /// Test seam; production keeps the authorized cachedImageProvider path.
+  final ImageProvider<Object> Function(String source)? imageProviderFactory;
 
   @override
   State<ImageMultiMessageBuilder> createState() =>
@@ -38,17 +43,10 @@ class ImageMultiMessageBuilder extends StatefulWidget {
 }
 
 class _ImageMultiMessageBuilderState extends State<ImageMultiMessageBuilder> {
-  late List<Map<String, dynamic>> images;
-
-  @override
-  void initState() {
-    super.initState();
-    // 从 metadata 中获取图片数组
-    images = List<Map<String, dynamic>>.from(
-      (widget.message.metadata?['images'] ?? <Map<String, dynamic>>[])
-          as Iterable,
-    );
-  }
+  List<Map<String, dynamic>> get images => List<Map<String, dynamic>>.from(
+    (widget.message.metadata?['images'] ?? <Map<String, dynamic>>[])
+        as Iterable<dynamic>,
+  );
 
   /// 列数：1 张独占一列，2/4 张两列（4 张走 2×2 而非 3+1），其余三列
   int get _crossAxisCount {
@@ -72,6 +70,8 @@ class _ImageMultiMessageBuilderState extends State<ImageMultiMessageBuilder> {
     // 单图不走网格：按原始宽高比展示，避免正方形裁切丢信息
     if (images.length == 1) {
       return _SingleTile(
+        message: widget.message,
+        imageProviderFactory: widget.imageProviderFactory,
         uri: parseModelString(images.first['uri']),
         width: (images.first['width'] as num? ?? 0).toDouble(),
         height: (images.first['height'] as num? ?? 0).toDouble(),
@@ -102,7 +102,11 @@ class _ImageMultiMessageBuilderState extends State<ImageMultiMessageBuilder> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  _GridTile(uri: uri),
+                  _GridTile(
+                    uri: uri,
+                    message: widget.message,
+                    imageProviderFactory: widget.imageProviderFactory,
+                  ),
                   // 折叠角标：第 9 格盖一层 "+N"，点进去仍是全量预览
                   if (hiddenCount > 0 && isLastVisible)
                     Container(
@@ -142,24 +146,37 @@ class _ImageMultiMessageBuilderState extends State<ImageMultiMessageBuilder> {
 
 /// 网格格子：尺寸完全由父级 GridView 决定，内部只负责填满
 class _GridTile extends StatelessWidget {
-  const _GridTile({required this.uri});
+  const _GridTile({
+    required this.uri,
+    required this.message,
+    required this.imageProviderFactory,
+  });
 
   final String uri;
+  final CustomMessage message;
+  final ImageProvider<Object> Function(String source)? imageProviderFactory;
 
   @override
   Widget build(BuildContext context) {
     if (uri.isEmpty) return const _TilePlaceholder(icon: CupertinoIcons.photo);
 
-    return OctoImage(
-      image: cachedImageProvider(uri),
-      fit: BoxFit.cover,
-      placeholderBuilder: (context) => ShimmerBox(
-        baseColor: AppColors.shimmerBase,
-        highlightColor: AppColors.shimmerHighlight,
-        child: Container(color: AppColors.shimmerBase),
-      ),
+    return ChatImageLoad(
+      key: ValueKey('${message.id}-$uri'),
+      message: message,
+      imageProviderFactory: () =>
+          imageProviderFactory?.call(uri) ?? cachedImageProvider(uri),
       errorBuilder: (context, error, stacktrace) =>
           const _TilePlaceholder(icon: CupertinoIcons.photo),
+      builder: (provider, errorBuilder) => OctoImage(
+        image: provider,
+        fit: BoxFit.cover,
+        placeholderBuilder: (context) => ShimmerBox(
+          baseColor: AppColors.shimmerBase,
+          highlightColor: AppColors.shimmerHighlight,
+          child: Container(color: AppColors.shimmerBase),
+        ),
+        errorBuilder: errorBuilder,
+      ),
     );
   }
 }
@@ -171,12 +188,16 @@ class _SingleTile extends StatelessWidget {
     required this.width,
     required this.height,
     required this.onTap,
+    required this.message,
+    required this.imageProviderFactory,
   });
 
   final String uri;
   final double width;
   final double height;
   final VoidCallback onTap;
+  final CustomMessage message;
+  final ImageProvider<Object> Function(String source)? imageProviderFactory;
 
   @override
   Widget build(BuildContext context) {
@@ -192,7 +213,11 @@ class _SingleTile extends StatelessWidget {
         child: SizedBox(
           width: displayWidth,
           height: displayHeight,
-          child: _GridTile(uri: uri),
+          child: _GridTile(
+            uri: uri,
+            message: message,
+            imageProviderFactory: imageProviderFactory,
+          ),
         ),
       ),
     );

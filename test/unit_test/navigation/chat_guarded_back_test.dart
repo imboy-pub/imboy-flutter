@@ -76,6 +76,7 @@ class _ComposerChatHostState extends State<_ComposerChatHost> {
   final inputKey = GlobalKey<ChatInputState>();
   final measuredHeight = ValueNotifier<double>(52);
   bool expanded = false;
+  var hides = 0;
 
   @override
   void dispose() {
@@ -88,7 +89,10 @@ class _ComposerChatHostState extends State<_ComposerChatHost> {
     inputLayerExpanded: expanded,
     galleryVisible: false,
     multiSelectActive: false,
-    hidePanels: () => inputKey.currentState!.hideAllPanel(),
+    hidePanels: () {
+      hides++;
+      inputKey.currentState!.hideAllPanel();
+    },
     exitMultiSelect: () {},
     child: Scaffold(
       resizeToAvoidBottomInset: false,
@@ -193,6 +197,52 @@ void main() {
         ModalRoute.of(host.currentContext!)!.popDisposition,
         RoutePopDisposition.pop,
         reason: 'layout height is not an input-layer visibility signal',
+      );
+
+      await _back(tester, edge: edge);
+      expect(find.text('previous page'), findsOneWidget);
+      expect(navigator.currentState!.canPop(), isFalse);
+    });
+
+    testWidgets('$input closes keyboard before leaving with retained focus', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      final host = GlobalKey<_ComposerChatHostState>();
+      final navigator = await _open(tester, _ComposerChatHost(key: host));
+      await tester.showKeyboard(find.byKey(const Key('chat_message_input')));
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 240 * tester.view.devicePixelRatio,
+      );
+      await tester.pumpAndSettle();
+      final focus = host.currentState!.inputKey.currentState!.inputFocusNode;
+      expect(focus.hasFocus, isTrue);
+      expect(host.currentState!.expanded, isTrue);
+      expect(
+        ModalRoute.of(host.currentContext!)!.popDisposition,
+        RoutePopDisposition.doNotPop,
+      );
+
+      await _back(tester, edge: edge);
+      expect(host.currentState!.hides, 1);
+      expect(focus.hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(find.text('composer chat'), findsOneWidget);
+      expect(navigator.currentState!.canPop(), isTrue);
+
+      // The test keyboard does not update native metrics when it is hidden.
+      // Restore focus before closing those metrics to reproduce an IME that
+      // leaves the field focused after the soft keyboard disappears.
+      focus.requestFocus();
+      await tester.pump();
+      tester.view.viewInsets = const FakeViewPadding();
+      await tester.pumpAndSettle();
+      expect(focus.hasFocus, isTrue);
+      expect(host.currentState!.expanded, isFalse);
+      expect(host.currentState!.measuredHeight.value, greaterThan(52));
+      expect(
+        ModalRoute.of(host.currentContext!)!.popDisposition,
+        RoutePopDisposition.pop,
       );
 
       await _back(tester, edge: edge);

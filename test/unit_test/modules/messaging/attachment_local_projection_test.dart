@@ -170,6 +170,44 @@ void main() {
   );
 
   test(
+    'group multi-image projection preserves sending, retry and ACK statuses',
+    () async {
+      const statuses = {
+        IMBoyMessageStatus.sending: MessageStatus.sending,
+        IMBoyMessageStatus.error: MessageStatus.error,
+        IMBoyMessageStatus.sent: MessageStatus.sent,
+        IMBoyMessageStatus.delivered: MessageStatus.delivered,
+        IMBoyMessageStatus.seen: MessageStatus.seen,
+      };
+      for (final entry in statuses.entries) {
+        final model = MessageModel(
+          'group-multi-status',
+          autoId: 0,
+          type: 'C2G',
+          fromId: '101',
+          toId: '555',
+          isAuthor: 1,
+          createdAt: 1700000000000,
+          conversationUk3: 'C2G_101_555',
+          msgType: 'imageMulti',
+          status: entry.key,
+          payload: {
+            'images': [
+              {'uri': 'u101/group/a.png', 'width': 100, 'height': 80},
+              {'uri': 'u101/group/b.png', 'width': 100, 'height': 80},
+            ],
+            'total': 2,
+          },
+        );
+        final message = await model.toTypeMessage();
+        expect(message, isA<CustomMessage>());
+        expect(message.status, entry.value);
+        expect(message.metadata?['images'], hasLength(2));
+      }
+    },
+  );
+
+  test(
     'sealed DB row survives real template serialization, ACK and a new reader',
     () async {
       final queued = await enqueue();

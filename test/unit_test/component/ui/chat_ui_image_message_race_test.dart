@@ -30,6 +30,7 @@ import 'package:provider/provider.dart' as flutter_provider;
 
 import 'package:flyer_chat_image_message/flyer_chat_image_message.dart';
 import 'package:imboy/component/chat/chat_ui_image_message.dart';
+import 'package:imboy/component/chat/message_image_multi_builder.dart';
 import 'package:imboy/component/extension/imboy_cache_manager.dart';
 import 'package:imboy/component/ui/imboy_cached_image_provider.dart';
 import 'package:imboy/config/const.dart';
@@ -93,13 +94,10 @@ class _AckImageProvider extends ImageProvider<Object> {
 Future<Object> _resolveFailure(ImageProvider<Object> provider) async {
   final failure = Completer<Object>();
   final stream = provider.resolve(ImageConfiguration.empty);
-  final listener = ImageStreamListener(
-    (image, _) {
-      image.dispose();
-      failure.completeError(StateError('Expected an unauthorized image'));
-    },
-    onError: (Object error, StackTrace? stack) => failure.complete(error),
-  );
+  final listener = ImageStreamListener((image, _) {
+    image.dispose();
+    failure.completeError(StateError('Expected an unauthorized image'));
+  }, onError: (Object error, StackTrace? stack) => failure.complete(error));
   stream.addListener(listener);
   try {
     return await failure.future;
@@ -203,6 +201,22 @@ Widget _host(ImageMessage message, ChatUiImageProviderFactory factory) {
   );
 }
 
+Widget _multiHost(
+  CustomMessage message,
+  ImageProvider<Object> Function(String) factory,
+) => MaterialApp(
+  home: Scaffold(
+    body: Center(
+      child: ImageMultiMessageBuilder(
+        type: 'C2G',
+        message: message,
+        user: const User(id: 'peer'),
+        imageProviderFactory: factory,
+      ),
+    ),
+  ),
+);
+
 ImageMessage _msg({
   String id = 'race-msg',
   String source = 'chat/2026/11/a.img',
@@ -288,6 +302,102 @@ void main() {
     }
     expect(tester.takeException(), isNull);
   });
+
+  for (final publishesSending in [true, false]) {
+    testWidgets(
+      'reopened failed image recovers after retry (sending=$publishesSending)',
+      (tester) async {
+        final provider = _AckImageProvider(image);
+        final failed = _msg().copyWith(status: MessageStatus.error);
+        ImageProvider<Object> factory(ImageMessage _) => provider;
+        await tester.pumpWidget(_host(failed, factory));
+        await tester.pump();
+        expect(find.byIcon(CupertinoIcons.photo), findsOneWidget);
+        expect(provider.loadCount, 1);
+
+        if (publishesSending) {
+          await tester.pumpWidget(
+            _host(failed.copyWith(status: MessageStatus.sending), factory),
+          );
+          await tester.pump();
+          expect(provider.loadCount, 1);
+        }
+        provider.authorized = true;
+        await tester.pumpWidget(
+          _host(failed.copyWith(status: MessageStatus.sent), factory),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(provider.loadCount, 2);
+        expect(provider.evictions, 1);
+        expect(find.byIcon(CupertinoIcons.photo), findsNothing);
+        expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final ackFirst in [false, true]) {
+    testWidgets('multi-image ACK retries failed tiles (first=$ackFirst)', (
+      tester,
+    ) async {
+      final firstLoad = ackFirst ? Completer<ImageInfo>() : null;
+      final failed = _AckImageProvider(image, firstLoad: firstLoad);
+      final successful = _AckImageProvider(image)..authorized = true;
+      final providers = <String, ImageProvider<Object>>{
+        'group/failed.png': failed,
+        'group/ready.png': successful,
+      };
+      ImageProvider<Object> factory(String source) => providers[source]!;
+      final sending = CustomMessage(
+        id: 'multi-ack',
+        authorId: 'peer',
+        status: MessageStatus.sending,
+        metadata: {
+          'images': providers.keys
+              .map((uri) => {'uri': uri, 'width': 100, 'height': 80})
+              .toList(),
+        },
+      );
+      await tester.pumpWidget(_multiHost(sending, factory));
+      await tester.pump();
+      expect(failed.loadCount, 1);
+      expect(successful.loadCount, 1);
+      if (!ackFirst) {
+        expect(find.byIcon(CupertinoIcons.photo), findsOneWidget);
+      }
+
+      failed.authorized = true;
+      await tester.pumpWidget(
+        _multiHost(sending.copyWith(status: MessageStatus.sent), factory),
+      );
+      firstLoad?.completeError(ImageNotFoundException('403'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(failed.loadCount, 2);
+      expect(failed.evictions, 1);
+      expect(successful.loadCount, 1);
+      expect(successful.evictions, 0);
+      expect(find.byIcon(CupertinoIcons.photo), findsNothing);
+      expect(
+        tester
+            .widgetList<RawImage>(find.byType(RawImage))
+            .where((widget) => widget.image != null),
+        hasLength(2),
+      );
+
+      for (final status in [MessageStatus.delivered, MessageStatus.seen]) {
+        await tester.pumpWidget(
+          _multiHost(sending.copyWith(status: status), factory),
+        );
+        await tester.pump();
+      }
+      expect(failed.loadCount, 2);
+      expect(successful.loadCount, 1);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('ACK before the pending grant fails still recovers once', (
     tester,
