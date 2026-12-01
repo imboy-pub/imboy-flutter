@@ -401,6 +401,43 @@ class BuilderWiringCheckTest(unittest.TestCase):
                          "Widget v() => chatUiVideoMessageBuilder;\n")
             self.assertEqual(check_builder_wiring(fx.root), [])
 
+    def test_block_comment_mentions_are_ignored(self):
+        with FixtureTree() as fx:
+            fx.dart_file(CHAT_PAGE_PATH,
+                         "/*\n"
+                         " * Retired in A04/A06: FlyerChatAudioMessage,\n"
+                         " * FlyerChatVideoMessage, FlyerChatLocationMessage.\n"
+                         " */\n"
+                         "Widget a() => chatUiAudioMessageBuilder;\n"
+                         "Widget v() => chatUiVideoMessageBuilder;\n")
+            self.assertEqual(check_builder_wiring(fx.root), [])
+
+    def test_code_after_inline_block_comment_still_flagged(self):
+        with FixtureTree() as fx:
+            fx.dart_file(CHAT_PAGE_PATH,
+                         "Widget a() => chatUiAudioMessageBuilder;\n"
+                         "Widget v() => chatUiVideoMessageBuilder;\n"
+                         "Widget x() => /* legacy */ FlyerChatVideoMessage(m: 1);\n")
+            codes = fx.codes(check_builder_wiring(fx.root))
+            self.assertEqual(codes, {"THIRD-PARTY-MEDIA-WIDGET"})
+
+    def test_trailing_line_comment_mention_ignored(self):
+        with FixtureTree() as fx:
+            fx.dart_file(CHAT_PAGE_PATH,
+                         "Widget a() => chatUiAudioMessageBuilder; // FlyerChatAudioMessage retired\n"
+                         "Widget v() => chatUiVideoMessageBuilder; // FlyerChatVideoMessage retired\n")
+            self.assertEqual(check_builder_wiring(fx.root), [])
+
+    def test_slashes_inside_string_do_not_eat_following_code(self):
+        with FixtureTree() as fx:
+            fx.dart_file(CHAT_PAGE_PATH,
+                         "Widget a() => chatUiAudioMessageBuilder;\n"
+                         "Widget v() => chatUiVideoMessageBuilder;\n"
+                         "const u = 'https://example.test/x';\n"
+                         "Widget x() => FlyerChatAudioMessage(m: 1);\n")
+            codes = fx.codes(check_builder_wiring(fx.root))
+            self.assertEqual(codes, {"THIRD-PARTY-MEDIA-WIDGET"})
+
     def test_location_plugin_loss_flagged(self):
         with FixtureTree() as fx:
             fx.dart_file(LOCATION_BUILDER_PATH,
@@ -414,6 +451,23 @@ class BuilderWiringCheckTest(unittest.TestCase):
             (fx.root / CHAT_PAGE_PATH).unlink()
             codes = fx.codes(check_builder_wiring(fx.root))
             self.assertIn("WIRING-FILE-MISSING", codes)
+
+    def test_builder_names_inside_comments_do_not_satisfy_gate(self):
+        with FixtureTree() as fx:
+            fx.dart_file(CHAT_PAGE_PATH,
+                         "// chatUiAudioMessageBuilder / chatUiVideoMessageBuilder\n"
+                         "/* chatUiAudioMessageBuilder chatUiVideoMessageBuilder */\n"
+                         "final x = 1;\n")
+            codes = fx.codes(check_builder_wiring(fx.root))
+            self.assertEqual(codes, {"WIRING-NOT-IMBOY-BUILDER"})
+
+    def test_location_plugin_in_comment_does_not_satisfy_gate(self):
+        with FixtureTree() as fx:
+            fx.dart_file(LOCATION_BUILDER_PATH,
+                         "// LocationMessageTypePlugin removed\n"
+                         "class LocationMessageBuilder {}\n")
+            codes = fx.codes(check_builder_wiring(fx.root))
+            self.assertEqual(codes, {"LOCATION-PLUGIN-MISSING"})
 
 
 class LockDriftCheckTest(unittest.TestCase):

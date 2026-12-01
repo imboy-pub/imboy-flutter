@@ -337,9 +337,11 @@ def check_builder_wiring(root: Path) -> list[Violation]:
             "WIRING-FILE-MISSING",
             f"{CHAT_PAGE_PATH} not found; cannot verify IMBoy builder ownership"))
     else:
-        text = chat_page.read_text(encoding="utf-8", errors="replace")
+        raw_lines = chat_page.read_text(
+            encoding="utf-8", errors="replace").splitlines()
+        code_text = "\n".join(_code_only_lines(raw_lines))
         for builder in CHAT_PAGE_REQUIRED_BUILDERS:
-            if builder not in text:
+            if builder not in code_text:
                 out.append(Violation(
                     "WIRING-NOT-IMBOY-BUILDER",
                     f"{CHAT_PAGE_PATH} does not route the formal path through "
@@ -350,11 +352,14 @@ def check_builder_wiring(root: Path) -> list[Violation]:
     if not location.is_file():
         out.append(Violation(
             "WIRING-FILE-MISSING", f"{LOCATION_BUILDER_PATH} not found"))
-    elif LOCATION_PLUGIN_SYMBOL not in location.read_text(
-            encoding="utf-8", errors="replace"):
-        out.append(Violation(
-            "LOCATION-PLUGIN-MISSING",
-            f"{LOCATION_BUILDER_PATH} lost {LOCATION_PLUGIN_SYMBOL}"))
+    else:
+        loc_code = "\n".join(_code_only_lines(
+            location.read_text(
+                encoding="utf-8", errors="replace").splitlines()))
+        if LOCATION_PLUGIN_SYMBOL not in loc_code:
+            out.append(Violation(
+                "LOCATION-PLUGIN-MISSING",
+                f"{LOCATION_BUILDER_PATH} lost {LOCATION_PLUGIN_SYMBOL}"))
 
     lib_root = root / "lib"
     if lib_root.is_dir():
@@ -366,20 +371,65 @@ def check_builder_wiring(root: Path) -> list[Violation]:
     return out
 
 
+def _code_only_lines(lines: list[str]) -> list[str]:
+    """Strip Dart comments (``//`` to end of line and ``/* ... */`` blocks)
+    so retired widget names mentioned only in comments never trip the gate.
+    Quote states are tracked per line; slashes inside string literals (URLs)
+    are preserved."""
+    out: list[str] = []
+    in_block = False
+    for line in lines:
+        buf: list[str] = []
+        i = 0
+        quote: str | None = None
+        escaped = False
+        while i < len(line):
+            ch = line[i]
+            if in_block:
+                if line.startswith("*/", i):
+                    in_block = False
+                    i += 2
+                else:
+                    i += 1
+                continue
+            if quote is not None:
+                buf.append(ch)
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == quote:
+                    quote = None
+                i += 1
+                continue
+            if line.startswith("//", i):
+                break
+            if line.startswith("/*", i):
+                in_block = True
+                i += 2
+                continue
+            if ch in ("'", '"'):
+                quote = ch
+            buf.append(ch)
+            i += 1
+        out.append("".join(buf))
+    return out
+
+
 def _forbidden_widget_hits(root: Path, rel: str) -> list[Violation]:
     out: list[Violation] = []
     path = root / rel
     if not path.is_file():
         return out
     try:
-        lines = path.read_text(
+        raw_lines = path.read_text(
             encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return out
-    for lineno, line in enumerate(lines, 1):
+    for lineno, line in enumerate(_code_only_lines(raw_lines), 1):
         stripped = line.strip()
         if stripped.startswith("//"):
-            continue  # comments may legitimately name the retired widgets
+            continue  # line comments may legitimately name the retired widgets
         m = _FORBIDDEN_WIDGET_RE.search(line)
         if m:
             out.append(Violation(
