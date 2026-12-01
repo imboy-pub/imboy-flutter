@@ -637,12 +637,17 @@ class _WebLoginPageState extends ConsumerState<WebLoginPage> {
         qrState.status == QRLoginStatus.expired ||
         qrState.status == QRLoginStatus.failed;
     if (!tappable) return row;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _refreshQrCode,
-        child: row,
+    // button 语义与相邻刷新 CupertinoButton 对齐：读屏器播报为按钮而非
+    // 「带动作的文本」（review 04959f0d9 P3）。
+    return Semantics(
+      button: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _refreshQrCode,
+          child: row,
+        ),
       ),
     );
   }

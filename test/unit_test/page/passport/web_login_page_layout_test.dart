@@ -44,6 +44,9 @@ class _LayoutPassport extends PassportNotifier {
 }
 
 /// 过期态驱动：initState 的首次自动生成保持过期展示，之后的刷新才恢复 waiting。
+/// 单生命周期假设：overrideWith(() => qr) 全测试复用同一实例，generateCalls
+/// 跨用例累计是有意的；若未来在用例中途完全 dispose 再重听 provider，
+/// Riverpod 3 会在同一实例上重跑 build()，计数与状态会静默串场（review P3）。
 class _RefreshCountingQrLogin extends QRLogin {
   int generateCalls = 0;
   bool acceptGenerate = false;
