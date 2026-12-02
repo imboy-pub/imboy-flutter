@@ -5,8 +5,8 @@
 设备 ID/平台不一致、空设备 ID；并证明 --execute 的拒绝发生在任何测试子进程
 启动之前（monkeypatch subprocess.run，被调用即测试失败）。
 
-运行：python3 -m unittest scripts.auto_test_lib.auto_test_platform_gate_test -v
-（cwd=仓库根，或直接 python3 -m unittest test.tooling.auto_test.test_platform_gate -v）
+运行：python3 -m unittest test.tooling.auto_test.test_platform_gate -v
+（cwd=仓库根）
 """
 from __future__ import annotations
 

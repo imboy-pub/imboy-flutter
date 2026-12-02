@@ -21,7 +21,6 @@ SCRIPTS = ROOT / "scripts"
 BUILDAPP_TOOLS = SCRIPTS / "build" / "buildapp"
 sys.path.insert(0, str(BUILDAPP_TOOLS))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import device_evidence as evidence  # noqa: E402
 
 

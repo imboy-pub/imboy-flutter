@@ -72,11 +72,6 @@ def validate_paths(paths: Iterable[str], root_files: Iterable[str]) -> list[str]
 
     for name in sorted(actual_root - ALLOWED_ROOT_FILES):
         errors.append(f"scripts root entry is not allowlisted: scripts/{name}")
-    for name in sorted(ALLOWED_ROOT_FILES - actual_root):
-        # A missing allowlisted entry is informational, not an error: entries may
-        # be retired in a dedicated reviewed change.
-        pass
-
     for path in sorted(tracked):
         if path.startswith("scripts/") and Path(path).name.endswith("_test.py"):
             errors.append(f"test code must live under test/tooling, not scripts: {path}")
@@ -102,6 +97,11 @@ def main() -> int:
         if p.is_file() and not p.name.startswith(".")
     ]
     errors = validate_paths(tracked, root_files)
+    tracked_set = set(tracked)
+    for candidate in SCRIPTS.rglob("*_test.py"):
+        relative = candidate.relative_to(ROOT).as_posix()
+        if relative not in tracked_set:
+            errors.append(f"untracked test code must not live under scripts: {relative}")
     for relative in REQUIRED_PATHS:
         if not (ROOT / relative).is_file():
             errors.append(f"required governance path missing: {relative}")
