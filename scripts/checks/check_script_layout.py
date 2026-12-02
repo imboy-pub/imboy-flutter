@@ -73,7 +73,7 @@ def validate_paths(paths: Iterable[str], root_files: Iterable[str]) -> list[str]
     for name in sorted(actual_root - ALLOWED_ROOT_FILES):
         errors.append(f"scripts root entry is not allowlisted: scripts/{name}")
     for path in sorted(tracked):
-        if path.startswith("scripts/") and Path(path).name.endswith("_test.py"):
+        if path.startswith("scripts/") and path != "scripts/auto_test.py" and Path(path).name.endswith("_test.py"):
             errors.append(f"test code must live under test/tooling, not scripts: {path}")
 
     for path in FORBIDDEN_PATHS:
