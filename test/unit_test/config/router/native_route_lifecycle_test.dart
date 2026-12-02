@@ -20,6 +20,7 @@ import 'package:imboy/config/router/app_router.dart';
 import 'package:imboy/component/location/amap_helper.dart';
 import 'package:imboy/component/location/widget.dart';
 import 'package:imboy/service/message.dart';
+import 'package:imboy/service/sqlite.dart';
 // 原生边界测试复用 webview_flutter 已锁定的平台接口。
 // ignore: depend_on_referenced_packages
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
@@ -80,10 +81,16 @@ class _FriendResponseAdapter implements HttpClientAdapter {
 
 void main() {
   setUpAll(() {
+    // 路由测试固定本地数据库不可用，避免原生初始化跨越各用例的
+    // fakeAsync 生命周期；整个套件保持该边界，再统一恢复。
+    SqliteService.setDbUnavailableForTest();
     installSmokeHttpOverrides();
     MessageService.instance;
   });
-  tearDownAll(() => MessageService.instance.dispose());
+  tearDownAll(() {
+    MessageService.instance.dispose();
+    SqliteService.setDbForTest(null);
+  });
   setUp(prepareSmokeEnv);
 
   testWidgets('friend apply returns to the existing shell before mine', (
@@ -362,10 +369,10 @@ Future<void> _checkCoveredApplyCompletion(
     matching: find.text(t.common.buttonSend, skipOffstage: false),
     skipOffstage: false,
   );
-  // gate 释放后的成功链路穿过真实异步（dio 解析 → NewFriendRepo 落库
-  // （sqlite ffi 隔离线程）→ finally setState）。固定 100 跳 ≈1s 在 CI
-  // 负载下偶发不够（同上 run 实测 0 命中）；对齐 _waitForApplyAndReturn
-  // 的 30s Stopwatch 真实预算，帧推进与异常断言不变。
+  // gate 释放后仍等待真实 dio 异步解析与页面提交回调的 finally setState。
+  // 沿用服务端已接受后、本地落库失败仍返回成功的既有产品语义；这里
+  // 验证路由归属及按钮恢复，不提供本地存储成功证据。
+  // 保留 30s Stopwatch 真实预算，帧推进与异常断言不变。
   final restored = Stopwatch()..start();
   while (restored.elapsed < const Duration(seconds: 30) &&
       restoredSend.evaluate().isEmpty) {
