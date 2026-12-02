@@ -203,8 +203,8 @@ if [ -z "$(find "$WT_ROOT" -maxdepth 1 -name 'selftest-*' 2>/dev/null)" ] && [ -
 
 # 17 IMBoy baseline unpolluted (compare against the pre-run snapshot; only
 # task-status/new-script untracked entries may appear, never tracked changes)
-st=$(git -C "$FLUTTER_ROOT" status --porcelain 2>/dev/null | grep -v -E '^\?\? (scripts/buildapp|BUILDAPP_RECEIPT_FIX_STATUS)' || true)
-base=$(printf '%s\n' "$BASELINE_STATUS" | grep -v -E '^\?\? (scripts/buildapp|BUILDAPP_RECEIPT_FIX_STATUS)' || true)
+st=$(git -C "$FLUTTER_ROOT" status --porcelain 2>/dev/null | grep -v -E '^\?\? BUILDAPP_RECEIPT_FIX_STATUS' || true)
+base=$(printf '%s\n' "$BASELINE_STATUS" | grep -v -E '^\?\? BUILDAPP_RECEIPT_FIX_STATUS' || true)
 label_now=$(grep 'android:label=' "$FLUTTER_ROOT/android/app/src/main/AndroidManifest.xml" | head -1)
 if [ "$st" = "$base" ] && [ "$label_now" = '        android:label="IMBoy"' ]; then ok "17-baseline-unpolluted"; else bad "17-baseline-unpolluted" "status delta: $(diff <(printf '%s\n' "$base") <(printf '%s\n' "$st") | tr '\n' ' ') / label: $label_now"; fi
 
