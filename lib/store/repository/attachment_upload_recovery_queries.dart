@@ -8,8 +8,7 @@ extension _AttachmentUploadRecoveryQueries on AttachmentUploadTaskRepo {
     if (db == null) throw StateError('upload journal database unavailable');
     final rows = await db.query(
       AttachmentUploadTaskRepo.tableName,
-      where:
-          'user_id = ? AND stage IN (?, ?, ?, ?) AND last_error IN (?, ?, ?, ?, ?)',
+      where: 'user_id = ? AND stage IN (?, ?, ?, ?) AND last_error IN (?, ?, ?, ?, ?)',
       whereArgs: [
         userId,
         AttachmentUploadStage.pending.value,

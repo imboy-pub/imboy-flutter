@@ -172,11 +172,9 @@ void main() {
                   child: const Text('open'),
                 ),
                 TextButton(
-                  onPressed: () => showLegacyUploadRecoveryInbox(
-                    context,
-                    [row],
-                    onlyUnseen: false,
-                  ),
+                  onPressed: () => showLegacyUploadRecoveryInbox(context, [
+                    row,
+                  ], onlyUnseen: false),
                   child: const Text('manual'),
                 ),
               ],
