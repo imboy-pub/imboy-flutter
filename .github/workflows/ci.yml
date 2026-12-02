@@ -3,16 +3,8 @@ name: ImBoy CI/CD
 on:
   push:
     branches: [ main, dev ]
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'website/**'
   pull_request:
     branches: [ main, dev ]
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'website/**'
   workflow_dispatch:
   schedule:
     - cron: '0 18 * * *'

@@ -817,7 +817,7 @@ if mode == 'changed':
             header = self.ci_job(job).split('steps:', 1)[0]
             condition = re.search(r'^    if: (.+)$', header, re.MULTILINE)
             self.assertIsNotNone(condition)
-            self.assertIn('needs: [test-summary]', header)
+            self.assertNotRegex(header, re.compile(r'^    needs:', re.MULTILINE))
             for event, ref, expected in (
                 ('pull_request', 'refs/pull/44/merge', True),
                 ('push', 'refs/heads/main', True),
