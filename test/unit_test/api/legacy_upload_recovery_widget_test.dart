@@ -74,6 +74,22 @@ void main() {
     expect(matchesLegacyUpload(matching, Uint8List.fromList([1, 2])), isFalse);
   });
 
+  test('匹配重选沿用原消息锚点，不铸造新消息标识', () {
+    final original = task('legacy_reselect');
+    // UP-02：同一重选上下文解析结果稳定，提交身份唯一。
+    expect(legacyReselectMessageId(original), 'anchor');
+    expect(
+      legacyReselectMessageId(original),
+      legacyReselectMessageId(original),
+    );
+    final anchorless = AttachmentUploadTask.fromMap({
+      ...original.toMap(),
+      'anchor_msg_id': null,
+    });
+    expect(legacyReselectMessageId(anchorless), isNull);
+    expect(legacyReselectMessageId(null), isNull);
+  });
+
   test('单聊任务保留原会话与消息定位参数', () {
     final original = task('legacy_reselect');
     final row = AttachmentUploadTask.fromMap({

@@ -56,6 +56,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 part 'attachment_upload_cleanup_test_cases.dart';
 part 'attachment_browser_material_test_cases.dart';
 part 'attachment_upload_recovery_inventory_cases.dart';
+part 'attachment_upload_reselect_cases.dart';
 
 late Directory _uploadCache;
 
@@ -1011,6 +1012,7 @@ void main() {
   _registerAccountUploadCleanupTest(() => repo, () => keys, () => f);
   _registerBrowserMaterialTests(() => db, () => repo, () => keys);
   _registerRecoveryInventoryTests(() => repo, () => keys, () => f);
+  _registerLegacyReselectTests(() => db, () => repo, () => keys, () => f);
 
   test('并发任务插入和无任务发送栅栏只能有一方成功', () async {
     final base = await _seedRow(

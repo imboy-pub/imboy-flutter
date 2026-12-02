@@ -29,6 +29,7 @@ export 'package:imboy/store/model/attachment_upload_task.dart';
 
 part 'attachment_upload_browser_material.dart';
 part 'attachment_upload_recovery_queries.dart';
+part 'attachment_upload_task_reselect.dart';
 
 class LegacyOutboxConflict implements Exception {
   const LegacyOutboxConflict();
