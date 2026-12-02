@@ -18,6 +18,18 @@ import 'package:imboy/theme/default/app_colors.dart';
 Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
 
 void main() {
+  testWidgets('ordinary composer sends non-password IME configuration', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_wrap(const ComposerField()));
+    await tester.showKeyboard(find.byKey(const Key('composer_text_field')));
+    final config = tester.testTextInput.setClientArgs!;
+    expect(config['enableSuggestions'], isTrue);
+    expect(config['autocorrect'], isTrue);
+    expect(config['obscureText'], isFalse);
+    expect(config['inputType']['name'], isNot('TextInputType.visiblePassword'));
+  });
+
   testWidgets('nullable chat limit retains long text and whole ZWJ emoji', (
     tester,
   ) async {

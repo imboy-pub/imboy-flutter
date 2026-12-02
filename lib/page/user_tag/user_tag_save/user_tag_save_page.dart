@@ -89,7 +89,7 @@ class _UserTagSavePageState extends ConsumerState<UserTagSavePage> {
               Padding(
                 padding: const EdgeInsets.all(10),
                 child: TextFormField(
-                  enableSuggestions: false,
+                  enableSuggestions: true,
                   autocorrect: false,
                   autofocus: true,
                   focusNode: _inputFocusNode,

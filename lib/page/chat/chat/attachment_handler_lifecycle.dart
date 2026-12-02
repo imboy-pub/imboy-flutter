@@ -172,6 +172,7 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
               !actor.isCurrentSession(ownerGeneration!))) {
         return false;
       }
+      _registerOutgoingAttachmentOpenSpec(message);
       final repo = MessageRepo(tableName: MessageRepo.getTableName(type));
       final existing = await repo.find(message.id);
       final tasks = await AttachmentUploadTaskRepo().findByAnchor(
@@ -219,7 +220,25 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
         return ready && await _presentPersisted(message, uid, generation);
       }
     }
+    if (currentUserOverride != null || (type != 'C2C' && type != 'C2G')) {
+      _registerOutgoingAttachmentOpenSpec(message);
+    }
     return await onMessageCreated(message);
+  }
+
+  void _registerOutgoingAttachmentOpenSpec(Message message) {
+    final metadata = message.metadata;
+    if (metadata == null || metadata.isEmpty) return;
+    // Direct upload callbacks construct UI messages without passing through the
+    // mapper. Register before that first render; durable outbox/history reads
+    // restore their own descriptors through MessageModel.toTypeMessage().
+    AttachmentOpenRegistry.registerFromMessage(
+      payload: metadata,
+      messageId: message.id,
+      chatType: type,
+      fromUid: message.authorId,
+      toUid: peerId,
+    );
   }
 
   Future<bool> _presentPersisted(

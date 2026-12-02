@@ -142,7 +142,7 @@ class UpdatePage extends ConsumerWidget {
         vertical: 2,
       ),
       child: TextFormField(
-        enableSuggestions: false,
+        enableSuggestions: true,
         autocorrect: false,
         autofocus: true,
         focusNode: focusNode,
@@ -220,7 +220,7 @@ class UpdatePage extends ConsumerWidget {
               ],
             ),
             child: TextFormField(
-              enableSuggestions: false,
+              enableSuggestions: true,
               autocorrect: false,
               autofocus: true,
               focusNode: focusNode,

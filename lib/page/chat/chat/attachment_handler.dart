@@ -27,6 +27,7 @@ import 'package:video_compress/video_compress.dart';
 import 'package:imboy/capabilities/capability_locator.dart';
 import 'package:imboy/capabilities/adapters/picked_attachment_bytes.dart';
 import 'package:imboy/capabilities/contracts/media_picker_capability.dart';
+import 'package:imboy/service/e2ee/attachment_open_registry.dart';
 import 'package:imboy/service/e2ee/attachment_binding.dart';
 import 'package:imboy/service/e2ee/attachment_conversation_ref.dart';
 import 'package:imboy/service/e2ee/attachment_seal_policy.dart';
@@ -541,10 +542,9 @@ class ChatAttachmentHandler {
       );
       return;
     }
-    if (files.isEmpty) {
+    if (files.isEmpty || !context.mounted) {
       return;
     }
-    if (!context.mounted) return;
     await uploadFile(
       context,
       files.single,

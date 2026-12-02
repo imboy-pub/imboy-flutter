@@ -273,7 +273,7 @@ class _RedPacketSendPageState extends ConsumerState<RedPacketSendPage> {
                 if (_isGroup) ...[
                   WalletFieldCard(
                     child: TextFormField(
-                      enableSuggestions: false,
+                      enableSuggestions: true,
                       autocorrect: false,
                       controller: _countController,
                       keyboardType: TextInputType.number,
@@ -299,7 +299,7 @@ class _RedPacketSendPageState extends ConsumerState<RedPacketSendPage> {
                 // 祝福语
                 WalletFieldCard(
                   child: TextFormField(
-                    enableSuggestions: false,
+                    enableSuggestions: true,
                     autocorrect: false,
                     controller: _greetingController,
                     decoration: walletInputDecoration(

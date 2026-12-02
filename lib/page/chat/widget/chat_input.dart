@@ -852,18 +852,17 @@ class ChatInputState extends State<ChatInput> with TickerProviderStateMixin {
     }
   }
 
-  /// 统一对外收起所有面板（键盘、emoji、extra），并让输入区高度归零
+  /// 统一对外收起键盘、emoji 和 extra，保留输入行本身的高度。
   void hideAllPanel() {
     FocusScope.of(context).unfocus();
     _inputType.value = InputType.text;
+    _isTransitioningToTextFromPanel = false;
     _emojiShowing.value = false;
     _notifyInputLayerExpanded(false);
   }
 
   /// 对外提供unfocus方法，用于收起输入框和面板
-  void unfocus() {
-    hideAllPanel();
-  }
+  void unfocus() => hideAllPanel();
 
   /// 获取当前消息的 @提及 ID 列表
   List<String> getMentionIds() {
@@ -1052,8 +1051,8 @@ class ChatInputState extends State<ChatInput> with TickerProviderStateMixin {
               widget.onTextFieldTap?.call();
             },
             child: CupertinoTextField(
-              enableSuggestions: false,
-              autocorrect: false,
+              enableSuggestions: true,
+              autocorrect: widget.autocorrect ?? true,
               key: const Key('chat_message_input'),
               controller: _textController,
               focusNode: _inputFocusNode,

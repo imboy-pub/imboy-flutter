@@ -587,7 +587,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
         final stacked =
             inputWidth + AppSpacing.medium + buttonWidth > constraints.maxWidth;
         final input = TextField(
-          enableSuggestions: false,
+          enableSuggestions: true,
           autocorrect: false,
           controller: controller,
           readOnly: _isLoading,

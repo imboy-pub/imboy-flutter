@@ -374,7 +374,7 @@ class _VoiceWidgetState extends State<VoiceWidget> with WidgetsBindingObserver {
                       vertical: 8,
                     ),
                     child: TextField(
-                      enableSuggestions: false,
+                      enableSuggestions: true,
                       autocorrect: false,
                       controller: textController,
                       maxLines: 5,

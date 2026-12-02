@@ -10,11 +10,12 @@
 //   * 同一消息 width/height 变化不重建 State，AspectRatio 用旧值；
 //   * 旧 source 的失败/晚到回调可污染新消息的展示状态。
 //
-// 方案（不改第三方源码）：在 IMBoy wrapper 层给 FlyerChatImageMessage 一个
+// 方案（不改第三方源码）：在 IMBoy wrapper 的加载状态外层使用
 // 稳定 ValueKey（message id + source + width + height）。key 变化 ⇒ Flutter
 // 丢弃旧 State、重跑 initState（`_imageProvider = _targetProvider` 直接取新
 // source），旧 State dispose 后其任何异步回调 `mounted=false` 不再写入。
 // key 稳定（同消息同源同尺寸）时 State 正常复用，预加载/占位行为不变。
+// 群附件首帧可能早于服务端消息锚定；失败预览在可信发送确认后仅重载一次。
 //
 // 授权边界不变：`customImageProvider: cachedImageProvider(...)`（object_key →
 // viewUrl 授权 → IMBoyCachedImageProvider）+ `errorBuilder: chatImageErrorBuilder`
@@ -25,6 +26,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_chat_core/flutter_chat_core.dart' show ImageMessage;
 import 'package:flyer_chat_image_message/flyer_chat_image_message.dart';
 
+import 'package:imboy/component/chat/chat_image_load.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/page/chat/widget/chat_image_error_builder.dart';
 
@@ -41,7 +43,7 @@ ImageProvider<Object> chatUiDefaultImageProviderFactory(ImageMessage message) {
 /// 聊天图片气泡 wrapper（A4）。
 ///
 /// 用稳定 ValueKey 补偿 flyer_chat_image_message 2.3.1 缺失的 ba7b2eb 竞态修复；
-/// 生产 provider/errorBuilder 与迁移前逐字段一致。
+/// 保持授权 provider 和错误占位，并在发送确认后恢复一次失败的本地预览。
 class ChatUiImageMessage extends StatelessWidget {
   const ChatUiImageMessage({
     super.key,
@@ -73,27 +75,21 @@ class ChatUiImageMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FlyerChatImageMessage(
-      // 竞态补偿核心：key 变化 ⇒ 旧 State dispose、新 State 以新 source 初始化。
+    return ChatImageLoad(
       key: raceGuardKey(message),
       message: message,
-      index: index,
-      showStatus: showStatus,
-      showTime: showTime,
-      // ponytail: message.source 是 Garage object_key（非 URL），必须走
-      // cachedImageProvider → IMBoyCachedImageProvider → viewUrl 授权；
-      // 否则 FlyerChatImageMessage 默认用 CachedNetworkImage 直传 object_key，
-      // cross_cache 无法识别 scheme → "Invalid source: cannot be processed"。
-      // 上限：每个渲染附件的第三方 widget 都得单独注入授权 provider，漏一处
-      // 就是一个大叉叉（历史上 flyer_chat 的 Avatar、audio/video message 都栽过）。
-      // 无升级路径（设计约束，非延期）：附件在 Garage、source 存 object_key、
-      // 访问需 AssetsService.viewUrl 授权（见根 CLAUDE.md「附件 URL 必须授权」），
-      // 任何 widget 的默认网络加载都不可用。换掉 flyer_chat 也仍要注入。
-      customImageProvider: imageProviderFactory(message),
-      // 破图显式容错：provider 重试耗尽 rethrow（如 DioException）时渲染占位
-      // 而非走 reportError —— integration_test 下异常会进入
-      // _pendingExceptionDetails 挂死用例（DEV-01 修复）。
+      imageProviderFactory: () => imageProviderFactory(message),
       errorBuilder: chatImageErrorBuilder,
+      builder: (provider, errorBuilder) => FlyerChatImageMessage(
+        message: message,
+        index: index,
+        showStatus: showStatus,
+        showTime: showTime,
+        // object_key 必须经授权 provider；不能用第三方默认网络加载。
+        customImageProvider: provider,
+        // 重试耗尽后保留显式占位，避免异常进入 FlutterError 管道。
+        errorBuilder: errorBuilder,
+      ),
     );
   }
 }

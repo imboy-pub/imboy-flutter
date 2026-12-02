@@ -120,7 +120,7 @@ class _GroupAlbumPageState extends ConsumerState<GroupAlbumPage> {
           children: [
             const SizedBox(height: AppSpacing.small),
             CupertinoTextField(
-              enableSuggestions: false,
+              enableSuggestions: true,
               autocorrect: false,
               controller: controller,
               autofocus: true,
@@ -201,7 +201,7 @@ class _GroupAlbumPageState extends ConsumerState<GroupAlbumPage> {
           children: [
             const SizedBox(height: AppSpacing.small),
             CupertinoTextField(
-              enableSuggestions: false,
+              enableSuggestions: true,
               autocorrect: false,
               controller: controller,
               autofocus: true,

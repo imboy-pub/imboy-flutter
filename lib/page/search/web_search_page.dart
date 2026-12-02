@@ -467,7 +467,7 @@ class _WebSearchPageState extends ConsumerState<WebSearchPage>
           // 搜索输入框
           Expanded(
             child: TextField(
-              enableSuggestions: false,
+              enableSuggestions: true,
               autocorrect: false,
               controller: _searchController,
               focusNode: _searchFocusNode,

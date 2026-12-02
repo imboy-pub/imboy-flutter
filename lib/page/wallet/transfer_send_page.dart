@@ -194,7 +194,7 @@ class _TransferSendPageState extends ConsumerState<TransferSendPage> {
                 // 备注
                 WalletFieldCard(
                   child: TextFormField(
-                    enableSuggestions: false,
+                    enableSuggestions: true,
                     autocorrect: false,
                     controller: _remarkController,
                     decoration: walletInputDecoration(

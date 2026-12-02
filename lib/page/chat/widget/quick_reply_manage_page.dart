@@ -262,7 +262,7 @@ class _PromptDialogState extends State<_PromptDialog> {
     return CupertinoAlertDialog(
       title: Text(widget.title),
       content: CupertinoTextField(
-        enableSuggestions: false,
+        enableSuggestions: true,
         autocorrect: false,
         controller: _controller,
         autofocus: true,

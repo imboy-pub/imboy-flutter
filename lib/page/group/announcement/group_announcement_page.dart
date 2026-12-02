@@ -291,7 +291,7 @@ class _GroupAnnouncementPageState extends ConsumerState<GroupAnnouncementPage> {
             children: [
               const SizedBox(height: AppSpacing.small),
               CupertinoTextField(
-                enableSuggestions: false,
+                enableSuggestions: true,
                 autocorrect: false,
                 controller: contentController,
                 maxLines: 5,

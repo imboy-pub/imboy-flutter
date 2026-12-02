@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -6,12 +8,9 @@ import 'package:imboy/component/ui/avatar_shape.dart';
 import 'package:imboy/component/ui/group_avatar_composite.dart';
 import 'package:octo_image/octo_image.dart';
 
-/// W5 合成单图缓存的契约测试。
-///
-/// 合成管线依赖真 raster 上下文（toImageSync），flutter_test 里安全降级
-/// 为 null（不缓存失败）——这条降级路径本身就是一个被测行为。
-/// 画布布局与 legacy Widget 的像素级一致性靠真机走查 + 注释对照，
-/// 本文件锁 key 语义与缓存/in-flight/降级语义。
+/// 群头像合成的像素、缓存与组件集成回归。
+/// flutter_test 的软件 raster 可验证后续格子未被前一格的裁剪区域遮掉；
+/// 设备上的最终显示效果仍需真机验收。
 void main() {
   setUp(() {
     GroupAvatarComposite.clear();
@@ -19,6 +18,85 @@ void main() {
   tearDown(() {
     GroupAvatarComposite.clear();
   });
+
+  for (final count in [2, 3, 4, 9]) {
+    for (final blankFirst in [false, true]) {
+      test(
+        '$count tiles restore clip after ${blankFirst ? 'blank' : 'image'} tile',
+        () async {
+          ui.Image solid(Color color) {
+            final recorder = ui.PictureRecorder();
+            final canvas = ui.Canvas(recorder);
+            canvas.drawColor(color, ui.BlendMode.src);
+            final picture = recorder.endRecording();
+            final image = picture.toImageSync(8, 8);
+            picture.dispose();
+            return image;
+          }
+
+          final red = solid(const Color(0xFFFF0000));
+          final green = solid(const Color(0xFF00FF00));
+          addTearDown(red.dispose);
+          addTearDown(green.dispose);
+          final composite = GroupAvatarComposite.composeForTest(
+            tiles: [blankFirst ? null : red, ...List.filled(count - 1, green)],
+            size: 60,
+            shape: AvatarShape.square,
+            borderRadius: 0,
+          );
+          addTearDown(composite.dispose);
+          final data = await composite.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          );
+          expect(data, isNotNull);
+          final bytes = data!;
+
+          List<int> pixelAt(int x, int y) {
+            final offset = (y * composite.width + x) * 4;
+            return List.generate(
+              4,
+              (channel) => bytes.getUint8(offset + channel),
+            );
+          }
+
+          final centers = switch (count) {
+            2 => [(15, 30), (45, 30)],
+            3 => [(15, 30), (45, 15), (45, 45)],
+            4 => [(15, 30), (45, 15), (37, 45), (52, 45)],
+            _ => [
+              (11, 11),
+              (31, 11),
+              (51, 11),
+              (11, 31),
+              (31, 31),
+              (51, 31),
+              (11, 51),
+              (31, 51),
+              (51, 51),
+            ],
+          };
+          final first = pixelAt(centers.first.$1, centers.first.$2);
+          if (blankFirst) {
+            expect(
+              first.last,
+              255,
+              reason: 'the fallback avatar remains visible',
+            );
+          } else {
+            expect(first, [255, 0, 0, 255]);
+          }
+          for (final center in centers.skip(1)) {
+            expect(pixelAt(center.$1, center.$2), [
+              0,
+              255,
+              0,
+              255,
+            ], reason: 'tile at $center must not inherit an earlier tile clip');
+          }
+        },
+      );
+    }
+  }
 
   group('GroupAvatar 合成集成', () {
     testWidgets('合成完成后由 legacy 逐 tile 切到 RawImage 单纹理直出', (tester) async {

@@ -249,7 +249,7 @@ class _ChannelSubscriberPageState extends ConsumerState<ChannelSubscriberPage>
       builder: (context) => CupertinoAlertDialog(
         title: Text(context.t.channel.searchSubscribers),
         content: TextField(
-          enableSuggestions: false,
+          enableSuggestions: true,
           autocorrect: false,
           controller: controller,
           decoration: InputDecoration(
@@ -699,7 +699,7 @@ class _InviteContactPickerSheetState extends State<_InviteContactPickerSheet> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: TextField(
-              enableSuggestions: false,
+              enableSuggestions: true,
               autocorrect: false,
               controller: _searchCtrl,
               decoration: InputDecoration(

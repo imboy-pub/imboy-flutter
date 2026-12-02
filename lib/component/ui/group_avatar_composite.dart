@@ -311,36 +311,61 @@ class GroupAvatarComposite {
     required bool isDark,
   }) {
     final maxRadius = rect.shortestSide / 2;
-    canvas.clipRRect(
-      ui.RRect.fromRectAndCorners(
-        rect,
-        topLeft: ui.Radius.circular(tl.clamp(0, maxRadius)),
-        topRight: ui.Radius.circular(tr.clamp(0, maxRadius)),
-        bottomRight: ui.Radius.circular(br.clamp(0, maxRadius)),
-        bottomLeft: ui.Radius.circular(bl.clamp(0, maxRadius)),
-      ),
-    );
-    if (tile == null) {
-      // 空头像：灰底 + 人形剪影，对齐 legacy _buildAvatarTile 空串分支
-      // （微信同款观感；纯色块真机验收被批"半张脸+白块"）。
-      canvas.drawRect(
-        rect,
-        ui.Paint()
-          ..color = isDark
-              ? AppColors.placeholderSurfaceDark
-              : AppColors.placeholderSurfaceLight,
+    // 每个 tile 都有独立裁剪区域。必须恢复 Canvas 状态，否则 clip 会累积：
+    // 第一格的左半裁剪会把后续右侧格子全部裁掉（头像只剩左半）。
+    canvas.save();
+    try {
+      canvas.clipRRect(
+        ui.RRect.fromRectAndCorners(
+          rect,
+          topLeft: ui.Radius.circular(tl.clamp(0, maxRadius)),
+          topRight: ui.Radius.circular(tr.clamp(0, maxRadius)),
+          bottomRight: ui.Radius.circular(br.clamp(0, maxRadius)),
+          bottomLeft: ui.Radius.circular(bl.clamp(0, maxRadius)),
+        ),
       );
-      _paintPersonGlyph(canvas, rect);
-      return;
+      if (tile == null) {
+        // 空头像：灰底 + 人形剪影，对齐 legacy _buildAvatarTile 空串分支
+        // （微信同款观感；纯色块真机验收被批"半张脸+白块"）。
+        canvas.drawRect(
+          rect,
+          ui.Paint()
+            ..color = isDark
+                ? AppColors.placeholderSurfaceDark
+                : AppColors.placeholderSurfaceLight,
+        );
+        _paintPersonGlyph(canvas, rect);
+        return;
+      }
+      canvas.drawImageRect(
+        tile,
+        // BoxFit.cover 语义：按目标宽高比居中裁剪，非方形格（2 人格
+        // half×size）不得整图拉伸变形。
+        _coverSrcRect(tile, rect),
+        rect,
+        ui.Paint()..filterQuality = ui.FilterQuality.medium,
+      );
+    } finally {
+      canvas.restore();
     }
-    canvas.drawImageRect(
-      tile,
-      // BoxFit.cover 语义：按目标宽高比居中裁剪，非方形格（2 人格
-      // half×size）不得整图拉伸变形。
-      _coverSrcRect(tile, rect),
-      rect,
-      ui.Paint()..filterQuality = ui.FilterQuality.medium,
-    );
+  }
+
+  /// Pixel-level test seam for the canvas compositor.
+  @visibleForTesting
+  static ui.Image composeForTest({
+    required List<ui.Image?> tiles,
+    required double size,
+    AvatarShape shape = AvatarShape.roundedSquare,
+    double borderRadius = 4,
+    bool isDark = false,
+  }) {
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    _paint(canvas, tiles, size, shape, borderRadius, isDark);
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(size.ceil(), size.ceil());
+    picture.dispose();
+    return image;
   }
 
   /// 测试与登出清理用。

@@ -119,7 +119,7 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage>
     return Column(
       children: [
         TextField(
-          enableSuggestions: false,
+          enableSuggestions: true,
           autocorrect: false,
           controller: _emailController,
           style: TextStyle(

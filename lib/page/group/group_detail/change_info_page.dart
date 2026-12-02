@@ -141,7 +141,7 @@ class ChangeInfoPageState extends ConsumerState<ChangeInfoPage> {
                   const SizedBox(width: AppSpacing.medium),
                   Expanded(
                     child: CupertinoTextField(
-                      enableSuggestions: false,
+                      enableSuggestions: true,
                       autocorrect: false,
                       focusNode: _inputFocusNode,
                       controller: _textController,
