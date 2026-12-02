@@ -71,6 +71,7 @@ class _MessageSearchPageState extends ConsumerState<MessageSearchPage>
     _scrollController.addListener(_onScroll);
   }
 
+  @override
   bool get _ownerActive {
     final user = UserRepoLocal.to;
     return mounted &&
