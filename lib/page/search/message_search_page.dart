@@ -44,7 +44,8 @@ class MessageSearchPage extends ConsumerStatefulWidget {
   ConsumerState<MessageSearchPage> createState() => _MessageSearchPageState();
 }
 
-class _MessageSearchPageState extends ConsumerState<MessageSearchPage> {
+class _MessageSearchPageState extends ConsumerState<MessageSearchPage>
+    with _MessageSearchFilterChipBuilder {
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   Timer? _debounceTimer;

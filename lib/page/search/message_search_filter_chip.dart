@@ -1,6 +1,7 @@
 part of 'message_search_page.dart';
 
-extension _MessageSearchFilterChipBuilder on _MessageSearchPageState {
+mixin _MessageSearchFilterChipBuilder on ConsumerState<MessageSearchPage> {
+  bool get _ownerActive;
   Widget _buildFilterChip({
     required BuildContext context,
     required String label,
