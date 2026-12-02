@@ -1,8 +1,12 @@
 # 构建 / 发布（Build & Release）
 
 > **最后更新 / Last updated**: 2026-11-20
-> **真源 / Source of truth**: `scripts/build_play_aab.sh` · `scripts/check_play_release.sh` · `scripts/verify_web_shell.sh` · `scripts/build_android_apk.sh` · `android/app/build.gradle.kts` · `android/settings.gradle.kts` · `.github/scripts/ci_retry_build_downloads.sh` · `.github/workflows/ci.yml` · `.github/workflows/uiux-full-offline.yml` · `scripts/auto_test_lib/execution_runner.py`
+> **真源 / Source of truth**: `scripts/build_play_aab.sh` · `scripts/check_play_release.sh` · `scripts/verify_web_shell.sh` · `scripts/build_android_apk.sh` · `android/app/build.gradle.kts` · `android/settings.gradle.kts` · `.github/scripts/ci_retry_build_downloads.sh` · `.github/workflows/ci.yml` · `.github/workflows/uiux-full-offline.yml` · `scripts/auto_test_lib/execution_runner.py` · `scripts/buildapp.sh`
 > 本文由脚本内容提取生成；脚本改动后须同步本页。
+
+## 客户白标构建 / Customer-branded builds
+
+多客户白标构建统一入口为 `scripts/buildapp.sh`。客户配置、资源包、隔离 worktree、构建收据及 F13/F14 证据合同见 [客户构建指南](./build/customer-build.md)。构建脚本的测试与 fixture 位于 `test/tooling/buildapp/`，不要把测试代码放回 `scripts/`。
 
 ## Android
 

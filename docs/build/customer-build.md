@@ -48,7 +48,7 @@ bash scripts/buildapp.sh yaoxin production all        # 现在 fail-closed（正
 2. **隔离 worktree**：`.buildapp-worktrees/<id>-<env>-<run_id>/` 从当前 HEAD detached 创建；聊天包与 12 个 UI 包一律走 pub.dev / gitee fork（`plugin/flutter_ui_vendor` 与 submodule 均已退役），无需 init；成功/失败/Ctrl-C/SIGTERM 均经 trap 清理并释放锁。
 3. **共享工作区零污染**：注入只发生在 worktree；退出后 `git status --porcelain` 与运行前快照一致（测试 #17 守护）。
 4. **收据隔离（run receipt isolation）**：每次运行先分配**独占空暂存目录** `builds/.staging/<run_id>/`，产物全部落入暂存并登记进 run inventory；`build-manifest.yaml` 与 `SHA256SUMS` **最后**生成且只覆盖本轮 inventory；随后单次原子 `mv` 发布为正式收据目录。构建失败/中断：暂存内的收据文件被剥离、写入 `build-status.txt: FAIL`、移入 `builds/failed-runs/`——**失败永不产生（或冒充）PASS 收据**；父目录的旧 APK/manifest/checksum 不可能混入本轮（唯一 run 目录 + inventory 驱动的 SHA256SUMS）。
-5. **iOS Share Extension 客户隔离**：`buildapp_ios_app_group_tools.py` 先完整检查输入，再注入并回读双方 App Group 与宿主分享回调。Runner 的 Debug/Profile/Release 三份及 ShareExtension 一份必需 entitlement 缺一即失败，额外 entitlement 文件也参与校验。iOS Bundle ID 仅允许字母、数字、点、连字符，拒绝 vendor ID（含大小写变体）；每段必须非空。worktree 的 `Embed App Extensions` 阶段定点使用 `PlugIns` 目标（13），修正旧 `Frameworks` 目标（10）；其他 copy phase 不改。所有改动只发生在隔离 worktree，源仓 vendor 基线不变。
+5. **iOS Share Extension 客户隔离**：`scripts/build/buildapp/ios_app_group_tools.py` 先完整检查输入，再注入并回读双方 App Group 与宿主分享回调。Runner 的 Debug/Profile/Release 三份及 ShareExtension 一份必需 entitlement 缺一即失败，额外 entitlement 文件也参与校验。iOS Bundle ID 仅允许字母、数字、点、连字符，拒绝 vendor ID（含大小写变体）；每段必须非空。worktree 的 `Embed App Extensions` 阶段定点使用 `PlugIns` 目标（13），修正旧 `Frameworks` 目标（10）；其他 copy phase 不改。所有改动只发生在隔离 worktree，源仓 vendor 基线不变。
 6. **local.properties 白名单拷贝**：仅携带构建路径键（sdk.dir/flutter.*）；**签名键（storeFile 等）与渠道凭据（jpush.appKey/jpush.masterSecret/huawei.appId/wl.*）一律剥离**——demo 构建用一次性 keystore，绝不使用 vendor release keystore。`google-services.json` 属客户端配置（非秘密），宿主存在则复制。
 7. **fail-closed**：production 缺 `identity.*`（含 `url_scheme`）/ `API_BASE_URL` 即拒；demo 环境未给 API 覆盖时必须显式 `ALLOW_DEMO_INHERITED_API=yes`，未给 scheme 时必须显式 `inherit_vendor_url_scheme: "true"`（两个继承事实都写入收据，绝不静默）。
 8. **产品无 secrets**：服务端秘密/签名材料永不经过本脚本；envied 混淆不视作秘密边界。
@@ -70,7 +70,7 @@ bash scripts/buildapp.sh yaoxin production all        # 现在 fail-closed（正
 
 ## 平台可移植性（macOS / Linux CI）
 
-macOS 保留已验证的原生工具（sips 重采样为交付已验证路径）；其余全部走可移植封装：`sed -i`（BSD/GNU 自适应）、plist 读写（python3 plistlib，替代 plutil）、sha256（shasum/sha256sum 自适应）、PNG 尺寸探针（纯 python IHDR 解析）、PNG 重采样（无 sips 时回退 `scripts/buildapp_png_tools.py` 纯 stdlib 最近邻实现，Linux CI 走此路径）。核心逻辑（收据隔离、scheme / App Group 注入与核验）在两个平台跑同一套 `buildapp_test.sh`。
+macOS 保留已验证的原生工具（sips 重采样为交付已验证路径）；其余全部走可移植封装：`sed -i`（BSD/GNU 自适应）、plist 读写（python3 plistlib，替代 plutil）、sha256（shasum/sha256sum 自适应）、PNG 尺寸探针（纯 python IHDR 解析）、PNG 重采样（无 sips 时回退 `scripts/build/buildapp/png_tools.py` 纯 stdlib 最近邻实现，Linux CI 走此路径）。核心逻辑（收据隔离、scheme / App Group 注入与核验）在两个平台跑同一套 `test/tooling/buildapp/run.sh`。
 
 ## 已知限制
 
@@ -83,12 +83,12 @@ macOS 保留已验证的原生工具（sips 重采样为交付已验证路径）
 
 ```bash
 python3 -m pip install --require-hashes --only-binary=:all: -r scripts/requirements-tooling.txt
-bash scripts/buildapp_test.sh     # 原契约 + T 工具级 + S 身份端到端 + R 收据隔离
-python3 scripts/buildapp_ios_app_group_test.py   # 源配置/未签名成品的正反例
-python3 scripts/buildapp_manifest_test.py        # 真实收据 writer 的 YAML 解析回归
+bash test/tooling/buildapp/run.sh     # 原契约 + T 工具级 + S 身份端到端 + R 收据隔离
+python3 test/tooling/buildapp/test_ios_app_group.py   # 源配置/未签名成品的正反例
+python3 test/tooling/buildapp/test_manifest.py        # 真实收据 writer 的 YAML 解析回归
 ```
 
-- fixture 由 `scripts/buildapp_fixture.sh` 生成（`selftest-*` / `customer-alpha` scheme=alphaapp / `customer-beta` scheme=betaapp / `customer-prod` 等），全部取材仓内中性 vendor 图标，运行后自清理，不使用任何真实客户资源。Android application ID 将连字符转为下划线；iOS Bundle ID 保留连字符。
+- fixture 由 `test/tooling/buildapp/fixture.sh` 生成（`selftest-*` / `customer-alpha` scheme=alphaapp / `customer-beta` scheme=betaapp / `customer-prod` 等），全部取材仓内中性 vendor 图标，运行后自清理，不使用任何真实客户资源。Android application ID 将连字符转为下划线；iOS Bundle ID 保留连字符。
 - CI（`.github/workflows/buildapp.yml`）：macOS + Linux shell 全量测试（含分享身份/收据独立测试、两个客户的 iOS dry-run、vendor 普通深链继承但客户分享回调仍隔离）；Android 真实 APK 合并 Manifest 检查；macOS 真实构建并从最终 ZIP 复核 Runner 与 ShareExtension（F13）。
 - 收据测试使用固定版本与 hash 的 PyYAML 解析实际 YAML，验证嵌套结构、字符串类型及源/成品证据边界；自由文本使用标准库编码，客户名称中的中文、引号、冒号及 emoji 可正确往返。构建运行时不依赖 PyYAML。
 - 测试钩子：`BUILDAPP_FAKE_UTC`（确定性时间戳）、`BUILDAPP_TEST_HOLD`（确定性中断窗口，供 SIGTERM 恢复用例）。

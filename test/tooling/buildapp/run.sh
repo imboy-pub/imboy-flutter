@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# buildapp_test.sh — automated acceptance tests for scripts/buildapp.sh.
+# buildapp test runner — automated acceptance tests for scripts/buildapp.sh.
 #
 # Three layers:
 #   01-20  original end-to-end scenarios (PR #83 contract), adapted for the
@@ -12,21 +12,21 @@
 #
 # Real commands, real results; any failure exits non-zero and prints FAILED
 # <case>. Fixtures are synthetic customers under ../customers/ created by
-# scripts/buildapp_fixture.sh from neutral vendor assets only (never Yaoxin
+# test/tooling/buildapp/fixture.sh from neutral vendor assets only (never Yaoxin
 # or any real-customer resources).
 #
-# Usage: bash scripts/buildapp_test.sh [--keep-fixtures]
+# Usage: bash scripts/buildapp test runner [--keep-fixtures]
 
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-FLUTTER_ROOT="$(dirname "$SCRIPT_DIR")"
+FLUTTER_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 WORKSPACE_ROOT="$(dirname "$FLUTTER_ROOT")"
 CUSTOMERS_ROOT="$WORKSPACE_ROOT/customers"
-BUILDAPP="$SCRIPT_DIR/buildapp.sh"
-FIXTURE="$SCRIPT_DIR/buildapp_fixture.sh"
-SCHEME_TOOL="$SCRIPT_DIR/buildapp_scheme_tools.py"
-APP_GROUP_TOOL="$SCRIPT_DIR/buildapp_ios_app_group_tools.py"
-PNG_TOOL="$SCRIPT_DIR/buildapp_png_tools.py"
+BUILDAPP="$FLUTTER_ROOT/scripts/buildapp.sh"
+FIXTURE="$SCRIPT_DIR/fixture.sh"
+SCHEME_TOOL="$FLUTTER_ROOT/scripts/build/buildapp/scheme_tools.py"
+APP_GROUP_TOOL="$FLUTTER_ROOT/scripts/build/buildapp/ios_app_group_tools.py"
+PNG_TOOL="$FLUTTER_ROOT/scripts/build/buildapp/png_tools.py"
 LOCK_ROOT="$WORKSPACE_ROOT/.buildapp-locks"
 WT_ROOT="$WORKSPACE_ROOT/.buildapp-worktrees"
 KEEP=0
@@ -76,7 +76,7 @@ cleanup_fixtures() {
 }
 trap cleanup_fixtures EXIT
 
-echo "== buildapp_test.sh: preparing fixtures =="
+echo "== buildapp test runner: preparing fixtures =="
 # snapshot the checkout status BEFORE any run; case 17 asserts no NEW entries
 # appear (injected pollution), while pre-existing branch edits stay expected.
 BASELINE_STATUS=$(git -C "$FLUTTER_ROOT" status --porcelain 2>/dev/null || true)
@@ -337,10 +337,10 @@ if grep -q 'group.pub.imboy.app' "$FLUTTER_ROOT/ios/ShareExtension/Info.plist" &
 else
   bad "T5c-source-vendor-baseline-unchanged" "shared vendor source files were mutated"
 fi
-check "T5d-share-identity-regressions" 0 python3 "$SCRIPT_DIR/buildapp_ios_app_group_test.py"
-check "T5e-receipt-writer-yaml" 0 python3 "$SCRIPT_DIR/buildapp_manifest_test.py"
-if [ -f "$FLUTTER_ROOT/test/tooling/test_buildapp_device_evidence.py" ]; then
-  check "T5f-device-evidence-inheritance" 0 python3 -m unittest discover -s "$FLUTTER_ROOT/test/tooling" -p test_buildapp_device_evidence.py
+check "T5d-share-identity-regressions" 0 python3 "$SCRIPT_DIR/test_ios_app_group.py"
+check "T5e-receipt-writer-yaml" 0 python3 "$SCRIPT_DIR/test_manifest.py"
+if [ -f "$FLUTTER_ROOT/test/tooling/buildapp/test_device_evidence.py" ]; then
+  check "T5f-device-evidence-inheritance" 0 python3 -m unittest discover -s "$FLUTTER_ROOT/test/tooling/buildapp" -p test_device_evidence.py
 else
   bad "T5f-device-evidence-inheritance" "device evidence regression test is missing"
 fi
@@ -583,7 +583,7 @@ for id in $ALL_FIXTURES; do
   fi
 done
 if [ ${#RECEIPTS[@]} -gt 0 ]; then
-  check "R6-all-receipts-parse-as-yaml" 0 python3 "$SCRIPT_DIR/buildapp_manifest_test.py" "${RECEIPTS[@]}"
+  check "R6-all-receipts-parse-as-yaml" 0 python3 "$SCRIPT_DIR/test_manifest.py" "${RECEIPTS[@]}"
 else
   bad "R6-all-receipts-parse-as-yaml" "no generated receipts to validate"
 fi

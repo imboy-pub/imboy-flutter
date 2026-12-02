@@ -16,9 +16,13 @@ import unittest
 
 import yaml
 
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
-sys.path.insert(0, str(SCRIPTS))
-import buildapp_device_evidence as evidence  # noqa: E402
+ROOT = Path(__file__).resolve().parents[3]
+SCRIPTS = ROOT / "scripts"
+BUILDAPP_TOOLS = SCRIPTS / "build" / "buildapp"
+sys.path.insert(0, str(BUILDAPP_TOOLS))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import device_evidence as evidence  # noqa: E402
 
 
 def sha(path):
@@ -126,7 +130,7 @@ class DeviceEvidenceTests(unittest.TestCase):
     def test_actual_shell_writer_receipt_is_compatible_with_evidence_admission(self):
         # Run only the production serializer, then seal synthetic APK/log bytes.
         # No Flutter build, adb invocation or physical device test occurs.
-        import buildapp_manifest_test as writer_tests
+        import test_manifest as writer_tests
 
         receipt = writer_tests.ReceiptWriterTests().render(
             platforms=("android",), inventory=("android/app-release.apk",),
@@ -388,7 +392,7 @@ class DeviceEvidenceTests(unittest.TestCase):
         self.record["checks"]["dual_process_coexistence"] = "FAIL"
         self.save_record()
         output = self.root / "cli-acceptance" / "pending.json"
-        command = [sys.executable, str(SCRIPTS / "buildapp_device_evidence.py"),
+        command = [sys.executable, str(BUILDAPP_TOOLS / "device_evidence.py"),
                    "--origin", str(self.origin), "--candidate", str(self.candidate),
                    "--evidence", str(self.record_path), "--reviewer", "synthetic-reviewer",
                    "--output", str(output)]

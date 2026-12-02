@@ -6,7 +6,7 @@
 启动之前（monkeypatch subprocess.run，被调用即测试失败）。
 
 运行：python3 -m unittest scripts.auto_test_lib.auto_test_platform_gate_test -v
-（cwd=仓库根，或直接 python3 scripts/auto_test_lib/auto_test_platform_gate_test.py）
+（cwd=仓库根，或直接 python3 -m unittest test.tooling.auto_test.test_platform_gate -v）
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 import auto_test  # noqa: E402

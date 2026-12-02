@@ -1,8 +1,12 @@
 """Screenshot capture must prove completed tests and fresh image evidence."""
 import json
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
 from types import SimpleNamespace
 from unittest import mock
 

@@ -61,9 +61,11 @@ assets/migrations/ # SQLite 迁移脚本
 test/              # 测试根目录 → test/CLAUDE.md（各业务目录由统一执行合同归属；auto_test 保留页面需求规格；test_driver 为驱动）
 integration_test/  # 端到端测试（需真机/桌面设备）—— 刻意留在根，勿移入 test/
 plugin/            # 插件源码（勿动 plugin/r_upgrade）
-scripts/           # 构建/测试脚本
+scripts/           # 稳定 CLI 入口与内部实现 → scripts/README.md、scripts/AGENTS.md
 ```
 
+> 脚本归属、目录白名单、测试隔离及 AI 修改约束以 [`scripts/AGENTS.md`](./scripts/AGENTS.md) 为准；脚本导航见 [`scripts/README.md`](./scripts/README.md)。
+>
 > ⚠️ `integration_test/` 必须留在仓库根：`flutter test` 不带路径会递归扫 `test/`，
 > 把需要设备的端到端测试扫进去会在无设备环境必然失败。详见 [test/CLAUDE.md](./test/CLAUDE.md)。
 

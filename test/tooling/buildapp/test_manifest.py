@@ -69,7 +69,7 @@ class ReceiptWriterTests(unittest.TestCase):
         # Execute the production writer itself without running Flutter or
         # creating a worktree. This catches YAML structure and escaping errors
         # in buildapp.sh rather than testing a duplicate serializer.
-        source = Path(__file__).with_name("buildapp.sh").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parents[3] / "scripts" / "buildapp.sh").read_text(encoding="utf-8")
         start = source.index('MANIFEST="$STAGING_DIR/build-manifest.yaml"')
         end = source.index("# SHA256SUMS covers exactly:", start)
         values = {

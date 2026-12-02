@@ -11,9 +11,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import buildapp_ios_app_group_tools as share
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts" / "build" / "buildapp"))
+import ios_app_group_tools as share
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = ROOT
 TOOL = Path(share.__file__).resolve()
 ALPHA = "com.example.customer-alpha"
 BETA = "com.example.customer-beta"

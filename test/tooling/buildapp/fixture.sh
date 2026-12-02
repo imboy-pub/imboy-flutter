@@ -3,11 +3,11 @@
 #
 # Creates customers/<id>/ (config + assets) using ONLY repo-tracked neutral
 # vendor assets (web icons, launcher mipmaps, iOS marketing icon). Never real
-# customer credentials or brand resources. Used by scripts/buildapp_test.sh
+# customer credentials or brand resources. Used by test/tooling/buildapp/run.sh
 # and by CI real-build jobs (F07/F13/F14 fixtures: customer-alpha/beta).
 #
 # Usage:
-#   bash scripts/buildapp_fixture.sh <customer_id> <scheme-spec> [options]
+#   bash test/tooling/buildapp/fixture.sh <customer_id> <scheme-spec> [options]
 #     scheme-spec:
 #       <scheme>      explicit customer scheme (e.g. alphaapp); validated here
 #       inherit       identity.url_scheme UNCONFIGURED + demo inherit flag "true"
@@ -20,7 +20,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-FLUTTER_ROOT="$(dirname "$SCRIPT_DIR")"
+FLUTTER_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 WORKSPACE_ROOT="$(dirname "$FLUTTER_ROOT")"
 
 usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
