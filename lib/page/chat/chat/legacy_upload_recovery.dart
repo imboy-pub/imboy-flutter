@@ -21,6 +21,11 @@ bool matchesLegacyUpload(AttachmentUploadTask task, Uint8List bytes) =>
     bytes.length == task.plainSize &&
     sha256.convert(bytes).toString() == task.plainSha256;
 
+/// UP-02：匹配重选沿用原消息锚点（消息标识不换新）；无锚点时返回 null，
+/// 调用方按新消息路径处理。
+String? legacyReselectMessageId(AttachmentUploadTask? task) =>
+    (task?.anchorMsgId?.isNotEmpty ?? false) ? task!.anchorMsgId : null;
+
 enum LegacyUploadRecoveryKind {
   directChat,
   groupChat,

@@ -30,6 +30,7 @@ import 'package:imboy/capabilities/contracts/media_picker_capability.dart';
 import 'package:imboy/service/e2ee/attachment_open_registry.dart';
 import 'package:imboy/service/e2ee/attachment_binding.dart';
 import 'package:imboy/service/e2ee/attachment_conversation_ref.dart';
+import 'package:imboy/service/e2ee/attachment_descriptor.dart';
 import 'package:imboy/service/e2ee/attachment_seal_policy.dart';
 import 'package:imboy/service/e2ee/policy_gate.dart';
 import 'package:imboy/service/e2ee_service.dart';
@@ -596,18 +597,9 @@ class ChatAttachmentHandler {
     bool Function()? legacySessionCurrent,
   }) => _runOwned((check) async {
     try {
-      if (legacyTask != null) {
-        if (!matchesLegacyUpload(legacyTask, bytes)) {
-          AppLoading.showError(t.common.legacyUploadRecoveryMismatch);
-          return;
-        }
-        if (legacySessionCurrent?.call() != true ||
-            await ResumableAttachmentUploader().repo.legacyOutboxMayExist(
-              legacyTask,
-            ) ||
-            legacySessionCurrent?.call() != true) {
-          throw const LegacyOutboxConflict();
-        }
+      if (legacyTask != null && !matchesLegacyUpload(legacyTask, bytes)) {
+        AppLoading.showError(t.common.legacyUploadRecoveryMismatch);
+        return;
       }
       final String mime =
           lookupMimeType(fileName, headerBytes: bytes) ??
@@ -616,9 +608,36 @@ class ChatAttachmentHandler {
       check();
       final s = _uploadScope;
       // message_id 必须在上传**之前**生成：它是绑定值（方案甲）的输入。
-      final String messageId = Xid().toString();
-      onUploadAnchor?.call(messageId);
+      // UP-02：匹配重选沿用原消息锚点（消息标识不换新）；非重选路径保持
+      // 新消息行为。
+      final String messageId =
+          legacyReselectMessageId(legacyTask) ?? Xid().toString();
       final seal = await _sealFor(messageId, 'file');
+      // UP-02：匹配重选就地重置原任务行（沿用原 id/意图/锚点，仅作废旧密文
+      // 材料并对齐本次尝试的加密声明）；行漂移或 outbox 变化时返回 null——
+      // 维持 fail-closed，不就地替换。
+      final observed = legacyTask == null
+          ? null
+          : await resetAttachmentUploadTaskForLegacyReselect(
+              ResumableAttachmentUploader().repo,
+              legacyTask,
+              fileName: fileName,
+              mime: mime,
+              cipher: seal == null
+                  ? null
+                  : AttachmentDescriptor.supportedCipher,
+              bindingHash:
+                  seal?.bindingHash
+                      .map((b) => b.toRadixString(16).padLeft(2, '0'))
+                      .join() ??
+                  '',
+              isCurrent: () => legacySessionCurrent?.call() ?? true,
+            );
+      check();
+      if (legacyTask != null && observed == null) {
+        throw const LegacyOutboxConflict();
+      }
+      onUploadAnchor?.call(messageId);
       check();
       // 上传对象名匿名化（对齐图片路径 '${Xid()}.$ext'）：macOS 等桌面端原始
       // 文件名常含空格/中文/emoji，直接进 presign→object_key→PUT 签名链路会
