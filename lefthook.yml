@@ -79,6 +79,11 @@ commit-msg:
 pre-push:
   parallel: false
   commands:
+    script-layout:
+      tags: quality
+      run: |
+        [ "${IMBOY_SKIP_PRE_PUSH:-0}" = "1" ] && exit 0
+        python3 scripts/checks/check_script_layout.py
     dart-analyze-full:
       tags: quality
       run: |

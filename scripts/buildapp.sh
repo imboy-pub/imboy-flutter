@@ -36,7 +36,7 @@
 #
 # Platform notes: macOS keeps its verified native tools (sips); everything else
 # (sed/plist/sha256/png) goes through portable helpers so the same core logic
-# runs on Linux CI. See scripts/buildapp.md.
+# runs on Linux CI. See docs/build/customer-build.md.
 
 set -euo pipefail
 
@@ -52,9 +52,9 @@ CUSTOMERS_ROOT="$WORKSPACE_ROOT/customers"
 LOCK_ROOT="$WORKSPACE_ROOT/.buildapp-locks"
 WT_ROOT="$WORKSPACE_ROOT/.buildapp-worktrees"
 SCRIPTS_DIR="$FLUTTER_ROOT/scripts"
-SCHEME_TOOL="$SCRIPTS_DIR/buildapp_scheme_tools.py"
-APP_GROUP_TOOL="$SCRIPTS_DIR/buildapp_ios_app_group_tools.py"
-PNG_TOOL="$SCRIPTS_DIR/buildapp_png_tools.py"
+SCHEME_TOOL="$SCRIPTS_DIR/build/buildapp/scheme_tools.py"
+APP_GROUP_TOOL="$SCRIPTS_DIR/build/buildapp/ios_app_group_tools.py"
+PNG_TOOL="$SCRIPTS_DIR/build/buildapp/png_tools.py"
 
 CUSTOMER_ID=""
 ENV_NAME="production"

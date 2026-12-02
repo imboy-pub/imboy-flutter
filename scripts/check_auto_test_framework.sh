@@ -247,7 +247,7 @@ else
 fi
 
 # 5. py_compile
-py_files=(scripts/auto_test.py scripts/capture_integration_screenshots.py scripts/auto_test_lib/*.py)
+py_files=(scripts/auto_test.py scripts/capture_integration_screenshots.py scripts/checks/check_script_layout.py scripts/build/buildapp/*.py scripts/auto_test_lib/*.py)
 if python3 -m py_compile "${py_files[@]}" >"$AUTO_TEST_REPORT_ROOT/gate_pycompile.log" 2>&1; then
   record "py_compile" 0 "$(printf '%s 个控制面文件' "${#py_files[@]}")"
 else

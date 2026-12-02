@@ -12,7 +12,7 @@
 | 找代码入口 | [代码地图](./codemaps/index.md)（2026-06-18 生成快照，文件路径以实际代码为准） |
 | 写 UI | 先读 [DESIGN.md](../DESIGN.md) |
 | 做单元 / Widget / 真机测试 | [测试源码](../test/) · [原生集成测试](../integration_test/) · [运行命令](../README.md) |
-| 构建正式包 / 发布 Play | [构建与发布](./build-and-release.md) |
+| 构建正式包 / 发布 Play | [构建与发布](./build-and-release.md) · [客户白标构建](./build/customer-build.md) |
 | 查功能状态 | [功能状态](./reference/feature-status.md) |
 | 查用户可见帮助 | [FAQ](./FAQ.md) |
 | 查隐私与商店申报 | [隐私政策](./privacy-policy.md) · [Data Safety](./data-safety-declaration.md) |

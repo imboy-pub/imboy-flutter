@@ -61,6 +61,9 @@ jobs:
       - name: Verify actual source checkouts
         run: python3 .github/scripts/ci_source_lock.py checkout --app . --backend ../imboy --admin ../imboyadmin --output "${{ runner.temp }}/auto-test-framework/source-checkout.json"
 
+      - name: Check scripts layout contract
+        run: python3 scripts/checks/check_script_layout.py
+
       - name: Setup Python for tooling
         if: ${{ !inputs.tests_owned_by_ci }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

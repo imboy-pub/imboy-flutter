@@ -11,10 +11,10 @@ name: buildapp receipts & url schemes
 on:
   pull_request:
     paths:
-      - 'scripts/buildapp*.sh'
-      - 'scripts/buildapp*.py'
+      - 'scripts/buildapp.sh'
+      - 'scripts/build/buildapp/**'
+      - 'test/tooling/buildapp/**'
       - 'scripts/requirements-tooling.txt'
-      - 'test/tooling/test_buildapp_device_evidence.py'
       - '.github/workflows/buildapp.yml'
       - 'android/app/src/main/AndroidManifest.xml'
       - 'ios/Runner/Info.plist'
@@ -51,7 +51,7 @@ jobs:
           "$python_env/bin/python3" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r scripts/requirements-tooling.txt
           printf '%s\n' "$python_env/bin" >> "$GITHUB_PATH"
       - name: Run buildapp test suite
-        run: bash scripts/buildapp_test.sh
+        run: bash test/tooling/buildapp/run.sh
 
   shell-linux:
     name: buildapp shell tests (Linux, portable paths)
@@ -67,7 +67,7 @@ jobs:
           "$python_env/bin/python3" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r scripts/requirements-tooling.txt
           printf '%s\n' "$python_env/bin" >> "$GITHUB_PATH"
       - name: Run buildapp test suite
-        run: bash scripts/buildapp_test.sh
+        run: bash test/tooling/buildapp/run.sh
 
   android-apk-manifest:
     name: real APK merged-manifest scheme check (F13)
@@ -97,7 +97,7 @@ jobs:
       - name: Generate CI env files (dummy values)
         run: bash .github/scripts/ci_gen_env.sh
       - name: Create synthetic customer fixture
-        run: bash scripts/buildapp_fixture.sh customer-alpha alphaapp --gate-skip
+        run: bash test/tooling/buildapp/fixture.sh customer-alpha alphaapp --gate-skip
       - name: Real android build via buildapp.sh (throwaway demo keystore)
         run: bash scripts/buildapp.sh customer-alpha development android
       - name: Assert receipt + merged-manifest scheme evidence
@@ -105,7 +105,7 @@ jobs:
           set -euo pipefail
           ART="$(find ../customers/customer-alpha/builds/development -maxdepth 1 -mindepth 1 -type d | head -1)"
           echo "receipt: $ART"
-          python3 scripts/buildapp_manifest_test.py "$ART/build-manifest.yaml"
+          python3 test/tooling/buildapp/test_manifest.py "$ART/build-manifest.yaml"
           grep -q 'build_status: PASS' "$ART/build-manifest.yaml"
           grep -q 'android_registered_url_schemes: "alphaapp, https"' "$ART/build-manifest.yaml"
           grep -q 'configured_url_scheme: "alphaapp"' "$ART/build-manifest.yaml"
@@ -144,7 +144,7 @@ jobs:
       - name: Generate CI env files (dummy values)
         run: bash .github/scripts/ci_gen_env.sh
       - name: Create synthetic customer fixture
-        run: bash scripts/buildapp_fixture.sh customer-alpha alphaapp --gate-skip
+        run: bash test/tooling/buildapp/fixture.sh customer-alpha alphaapp --gate-skip
       - name: Compute specs mirror cache key (weekly)
         id: specs_cache_key
         run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
@@ -163,7 +163,7 @@ jobs:
           set -euo pipefail
           ART="$(find ../customers/customer-alpha/builds/development -maxdepth 1 -mindepth 1 -type d | head -1)"
           echo "receipt: $ART"
-          python3 scripts/buildapp_manifest_test.py "$ART/build-manifest.yaml"
+          python3 test/tooling/buildapp/test_manifest.py "$ART/build-manifest.yaml"
           grep -q 'build_status: PASS' "$ART/build-manifest.yaml"
           grep -q 'ios_registered_url_schemes: "alphaapp"' "$ART/build-manifest.yaml"
           grep -q 'ios_app_url_schemes: "alphaapp"' "$ART/build-manifest.yaml"
@@ -173,6 +173,6 @@ jobs:
           grep -q 'device_coexistence_evidence_source: not-run' "$ART/build-manifest.yaml"
           [ -f "$ART/ios/Runner-unsigned.app.zip" ]
           unzip -q "$ART/ios/Runner-unsigned.app.zip" -d "$RUNNER_TEMP/buildapp-ios-artifact"
-          python3 scripts/buildapp_ios_app_group_tools.py verify-app "$RUNNER_TEMP/buildapp-ios-artifact/Runner.app" pub.imboy.app.demo.customer-alpha
+          python3 scripts/build/buildapp/ios_app_group_tools.py verify-app "$RUNNER_TEMP/buildapp-ios-artifact/Runner.app" pub.imboy.app.demo.customer-alpha
           ( cd "$ART" && shasum -a 256 -c SHA256SUMS --status )
           echo "Packaged Runner + ShareExtension plist identities verified; signed entitlements and device coexistence remain pending"

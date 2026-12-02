@@ -23,6 +23,8 @@ bash scripts/check_auto_test_framework.sh
 bash scripts/run_sqlite_migration_gate.sh --local
 ```
 
+脚本自身测试统一放在 `test/tooling/<domain>/`：buildapp 测试与合成客户 fixture 位于 `test/tooling/buildapp/`，自动化执行器测试位于 `test/tooling/auto_test/`，专项 QA/治理工具测试位于 `test/tooling/qa/`。对应执行归属由 `test/auto_test/execution_contract.json` 的 `tooling-tests` 规则接管。
+
 新增测试先进入 Git 跟踪范围，合法规则会自动接管；新家族/特殊依赖补合同并校验。
 不得用裸 flutter test 默认扫描代替计划，也不得用 disabled 掩盖未执行。
 最近的 flutter_test_config.dart 生效；宿主使用 loopback 合成环境、临时数据库、模拟服务。
