@@ -22,6 +22,8 @@ import 'package:imboy/i18n/strings.g.dart';
 import 'message_search_provider.dart';
 import 'message_search_result_card.dart';
 
+part 'message_search_filter_chip.dart';
+
 class MessageSearchPage extends ConsumerStatefulWidget {
   final String? conversationUk3;
   final String? conversationTitle;
@@ -42,7 +44,8 @@ class MessageSearchPage extends ConsumerStatefulWidget {
   ConsumerState<MessageSearchPage> createState() => _MessageSearchPageState();
 }
 
-class _MessageSearchPageState extends ConsumerState<MessageSearchPage> {
+class _MessageSearchPageState extends ConsumerState<MessageSearchPage>
+    with _MessageSearchFilterChipBuilder {
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   Timer? _debounceTimer;
@@ -68,6 +71,7 @@ class _MessageSearchPageState extends ConsumerState<MessageSearchPage> {
     _scrollController.addListener(_onScroll);
   }
 
+  @override
   bool get _ownerActive {
     final user = UserRepoLocal.to;
     return mounted &&
@@ -358,47 +362,6 @@ class _MessageSearchPageState extends ConsumerState<MessageSearchPage> {
                   .setTimeRangeFilter('week'),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFilterChip({
-    required BuildContext context,
-    required String label,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: () {
-        if (!_ownerActive) return;
-        onTap();
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.medium,
-          vertical: 6,
-        ),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppColors.primary.withValues(alpha: 0.1)
-              : Theme.of(context).colorScheme.surfaceContainerHighest,
-          borderRadius: AppRadius.borderRadiusLarge,
-          border: Border.all(
-            color: isSelected
-                ? AppColors.primary
-                : Theme.of(context).colorScheme.outline.withValues(alpha: 0.2),
-          ),
-        ),
-        child: Text(
-          label,
-          style: context.textStyle(
-            FontSizeType.small,
-            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-            color: isSelected
-                ? AppColors.primary
-                : Theme.of(context).colorScheme.onSurface,
-          ),
         ),
       ),
     );

@@ -2043,6 +2043,15 @@
         "test/unit_test/api/group_direct_upload_test.dart"
       ]
     },
+    "test/unit_test/store/attachment_upload_recovery_inventory_cases.dart": {
+      "kind": "included-test",
+      "basis": [
+        "Dart part registers the original legacy-source recovery and actionable inventory cases exactly once from the existing FFI recovery main."
+      ],
+      "included_by": [
+        "test/unit_test/store/attachment_upload_task_recovery_test.dart"
+      ]
+    },
     "test/unit_test/store/attachment_upload_cleanup_test_cases.dart": {
       "kind": "included-test",
       "basis": [
