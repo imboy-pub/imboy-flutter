@@ -3,8 +3,16 @@ name: ImBoy CI/CD
 on:
   push:
     branches: [ main, dev ]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'website/**'
   pull_request:
     branches: [ main, dev ]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'website/**'
   workflow_dispatch:
   schedule:
     - cron: '0 18 * * *'
@@ -364,7 +372,6 @@ jobs:
   build:
     name: Build APK
     runs-on: ubuntu-24.04
-    needs: [test-summary]
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     env:
       # GitHub-hosted runners use official Google Maven / Maven Central.
@@ -458,7 +465,6 @@ jobs:
   build-ios:
     name: Build iOS
     runs-on: macos-26-intel
-    needs: [test-summary]
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     env:
       GOOGLE_SERVICE_INFO_PLIST_B64: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.GOOGLE_SERVICE_INFO_PLIST_B64 || '' }}
@@ -467,9 +473,14 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Report macOS build toolchain
+        id: xcode-toolchain
         run: |
+          set -euo pipefail
           uname -m
           xcodebuild -version
+          xcode_version="$(xcodebuild -version | awk '/^Xcode / {print $2}')"
+          test -n "$xcode_version"
+          echo "version=$xcode_version" >> "$GITHUB_OUTPUT"
           xcrun --sdk iphoneos --show-sdk-version
 
       - name: Setup Flutter
@@ -506,6 +517,12 @@ jobs:
         with:
           path: ~/.cocoapods/repos
           key: cocoapods-repos-${{ runner.os }}-${{ steps.specs_cache_key.outputs.week }}
+
+      - name: Cache installed CocoaPods dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/Pods
+          key: cocoapods-installed-${{ runner.os }}-${{ steps.xcode-toolchain.outputs.version }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('ios/Podfile.lock') }}
 
       - name: Test CocoaPods Specs prefetch bounds
         run: bash .github/scripts/test_ci_pod_specs_prefetch.sh
