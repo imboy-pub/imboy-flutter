@@ -19,6 +19,9 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:r_upgrade/r_upgrade.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+export 'package:imboy/page/single/upgrade_card.dart'
+    show UpgradeCard, UpgradeCardState;
+
 class UpgradePage extends ConsumerStatefulWidget {
   /// apk更新url
   final String downLoadUrl;
@@ -462,6 +465,3 @@ class UpgradePageState extends ConsumerState<UpgradePage> {
         : _upgradeCard!;
   }
 }
-
-export 'package:imboy/page/single/upgrade_card.dart'
-    show UpgradeCard, UpgradeCardState;
