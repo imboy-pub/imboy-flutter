@@ -15,7 +15,7 @@
 # test/tooling/buildapp/fixture.sh from neutral vendor assets only (never Yaoxin
 # or any real-customer resources).
 #
-# Usage: bash scripts/buildapp test runner [--keep-fixtures]
+# Usage: bash test/tooling/buildapp/run.sh [--keep-fixtures]
 
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
