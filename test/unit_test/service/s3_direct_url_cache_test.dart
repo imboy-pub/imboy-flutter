@@ -115,7 +115,7 @@ void main() {
 
   group('S3DirectHttp', () {
     const presigned =
-        'https://s3.imboy.pub/bucket/u1/file_1_a/a.png?X-Amz-Algorithm='
+        'https://s3.assets.example.invalid/bucket/u1/file_1_a/a.png?X-Amz-Algorithm='
         'AWS4-HMAC-SHA256&X-Amz-Credential=abc%2F20261130%2Fgarage%2Fs3%2F'
         'aws4_request&X-Amz-Signature=deadbeef';
 
@@ -136,7 +136,7 @@ void main() {
       expect(bytes, <int>[1, 2, 3]);
       final options = adapter.captured!;
       // 请求发往 S3 host 且 URL 为 presigned。
-      expect(options.uri.host, 's3.imboy.pub');
+      expect(options.uri.host, 's3.assets.example.invalid');
       expect(options.uri.queryParameters['X-Amz-Signature'], isNotEmpty);
       // 无凭据族头（合同 B01 §3：不发 JWT/Cookie/visit token/业务 Authorization）。
       final headers = options.headers.map(
@@ -153,7 +153,7 @@ void main() {
 
     test('非 presigned URL 一律拒绝', () async {
       for (final bad in <String>[
-        'https://s3.imboy.pub/bucket/a.png',
+        'https://s3.assets.example.invalid/bucket/a.png',
         'http://evil.test/a?X-Amz-Signature=x&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=c',
         'https://user@host/a?X-Amz-Signature=x&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=c',
       ]) {
