@@ -14,5 +14,6 @@ primary_color: 0xFF2474E5
 api_base_url: https://pro.imboy.pub
 
 # 公开资源直读域名（头像/表情，结尾不要 /）。生产由服务端 /v1/init 下发，
-# 此处仅作首次启动 init 完成前的占位默认值。
+# 此处仅作首次启动 init 完成前的占位默认值；s3.imboy.pub 为官方示例域名，
+# 产品部署应替换为自有域名（后端侧对应 IMBOY_GARAGE_PUBLIC_BASE_URL）。
 public_base_url: https://s3.imboy.pub

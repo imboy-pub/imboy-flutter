@@ -6,8 +6,10 @@ void main() {
     test('公开存储 host 命中 → true（不应注入 JWT）', () {
       expect(
         isPublicStorageRequest(
-          Uri.parse('https://s3.imboy.pub/u3/avatar/20260620/x.jpg'),
-          'https://s3.imboy.pub',
+          Uri.parse(
+            'https://s3.assets.example.invalid/u3/avatar/20260620/x.jpg',
+          ),
+          'https://s3.assets.example.invalid',
         ),
         isTrue,
       );
@@ -17,9 +19,9 @@ void main() {
       expect(
         isPublicStorageRequest(
           Uri.parse(
-            'https://s3.imboy.pub/imboy/u3/file/x.jpg?X-Amz-Signature=abc',
+            'https://s3.assets.example.invalid/imboy/u3/file/x.jpg?X-Amz-Signature=abc',
           ),
-          'https://s3.imboy.pub',
+          'https://s3.assets.example.invalid',
         ),
         isTrue,
       );
@@ -29,7 +31,7 @@ void main() {
       expect(
         isPublicStorageRequest(
           Uri.parse('https://pro.imboy.pub/api/v1/attachment/confirm'),
-          'https://s3.imboy.pub',
+          'https://s3.assets.example.invalid',
         ),
         isFalse,
       );
@@ -38,8 +40,8 @@ void main() {
     test('base 带末尾斜杠仍按 host 匹配', () {
       expect(
         isPublicStorageRequest(
-          Uri.parse('https://s3.imboy.pub/u3/avatar/x.jpg'),
-          'https://s3.imboy.pub/',
+          Uri.parse('https://s3.assets.example.invalid/u3/avatar/x.jpg'),
+          'https://s3.assets.example.invalid/',
         ),
         isTrue,
       );
@@ -63,7 +65,10 @@ void main() {
       );
       expect(isPresignedRequest(uri), isTrue);
       // 证明旧的 host 判断漏掉了它（正是本次 bug）。
-      expect(isPublicStorageRequest(uri, 'https://s3.imboy.pub'), isFalse);
+      expect(
+        isPublicStorageRequest(uri, 'https://s3.assets.example.invalid'),
+        isFalse,
+      );
     });
 
     test('普通业务 API 请求（无 X-Amz 签名）→ false（仍注入 JWT）', () {

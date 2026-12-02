@@ -28,7 +28,7 @@ const String assetId = '7266418340025468950';
 const String wsId = '7266418340025468921';
 
 const String presignedUrl =
-    'https://s3.imboy.pub/imboy/eb/asset.bin'
+    'https://s3.assets.example.invalid/imboy/eb/asset.bin'
     '?X-Amz-Algorithm=AWS4-HMAC-SHA256'
     '&X-Amz-Credential=ak%2F20261130%2Fgarage%2Fs3%2Faws4_request'
     '&X-Amz-Signature=cafe01';
@@ -162,7 +162,7 @@ void main() {
     // 字节直取：无凭据（credentials omit，合同 B01 §3）。
     expect(s3.fetches, 1);
     final request = s3.requests.single;
-    expect(request.uri.host, 's3.imboy.pub');
+    expect(request.uri.host, 's3.assets.example.invalid');
     expect(request.uri.queryParameters['X-Amz-Signature'], 'cafe01');
     final headers = request.headers.map(
       (k, v) => MapEntry(k.toLowerCase(), v.toString()),
@@ -244,7 +244,7 @@ void main() {
     () async {
       final bytes = <int>[1];
       final payload = grantPayload(bytes)
-        ..['url'] = 'https://s3.imboy.pub/unsigned';
+        ..['url'] = 'https://s3.assets.example.invalid/unsigned';
       final grant = _GrantAdapter([payload]);
       HttpClient.adapterForTest = grant;
       final api = CsApi();

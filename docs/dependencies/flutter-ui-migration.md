@@ -167,36 +167,41 @@ Dependency resolution and runtime validation must use the real declarations in
 
 ## 上游 PR 跟踪 / Upstream PRs
 
-fork 里的改动分两类：**行为修复**已按「一类改动一个 PR」提交给上游；
-**material_ui / cupertino_ui 迁移**不提上游（上游仍按 `package:flutter/material.dart`
-写，`flutter/material.dart` 要到 3.50 才弃用，接受迁移等于强制全量用户升 SDK）。
+fork 里的改动分两类：**行为修复**已提交给上游；**material_ui / cupertino_ui 迁移**
+不提上游（上游仍按 `package:flutter/material.dart` 写，`flutter/material.dart` 要到
+3.50 才弃用，接受迁移等于强制全量用户升 SDK）。
+
+按维护节奏要求，**一个库只开一个 PR**：同一库里多个独立改动合成一条分支、保留
+各自的提交（可单条 review / cherry-pick），不再按「一类改动一个 PR」拆开。原先拆开
+的 #767/#768/#769 与 #334/#335 已关闭，改动全部并入下表的新 PR。
 
 | 上游仓库 | PR | 内容 |
 |---|---|---|
-| `fluttercandies/flutter_wechat_assets_picker` | [#767](https://github.com/fluttercandies/flutter_wechat_assets_picker/pull/767) | `await` 后 `context.mounted` 守卫（7 处） |
-| 同上 | [#768](https://github.com/fluttercandies/flutter_wechat_assets_picker/pull/768) | `Color.withOpacity` → `withValues(alpha:)`（18 处，弃用 API） |
-| 同上 | [#769](https://github.com/fluttercandies/flutter_wechat_assets_picker/pull/769) | 隐式 `dynamic` 显式化（`Map<Object?, Object?>`、`Future<void>.delayed`） |
-| `fluttercandies/flutter_wechat_camera_picker` | [#334](https://github.com/fluttercandies/flutter_wechat_camera_picker/pull/334) | `mounted` 守卫 + 预览缓存 `finally` 回收（3 处） |
-| 同上 | [#335](https://github.com/fluttercandies/flutter_wechat_camera_picker/pull/335) | `catchError` 参数显式类型（4 处） |
+| `fluttercandies/flutter_wechat_assets_picker` | [#770](https://github.com/fluttercandies/flutter_wechat_assets_picker/pull/770) | 三个提交：`await` 后 `context.mounted` 守卫（7 处）／`Color.withOpacity` → `withValues(alpha:)`（18 处，弃用 API）／隐式 `dynamic` 显式化（`Map<Object?, Object?>`、`Future<void>.delayed`） |
+| `fluttercandies/flutter_wechat_camera_picker` | [#336](https://github.com/fluttercandies/flutter_wechat_camera_picker/pull/336) | 三个提交：`mounted` 守卫 + 预览缓存 `finally` 回收（3 处）／对应回归用例／`catchError` 参数显式类型（4 处） |
 | `ueman/feedback` | [#400](https://github.com/ueman/feedback/pull/400) | 提交后 `context.mounted` 守卫（monorepo，路径 `feedback/`） |
+
+合并后 diff 与各支之和严格相等，没有丢改也没有夹带：assets `+51/−35`（5 文件，
+比三支之和多 1 行，是顺手补的一处 `require_trailing_commas`）、camera `+242/−22`
+（4 文件）。
 
 `wechat_picker_library` 无独立行为改动（仅随 picker 两件套迁移到 material_ui），不提 PR。
 
 ### 回归用例 / Regression tests
 
-两个有行为改动的 PR 已各补一条能真红的用例（先回退修复确认变红，再恢复确认变绿）：
+两个有行为改动的分支已各补一条能真红的用例（先回退修复确认变红，再恢复确认变绿）：
 
 - [#400](https://github.com/ueman/feedback/pull/400)：`feedback/test/feedback_test.dart`
   走真实提交流程，在 200ms 发送延迟未到时用 `pumpWidget(SizedBox())` 卸载整树，
   再推完延迟，断言 `onFeedback` 仍被调用且 `takeException()` 为空。修复前抛
   `Looking up a deactivated widget's ancestor is unsafe`。
-- [#334](https://github.com/fluttercandies/flutter_wechat_camera_picker/pull/334)：
+- [#336](https://github.com/fluttercandies/flutter_wechat_camera_picker/pull/336)：
   新增 `test/camera_picker_push_to_viewer_test.dart`（该包此前零测试，顺带加
   `flutter_test` dev 依赖 + 传感器通道 mock）。用 `CameraPlatform` 假实现挂载
   picker 后卸载，断言 `pushToViewer` 返回 `null` 不抛异常，且预览文件只在
   `shouldDeletePreviewFile=true` 且未提供 `onEntitySaving` 时才删。修复前抛
   `This widget has been unmounted, so the State no longer has a context`。
-- #335 只把 `catchError` 回调参数写成显式类型，运行时行为无差异，不附用例。
+- `catchError` 显式类型那条只改形参写法，运行时行为无差异，不附用例。
 
 同样的用例也进了两个 gitee fork 的 `leeyi` 分支，按 fork 口径改成 `material_ui` 的
 `MaterialApp`：legacy `MaterialApp` 供的是 legacy `MaterialLocalizations`，与迁移后
@@ -209,6 +214,25 @@ fork 里的改动分两类：**行为修复**已按「一类改动一个 PR」�
 fork 里新增 `pubspec_overrides.yaml` 把该依赖钉到迁移版 gitee fork，`flutter test`
 才能跑。**该 override 只对「以本包为根」的解析生效**，不改变消费方契约——但任何
 新的消费方都必须像 imboyapp 一样在自己的 `dependency_overrides` 里钉同一来源。
+
+「新消费方会踩这个坑」已做成机器可检的断言，见下一节。
+
+### 消费方接入检查：picker 三件套必须同源
+
+`scripts/check_flyer_chat_hosted.py` 的 `check_picker_fork_coherence` 断言两个 picker
+fork 与它们的类型基座 `wechat_picker_library` 解析到**同一个 fork、同一个 ref**：
+
+| 违规码 | 触发条件 | 后果 |
+|---|---|---|
+| `UI-PICKER-BASE-FLOATING` | 基础库只剩裸约束（`any`）且没有任何 git 块 | `any` 落到 pub.dev 1.0.7，`camera_picker.dart` 编译失败 |
+| `UI-PICKER-FAMILY-URL` | `pubspec.lock` 里某个 picker / 基础库的 git url 不是文档地址 | 同上（`ThemeData` 类型对不上） |
+| `UI-PICKER-FAMILY-REF` | `pubspec.lock` 里 ref 不是 `leeyi` | 该 ref 未迁 `material_ui`，重新引入类型分裂 |
+
+关键点是它比别的检查更早一步：`dependency_overrides` 被删掉、基础库在
+`dependencies` 里留着 `any` 时，**`pubspec.lock` 仍是旧 git 条目**，`UI-GIT-MISSING`
+只说得清「声明不符文档」，说不清「为什么明天 `flutter pub get` 后会编译不过」——
+这条检查直接点出 `camera_picker.dart` 与修法。hosted 来源仍归 `UI-LOCK-NOT-GIT` 报，
+不重复报。
 
 本机 Flutter 3.50 下 `feedback` 的 3 个 golden 用例是**既存失败**（上游 `master`
 同样 3/3 失败，像素对比随渲染版本漂移），与上述改动无关；跑全量时按
@@ -229,7 +253,7 @@ fork 里新增 `pubspec_overrides.yaml` 把该依赖钉到迁移版 gitee fork�
 
 迁移当次（2026-12-01）实测基线：`flutter analyze lib test` 无问题；全量
 `flutter test test/unit_test` 为 **12641 通过 / 177 跳过 / 0 失败**；
-`scripts/check_flyer_chat_hosted.py` 通过，其契约单测 52 例全绿。改动依赖来源后
+`scripts/check_flyer_chat_hosted.py` 通过，其契约单测 60 例全绿。改动依赖来源后
 请重跑这三项并把新的数字写回本段。
 
 媒体选择器的 host 测试不初始化实际相机或扫描用户相册；这不能替代真机权限、拍摄、

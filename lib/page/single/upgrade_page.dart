@@ -7,7 +7,8 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:device_info_plus/device_info_plus.dart';
-import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kDebugMode, kIsWeb, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:imboy/component/ui/app_loading.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +16,8 @@ import 'package:imboy/config/env.dart';
 import 'package:imboy/theme/default/app_colors.dart';
 import 'package:r_upgrade/r_upgrade.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:imboy/page/single/upgrade_web_reload.dart' as reload_actions;
 
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/config/init.dart';
@@ -80,7 +83,10 @@ class UpgradePageState extends ConsumerState<UpgradePage> {
       }
     });
     // RUpgrade.setDebug(true);
-    if (Platform.isAndroid) {
+    if (kIsWeb) {
+      // U-FL-05：Web 升级 = 刷新页面获取新构建（见 _updateApplication），
+      // initState 不订阅原生下载流、不触 dart:io（Web 上 dart:io 调用即崩）。
+    } else if (Platform.isAndroid) {
       _downloadSubscription = RUpgrade.stream.listen((DownloadInfo info) {
         if (kDebugMode) iPrint("RUpgrade.stream status: ${info.status}");
         // 更新进度条
@@ -143,6 +149,14 @@ class UpgradePageState extends ConsumerState<UpgradePage> {
     } else if (Platform.isIOS) {}
   }
 
+  /// U-FL-05：force 能力平台守卫——force 页 canPop:false 的前提是平台具备
+  /// 可执行的更新闭环（Android APK / iOS App Store）。macOS（外开下载页）与
+  /// Web（刷新）均为可离开的引导动作，不得配不可关闭弹窗，降级为可关闭。
+  bool get _forceCapable =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   @override
   void dispose() {
     _localeSubscription?.cancel();
@@ -160,7 +174,9 @@ class UpgradePageState extends ConsumerState<UpgradePage> {
       // force 升级必须更新，不提供「下次再说」（与 build 的初始构造口径一致：
       // 负按钮文案为空串时 Visibility 隐藏）；语言切换等触发本方法时不得把
       // force 卡片的负按钮文案改回「下次再说」
-      negativeBtn: widget.isForce ? '' : t.chat.remindMeLater,
+      negativeBtn: (widget.isForce && _forceCapable)
+          ? ''
+          : t.chat.remindMeLater,
       hasLinearProgress: true,
       progress: 0,
     );
@@ -223,6 +239,29 @@ class UpgradePageState extends ConsumerState<UpgradePage> {
 
   //第一步：点击更新按钮
   Future<void> _updateApplication() async {
+    // U-FL-05 平台闭环：macOS 无应用商店 → 外开下载页；Web → 刷新页面。
+    if (kIsWeb) {
+      AppUpgradeLogApi.report(
+        event: 'download_start',
+        targetVsn: widget.version,
+      );
+      reload_actions.reloadForWebUpgrade();
+      return;
+    }
+    if (Platform.isMacOS) {
+      AppUpgradeLogApi.report(
+        event: 'download_start',
+        targetVsn: widget.version,
+      );
+      final launched = await launchUrl(
+        Uri.parse(widget.downLoadUrl),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) {
+        iPrint('upgrade_macos_launch_failed: ${widget.downLoadUrl}');
+      }
+      return;
+    }
     if (await _checkPermission()) {
       if (Platform.isAndroid) {
         AppUpgradeLogApi.report(
@@ -411,7 +450,7 @@ class UpgradePageState extends ConsumerState<UpgradePage> {
   Widget build(BuildContext context) {
     final t = context.t;
     if (_upgradeCard != null) {
-      return widget.isForce
+      return (widget.isForce && _forceCapable)
           ? PopScope(canPop: false, child: _upgradeCard!)
           : _upgradeCard!;
     }
@@ -419,11 +458,13 @@ class UpgradePageState extends ConsumerState<UpgradePage> {
       title: t.common.newVersionDetected + widget.version,
       message: widget.message,
       positiveBtn: t.common.updateNow,
-      negativeBtn: widget.isForce ? '' : t.chat.remindMeLater,
+      negativeBtn: (widget.isForce && _forceCapable)
+          ? ''
+          : t.chat.remindMeLater,
       positiveCallback: () => _updateApplication(),
       negativeCallback: () => closeCallback(),
     );
-    return widget.isForce
+    return (widget.isForce && _forceCapable)
         ? PopScope(canPop: false, child: _upgradeCard!)
         : _upgradeCard!;
   }

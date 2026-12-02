@@ -17,6 +17,10 @@ packages and that the local vendor copies are fully retired:
   6. No unrelated dependency drifted compared to the base pubspec.lock
      (only the 8 hosted targets, the 12 migrated UI packages and the 3
      removed packages may differ).
+  7. The two picker forks and their shared type base
+     (``wechat_picker_library``) resolve from the same fork and ref, and the
+     base is never left on a bare ``any`` constraint (see
+     ``check_picker_fork_coherence``).
 
 Usage:
     python3 scripts/check_flyer_chat_hosted.py [--root DIR]
@@ -107,6 +111,16 @@ UI_VENDOR_GIT = {
 
 UI_VENDOR_GIT_REF = "leeyi"
 
+# 相机 / 相册 fork 的「类型基座」：wechat_picker_library 提供 buildTheme()、
+# PickerPageRoute 等公共类型。Flutter 3.50 把 ThemeData 分裂成两个同名不同源的
+# 类 —— hosted 1.0.7 返回 package:flutter/material.dart 的，已迁 material_ui
+# 的 fork 返回 material_ui 的。camera_picker.dart 里是直接
+# `return buildTheme(...)`，两端来源/ref 不一致就编译失败（
+# "A value of type 'ThemeData/*1*/' can't be returned from a function with
+# return type 'ThemeData/*2*/'"）。因此 picker 走 fork 时基础库必须同源同 ref。
+PICKER_FAMILY = ("wechat_assets_picker", "wechat_camera_picker")
+PICKER_TYPE_BASE = "wechat_picker_library"
+
 # Vendor packages retired by the 2026-12-01 migration: their directories must
 # no longer exist under plugin/flutter_ui_vendor/.
 RETIRED_VENDOR_DIRS = tuple(sorted(set(UI_VENDOR_HOSTED) | set(UI_VENDOR_GIT)))
@@ -179,7 +193,9 @@ def pubspec_sections(text: str) -> dict[str, dict[str, str]]:
 
 def parse_pubspec_lock(text: str) -> dict[str, dict[str, str]]:
     """Parse pubspec.lock into ``{package: {source, version, sha256, url,
-    dependency}}``. Values are unquoted. Returns {} on malformed input."""
+    ref, resolved-ref, dependency}}``. Values are unquoted. Returns {} on
+    malformed input. Git entries carry ``url``/``ref`` inside the
+    description block; ``sha256`` exists only for hosted entries."""
     packages: dict[str, dict[str, str]] = {}
     current: str | None = None
     in_description = False
@@ -210,7 +226,7 @@ def parse_pubspec_lock(text: str) -> dict[str, dict[str, str]]:
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
         if in_description and indent >= 6:
-            if key in ("name", "sha256", "url"):
+            if key in ("name", "sha256", "url", "ref", "resolved-ref"):
                 packages[current][key] = value
         elif not in_description and indent == 4:
             if key in ("source", "version", "dependency"):
@@ -416,6 +432,81 @@ def check_ui_vendor_migration(root: Path) -> list[Violation]:
             out.append(Violation(
                 "UI-PATH-OVERRIDE",
                 f"{pkg}: declaration still resolves to a local path"))
+    return out
+
+
+def check_picker_fork_coherence(root: Path) -> list[Violation]:
+    """The picker forks and their type base must resolve from one source.
+
+    ``check_ui_vendor_migration`` already asserts that every one of the 4 git
+    packages declares the documented url + ref and locks to ``source: git``.
+    What it cannot see is *why* the base has to move with them, and two ways the
+    coupling still breaks silently:
+
+    * the base keeps a bare constraint (``wechat_picker_library: any``) while its
+      git block disappears — ``any`` resolves to pub.dev hosted 1.0.7, whose
+      ``buildTheme()`` returns ``flutter/material.dart``'s ``ThemeData``, and
+      ``camera_picker.dart`` no longer compiles. A stale ``pubspec.lock`` (still
+      ``source: git``) hides this from every existing check;
+    * the lock's git *url/ref* points somewhere else (another fork, another
+      ref), which is the same type mismatch with a different symptom.
+
+    Overlap note: a missing base declaration is also reported by
+    ``check_ui_vendor_migration`` as ``UI-GIT-MISSING`` (declaration does not
+    match the documented contract). The ``UI-PICKER-BASE-*`` codes here explain
+    the compile failure, so both appearing together is intentional.
+    """
+    out: list[Violation] = []
+    pubspec_path = root / "pubspec.yaml"
+    if not pubspec_path.is_file():
+        return [Violation("PUBSPEC-MISSING", "pubspec.yaml not found")]
+    text = pubspec_path.read_text(encoding="utf-8", errors="replace")
+    sections = pubspec_sections(text)
+    deps = sections.get("dependencies", {})
+    overrides = sections.get("dependency_overrides", {})
+    lock_path = root / "pubspec.lock"
+    lock = parse_pubspec_lock(lock_path.read_text(
+        encoding="utf-8", errors="replace")) if lock_path.is_file() else {}
+
+    expected_base_url = UI_VENDOR_GIT[PICKER_TYPE_BASE]
+
+    # (1) 声明层：基础库没有任何 git 块 ⇒ 来源被拉回 pub.dev（裸约束 `any`
+    #     也好、完全没声明只靠 picker 传递引入也好，结果一样）。
+    base_block = _nested_block(text, PICKER_TYPE_BASE)
+    if not base_block:
+        declared = deps.get(PICKER_TYPE_BASE) or overrides.get(PICKER_TYPE_BASE)
+        how = (f"{declared!r} is declared but no git block pins its source"
+               if declared else
+               "it is not declared at all, so it is only pulled in transitively")
+        out.append(Violation(
+            "UI-PICKER-BASE-FLOATING",
+            f"{PICKER_TYPE_BASE}: {how}; it resolves to pub.dev hosted 1.0.7 "
+            f"(legacy ThemeData) while {PICKER_FAMILY[1]} is the material_ui "
+            f"fork, so camera_picker.dart fails to compile. Declare it as git "
+            f"{expected_base_url} (ref {UI_VENDOR_GIT_REF}) in "
+            f"dependency_overrides"))
+
+    # (2) lock 层：来源 url / ref 必须与 picker 完全一致。
+    for pkg in PICKER_FAMILY + (PICKER_TYPE_BASE,):
+        entry = lock.get(pkg)
+        if entry is None or entry.get("source") != "git":
+            # 非 git 来源已由 UI-LOCK-NOT-GIT 报出，这里不重复。
+            continue
+        expected_url = UI_VENDOR_GIT[pkg]
+        got_url = entry.get("url", "")
+        if got_url.rstrip("/") != expected_url.rstrip("/"):
+            out.append(Violation(
+                "UI-PICKER-FAMILY-URL",
+                f"{pkg}: pubspec.lock resolves git url={got_url!r}, expected "
+                f"{expected_url!r}; the picker forks and their type base must be "
+                "the same fork, otherwise the ThemeData types do not match"))
+        got_ref = entry.get("ref", "")
+        if got_ref != UI_VENDOR_GIT_REF:
+            out.append(Violation(
+                "UI-PICKER-FAMILY-REF",
+                f"{pkg}: pubspec.lock resolves git ref={got_ref!r}, expected "
+                f"{UI_VENDOR_GIT_REF!r}; a fork ref without the material_ui "
+                "migration reintroduces the ThemeData type split"))
     return out
 
 
@@ -637,6 +728,7 @@ def run_checks(root: Path, base_lock_text: str | None = None,
     violations += check_removed_from_lock(lock)
     violations += check_vendor_dirs(root)
     violations += check_ui_vendor_migration(root)
+    violations += check_picker_fork_coherence(root)
     violations += check_forbidden_imports(root)
     violations += check_builder_wiring(root)
 
@@ -683,7 +775,8 @@ def main(argv: list[str] | None = None) -> int:
               f"{len(REMOVED_PACKAGES)} packages removed, "
               f"{len(FLYER_VENDOR_DIRS)} Flyer vendor dirs retired, "
               f"{len(UI_VENDOR_HOSTED)} UI packages on pub.dev + "
-              f"{len(UI_VENDOR_GIT)} on gitee forks)")
+              f"{len(UI_VENDOR_GIT)} on gitee forks, "
+              f"picker forks share {PICKER_TYPE_BASE}@{UI_VENDOR_GIT_REF})")
         return 0
 
     print(f"VIOLATIONS: {len(violations)}")
