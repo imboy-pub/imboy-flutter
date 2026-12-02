@@ -487,10 +487,14 @@ flutter-machine 宿主批次把多个 target 交给一个 `flutter test --machin
 | 64 | 42.8s / 44.3s | ~0.68s |
 
 进程固定启动底座 ≈3.5-4s；摊销收益在 16-32 靶后边际递减（0.77→0.68s/靶）。
-真实组件批（CI macOS component，64 靶重靶）≈6.4 分钟，与归因修复互不影响。
-结论：**保留 64 默认**——失败影响范围已由批归因隔离（1 靶失败不再连坐），
-缩小批次的唯一收益是降低「不可归因进程异常」的暴露面，而该类异常本就走全批
-有界重试。
+真实重靶 CI 反馈（2026-12-02，macOS 26 Intel，PR #109 CI run
+46778158586）：64-target component batch 触发 `execute_process(timeout=900)`
+的 `RUNNER_TIMEOUT` / exit 124；已完成的 825 个测试用例均成功，没有业务断言失败，
+但未完成的目标必须保持 BLOCKED，不能计为通过。
+因此仅 macOS component PR worker 设置 `IMBOY_EXECUTION_HOST_BATCH_MAX=16`：
+只改变 Flutter 测试子进程的分组，不删减冻结计划中的 target、平台、断言或重试合同；
+其他 worker 与全局默认仍为 64。工具测试验证 64 个目标在该覆盖值下分成
+4 个 16-target 批次，顺序和身份完整保留。
 
 - 2026-11-28 PR #93 macOS component 实证（run 46134626620）：1 例 `TimeoutException after
   0:00:02` → 进程 exit 1 → 旧逻辑把批级 `done success:false` 注入每个靶流 → 63 个健康靶

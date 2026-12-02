@@ -282,6 +282,37 @@ class BatchAttributionTest(unittest.TestCase):
             self.assertEqual(len(row['attempts']), 1)
             self.assertEqual(row['attempts'][0].get('batch_observation', {}).get('attribution_complete'), True)
 
+    def test_host_batch_override_splits_without_losing_targets(self):
+        items = []
+        for number in range(64):
+            path = self.root / f'test/gen_{number:02d}_test.dart'
+            path.write_text('// synthetic\\n')
+            items.append(instance(f'test/gen_{number:02d}_test.dart'))
+        declared = plan(*items)
+        commands = []
+
+        def counting_process(command, env, output, **kwargs):
+            commands.append(list(command))
+            return self.persist(self.healthy_lines(command), 0, output, command)
+
+        with self.mock_execution(counting_process), patch.dict(
+                'os.environ', {'IMBOY_EXECUTION_HOST_BATCH_MAX': '16'}):
+            summary = runner.run_plan(self.root, declared, self.output)
+
+        self.assertEqual(summary['status'], 'PASS')
+        self.assertEqual(summary['status_counts'], {'PASS': 64})
+        command_targets = [
+            [value for value in command if value.endswith('_test.dart')]
+            for command in commands
+        ]
+        self.assertEqual([len(batch) for batch in command_targets], [16, 16, 16, 16])
+        self.assertEqual(
+            [target for batch in command_targets for target in batch],
+            [item['target'] for item in items],
+        )
+        for row in summary['results']:
+            self.assertEqual(len(row['attempts']), 1)
+
     def test_single_business_failure_is_isolated_and_not_retried(self):
         declared = plan(*self.all_targets())
         with self.mock_execution(self.business_fail_process):
