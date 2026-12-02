@@ -7,6 +7,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:imboy/config/const.dart';
+import 'package:imboy/page/conversation/conversation_provider.dart';
+import 'package:imboy/store/model/conversation_model.dart';
+import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/service/event_bus.dart';
@@ -452,6 +455,83 @@ void main() {
       await inner.close();
     }
   });
+  for (final hardDelete in [false, true]) {
+    test(
+      'offline snapshot cannot reappear after ${hardDelete ? 'deletion' : 'hiding'}',
+      () async {
+        SharedPreferences.setMockInitialValues({Keys.currentUid: '995011'});
+        await StorageService.init();
+        sqfliteFfiInit();
+        final inner = await databaseFactoryFfi.openDatabase(
+          inMemoryDatabasePath,
+        );
+        final db = _PausedMessageReadDatabase(inner, pauseAfterCommit: true);
+        final container = ProviderContainer();
+        final keepAlive = container.listen(conversationProvider, (_, _) {});
+        final repo = MessageRepo(tableName: MessageRepo.c2cTable);
+        final published = <ConversationModel>[];
+        final events = AppEventBus.on<DataWrapperEvent<dynamic>>().listen((
+          event,
+        ) {
+          final data = event.data;
+          if (data is ConversationModel) published.add(data);
+        });
+        await _applyCurrentSchema(inner);
+        SqliteService.setDbForTest(db);
+        MessageRepo.setProviderContainer(container);
+        final pending = repo.batchInsertOfflineMessages([
+          {
+            ..._messages.single,
+            'payload': {'text': 'lateindexword'},
+          },
+        ]);
+        try {
+          await db.entered.future.timeout(const Duration(seconds: 5));
+          final notifier = container.read(conversationProvider.notifier);
+          final conversations = ConversationRepo();
+          final beforeRemoval = (await conversations.findByPeerId(
+            'C2C',
+            '995012',
+          ))!;
+          expect(beforeRemoval.isShow, 1);
+          if (hardDelete) {
+            expect(await notifier.removeConversation(beforeRemoval), isTrue);
+          } else {
+            expect(
+              await conversations.hideForAccount(
+                account: '995011',
+                kind: 'C2C',
+                peer: '995012',
+              ),
+              isTrue,
+            );
+            notifier.removeConversationFromMap(beforeRemoval.uk3);
+          }
+          db.release.complete();
+          expect(await pending, ['116837000000000001']);
+          await repo.waitForFtsReindexForTest();
+          expect(await conversations.list(), isEmpty);
+          expect(published, isEmpty);
+          expect(container.read(conversationProvider).conversations, isEmpty);
+          final indexed = await inner.rawQuery(
+            'SELECT text_content FROM msg_c2c_fts WHERE msg_c2c_fts MATCH ?',
+            ['lateindexword'],
+          );
+          expect(indexed, hasLength(hardDelete ? 0 : 1));
+        } finally {
+          if (!db.release.isCompleted) db.release.complete();
+          await pending;
+          await repo.waitForFtsReindexForTest();
+          await events.cancel();
+          keepAlive.close();
+          container.dispose();
+          SqliteService.setDbForTest(null);
+          await inner.close();
+        }
+      },
+    );
+  }
+
   test('offline indexing cannot overwrite a later edit', () async {
     SharedPreferences.setMockInitialValues({Keys.currentUid: '995011'});
     await StorageService.init();

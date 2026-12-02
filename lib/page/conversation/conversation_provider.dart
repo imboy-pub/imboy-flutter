@@ -28,6 +28,7 @@ import 'conversation_state.dart';
 export 'conversation_state.dart';
 
 part 'conversation_provider.g.dart';
+part 'conversation_projection.dart';
 
 // Riverpod Notifier for Conversation Logic
 @riverpod
@@ -74,11 +75,7 @@ class ConversationNotifier extends _$ConversationNotifier {
   int _listRequestGeneration = 0;
   final Map<String, int> _conversationKeyRevisions = {};
   final Map<String, int> _conversationRemovalGenerations = {};
-  final Map<
-    String,
-    ({ConversationModel conversation, String uid, int generation})
-  >
-  _pendingUpdates = {};
+  final _pendingUpdates = <String, _PendingConversationProjection>{};
 
   bool _isCurrentSession(String uid, int generation) {
     final session = UserRepoLocal.to;
@@ -131,6 +128,7 @@ class ConversationNotifier extends _$ConversationNotifier {
       conversation: obj,
       uid: session.currentUid,
       generation: session.sessionGeneration,
+      visibilityRevision: ConversationRepo.visibilityRevision,
     );
 
     // If a timer is already running, wait for it to execute
@@ -143,7 +141,7 @@ class ConversationNotifier extends _$ConversationNotifier {
       final newMap = Map<String, ConversationModel>.from(state.conversationMap);
       for (final entry in _pendingUpdates.entries) {
         final pending = entry.value;
-        if (_isCurrentSession(pending.uid, pending.generation)) {
+        if (_canPublishProjection(pending)) {
           newMap[entry.key] = pending.conversation;
           _snapshotOwners[entry.key] = (
             uid: pending.uid,
@@ -624,6 +622,7 @@ class ConversationNotifier extends _$ConversationNotifier {
     final session = UserRepoLocal.to;
     final syncUid = session.currentUid;
     final syncGeneration = session.sessionGeneration;
+    final fetchRevision = ConversationRepo.visibilityRevision;
     int fetchedCount = 0;
     int synced = 0;
     try {
@@ -631,81 +630,102 @@ class ConversationNotifier extends _$ConversationNotifier {
       fetchedCount = entries.length;
       final repo = ConversationRepo();
 
-      // /conversation/mine aggregates retained messages with a result limit;
-      // it is not a complete directory of the user's conversations. A missing
-      // C2C/C2G row is not a deletion. Merge returned rows without hiding local
-      // history; explicit hide/delete and group-removal paths own visibility.
-
-      for (final entry in entries) {
-        final peerId = parseModelString(entry['conversation_id']);
-        final type = _normalizeAuthoritativeType(
-          parseModelString(entry['conversation_type']),
-        );
-        if (peerId.isEmpty || type.isEmpty) {
-          continue;
+      // The bounded server list omits some local history. Only merge entries
+      // it returns; a missing row does not imply deletion.
+      if (!_isCurrentSession(syncUid, syncGeneration)) return;
+      await SqliteService.to.transaction((txn) async {
+        if (!_isCurrentSession(syncUid, syncGeneration)) {
+          throw StateError('Conversation sync session changed');
         }
-        final serverTs = _parseAuthoritativeServerTs(entry['server_ts']);
-        final lastMsgId = parseModelString(entry['last_msg_id']);
-        final lastMsg =
-            parseModelJsonMap(entry['last_msg']) ?? <String, dynamic>{};
-        final isPinned = parseModelBool(entry['is_pinned']);
-        final msgType = _resolveAuthoritativeMsgType(lastMsg);
-        final subtitle = _resolveAuthoritativeSubtitle(lastMsg, msgType);
-        final avatar = _resolveAuthoritativeAvatar(lastMsg);
+        for (final entry in entries) {
+          final peerId = parseModelString(entry['conversation_id']);
+          final type = _normalizeAuthoritativeType(
+            parseModelString(entry['conversation_type']),
+          );
+          if (peerId.isEmpty || type.isEmpty) {
+            continue;
+          }
+          if (!ConversationRepo.canApplyVisibilityProjection(
+            fetchRevision,
+            syncUid,
+            type,
+            peerId,
+          )) {
+            continue;
+          }
+          final serverTs = _parseAuthoritativeServerTs(entry['server_ts']);
+          final lastMsgId = parseModelString(entry['last_msg_id']);
+          final lastMsg =
+              parseModelJsonMap(entry['last_msg']) ?? <String, dynamic>{};
+          final isPinned = parseModelBool(entry['is_pinned']);
+          final msgType = _resolveAuthoritativeMsgType(lastMsg);
+          final subtitle = _resolveAuthoritativeSubtitle(lastMsg, msgType);
+          final avatar = _resolveAuthoritativeAvatar(lastMsg);
 
-        final existing = await repo.findByPeerId(type, peerId);
-        if (existing == null) {
-          final created = ConversationModel(
-            id: 0,
-            peerId: peerId,
-            avatar: avatar,
-            title: '',
-            subtitle: subtitle,
-            type: type,
-            msgType: msgType,
-            lastTime: serverTs,
-            lastMsgId: lastMsgId,
-            unreadNum: 0,
-            isShow: 1,
-            payload: _mergeAuthoritativePayload(
-              existingPayload: null,
+          final existing = await repo.findByPeerId(type, peerId, txn: txn);
+          if (!_isCurrentSession(syncUid, syncGeneration)) {
+            throw StateError('Conversation sync session changed');
+          }
+          if (existing == null) {
+            final created = ConversationModel(
+              id: 0,
+              peerId: peerId,
+              avatar: avatar,
+              title: '',
+              subtitle: subtitle,
+              type: type,
+              msgType: msgType,
+              lastTime: serverTs,
+              lastMsgId: lastMsgId,
+              unreadNum: 0,
+              isShow: 1,
+              payload: _mergeAuthoritativePayload(
+                existingPayload: null,
+                serverTs: serverTs,
+                isPinned: isPinned,
+                lastMsg: lastMsg,
+              ),
+            );
+            await repo.insert(created, txn: txn);
+            synced++;
+            continue;
+          }
+
+          final shouldAdvance = serverTs > 0 && serverTs >= existing.lastTime;
+          final data = <String, dynamic>{
+            ConversationRepo.isShow: 1,
+            ConversationRepo.payload: _mergeAuthoritativePayload(
+              existingPayload: existing.payload,
               serverTs: serverTs,
               isPinned: isPinned,
               lastMsg: lastMsg,
             ),
-          );
-          await repo.insert(created);
+          };
+
+          if (shouldAdvance) {
+            data[ConversationRepo.lastTime] = serverTs;
+            if (lastMsgId.isNotEmpty) {
+              data[ConversationRepo.lastMsgId] = lastMsgId;
+            }
+            if (msgType.isNotEmpty) {
+              data[ConversationRepo.msgType] = msgType;
+            }
+            data[ConversationRepo.subtitle] = subtitle;
+            if (existing.avatar.isEmpty && avatar.isNotEmpty) {
+              data[ConversationRepo.avatar] = avatar;
+            }
+          }
+
+          await repo.updateById(existing.id, data, txn: txn);
           synced++;
-          continue;
         }
-
-        final shouldAdvance = serverTs > 0 && serverTs >= existing.lastTime;
-        final data = <String, dynamic>{
-          ConversationRepo.isShow: 1,
-          ConversationRepo.payload: _mergeAuthoritativePayload(
-            existingPayload: existing.payload,
-            serverTs: serverTs,
-            isPinned: isPinned,
-            lastMsg: lastMsg,
-          ),
-        };
-
-        if (shouldAdvance) {
-          data[ConversationRepo.lastTime] = serverTs;
-          if (lastMsgId.isNotEmpty) {
-            data[ConversationRepo.lastMsgId] = lastMsgId;
-          }
-          if (msgType.isNotEmpty) {
-            data[ConversationRepo.msgType] = msgType;
-          }
-          data[ConversationRepo.subtitle] = subtitle;
-          if (existing.avatar.isEmpty && avatar.isNotEmpty) {
-            data[ConversationRepo.avatar] = avatar;
-          }
+        if (!_isCurrentSession(syncUid, syncGeneration)) {
+          throw StateError('Conversation sync session changed');
         }
-
-        await repo.updateById(existing.id, data);
-        synced++;
+      });
+      if (!_isCurrentSession(syncUid, syncGeneration)) return;
+      if (synced > 0) {
+        SqliteService.to.clearQueryCache(ConversationRepo.tableName);
       }
 
       iPrint(
@@ -862,6 +882,7 @@ class ConversationNotifier extends _$ConversationNotifier {
       for (var attempt = 0; attempt < 2; attempt++) {
         if (!isCurrentRequest()) return li;
         final revision = _conversationRevision;
+        final visibilityRevision = ConversationRepo.visibilityRevision;
         final keyRevisions = Map<String, int>.from(_conversationKeyRevisions);
         li = await (ConversationRepo()).list(type: type);
         if (!isCurrentRequest()) return li;
@@ -894,26 +915,29 @@ class ConversationNotifier extends _$ConversationNotifier {
         };
         if (revision != _conversationRevision && attempt == 0) continue;
 
-        // 最后一轮仍有消息时，只补齐查询期间未变更的键；变更键只信
-        // 当前 state/pending。remove 已清两者，不能从旧查询复活。
+        bool isVisible(ConversationModel c) =>
+            c.isShow == 1 &&
+            ConversationRepo.canApplyVisibilityProjection(
+              visibilityRevision,
+              uid,
+              c.type,
+              c.peerId,
+            );
         final newMap = {
           for (final c in li)
-            if (c.isShow == 1 && !changedKeys.contains(c.uk3)) c.uk3: c,
+            if (isVisible(c) && !changedKeys.contains(c.uk3)) c.uk3: c,
         };
         for (final key in changedKeys) {
           final pending = _pendingUpdates[key];
-          final current =
-              pending != null &&
-                  _isCurrentSession(pending.uid, pending.generation)
+          final current = pending != null && _canPublishProjection(pending)
               ? pending.conversation
               : state.conversationMap[key];
           if (current != null &&
-              current.isShow == 1 &&
+              isVisible(current) &&
               (type.isEmpty || current.type == type)) {
             newMap[key] = current;
           }
         }
-        // 已纳入当前结果的旧批次不能稍后再覆盖列表。
         _pendingUpdates.clear();
         final visible = newMap.values.toList();
         final newReminds = {
@@ -930,7 +954,7 @@ class ConversationNotifier extends _$ConversationNotifier {
           conversationRemind: recalculateRemind ? newReminds : null,
           isLoading: false,
         );
-        return li;
+        return visible;
       }
       return li;
     } catch (e) {
@@ -1007,21 +1031,14 @@ class ConversationNotifier extends _$ConversationNotifier {
     }
   }
 
-  /// 删除会话及其所有消息
-  ///
-  /// 使用 ConversationRepo.deleteConversation() 方法，该方法：
-  /// - 在事务中完成所有操作，保证原子性
-  /// - 自动清理重试队列
-  /// - 删除消息和会话记录
+  /// 删除会话和消息后同步移除列表项。
   Future<bool> removeConversation(ConversationModel cm) async {
-    if (cm.uk3.isEmpty) return false;
+    final key = cm.uk3;
+    if (key.isEmpty) return false;
     try {
-      // 使用事务删除会话及其消息
       await ConversationRepo().deleteConversation(cm);
 
-      // 清理内存中的会话数据
-      removeConversationFromMap(cm.uk3);
-      removeConversationRemind(cm.uk3);
+      removeConversationFromMap(key);
       return true;
     } catch (e) {
       iPrint('removeConversation error=${e.runtimeType}');

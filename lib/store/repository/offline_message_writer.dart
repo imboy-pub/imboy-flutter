@@ -807,38 +807,4 @@ class OfflineMessageWriter {
     });
     return await conversationRepo.findById(conv.id) ?? conv;
   }
-
-  Future<void> _publishOfflineConversations(
-    List<InsertedOfflineMessage> inserted,
-    List<ConversationModel> conversations,
-    void Function() requireCurrent,
-  ) async {
-    requireCurrent();
-    final conversationNotifier = getContainer().read(
-      conversationProvider.notifier,
-    );
-    for (final conv in conversations) {
-      requireCurrent();
-      AppEventBus.fireData(conv);
-      requireCurrent();
-      conversationNotifier.applyConversationSnapshot(conv);
-    }
-    requireCurrent();
-    final currentConversationUk3 = activeConversation() ?? '';
-
-    if (currentConversationUk3.isNotEmpty) {
-      for (final msg in inserted) {
-        if (msg.conversationUk3 != currentConversationUk3) continue;
-        requireCurrent();
-        try {
-          final message = await msg.toMessageModel().toTypeMessage();
-          requireCurrent();
-          AppEventBus.fireData(message, 'Message');
-        } on Object catch (e, s) {
-          requireCurrent();
-          AppLogger.error('[message_repo_sqlite] toMessageModel error', e, s);
-        }
-      }
-    }
-  }
 }

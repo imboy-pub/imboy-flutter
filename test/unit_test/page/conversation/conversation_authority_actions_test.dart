@@ -515,6 +515,129 @@ void main() {
       container.dispose();
     });
 
+    for (final hardDelete in [false, true]) {
+      test(
+        'late pull respects ${hardDelete ? 'local deletion' : 'remote hide'}',
+        () async {
+          final api = _DelayedConversationApi();
+          final conversation = await insertConversationFixture(
+            peerId: hardDelete ? 6213 : 6211,
+            type: 'C2C',
+            lastTime: 1000,
+          );
+          await seedMessageFixture(
+            db,
+            type: conversation.type,
+            uk3: conversation.uk3,
+            autoId: hardDelete ? 16213 : 16211,
+            msgId: hardDelete ? 16213 : 16211,
+            status: 11,
+            own: false,
+          );
+          final container = ProviderContainer(
+            overrides: [
+              conversationProvider.overrideWith(
+                () => _DelayedPullNotifier(api),
+              ),
+            ],
+          );
+          final keepAlive = container.listen(conversationProvider, (_, _) {});
+          addTearDown(() {
+            keepAlive.close();
+            container.dispose();
+          });
+          final notifier = container.read(conversationProvider.notifier);
+          final pull = notifier.syncAuthoritativeConversationList();
+          await api.requested.future;
+          try {
+            if (hardDelete) {
+              expect(
+                await ConversationRepo().deleteConversation(conversation),
+                1,
+              );
+            } else {
+              expect(
+                await notifier.deleteConversationRemote(conversation),
+                isTrue,
+              );
+            }
+          } finally {
+            api.response.complete([
+              {
+                'conversation_id': conversation.peerId,
+                'conversation_type': 'c2c',
+                'server_ts': 1000,
+                'last_msg_id': hardDelete ? '16213' : '16211',
+                'last_msg': {'text': 'discarded preview'},
+              },
+              {
+                'conversation_id': '6212',
+                'conversation_type': 'c2c',
+                'server_ts': 2000,
+                'last_msg_id': '16212',
+              },
+            ]);
+            await pull;
+          }
+          final repo = ConversationRepo();
+          final stored = await repo.findByPeerId('C2C', conversation.peerId);
+          if (hardDelete) {
+            expect(stored, isNull);
+          } else {
+            expect(stored?.isShow, 0);
+            expect(stored?.subtitle, conversation.subtitle);
+            expect(stored?.payload, conversation.payload);
+          }
+          final messages = await db.query(
+            'msg_c2c',
+            where: 'conversation_uk3 = ?',
+            whereArgs: [conversation.uk3],
+          );
+          expect(messages, hasLength(hardDelete ? 0 : 1));
+          expect((await repo.list()).map((entry) => entry.peerId), ['6212']);
+          expect(
+            container
+                .read(conversationProvider)
+                .conversations
+                .map((entry) => entry.peerId),
+            ['6212'],
+          );
+        },
+      );
+    }
+
+    test(
+      'local list read does not reapply a row deleted during title lookup',
+      () async {
+        final conversation = await insertConversationFixture(
+          peerId: 6214,
+          type: 'C2C',
+          lastTime: 1000,
+        );
+        await ConversationRepo().updateById(conversation.id, {
+          ConversationRepo.title: '',
+        });
+        final notifier = _DelayedTitleNotifier();
+        final container = ProviderContainer(
+          overrides: [conversationProvider.overrideWith(() => notifier)],
+        );
+        final keepAlive = container.listen(conversationProvider, (_, _) {});
+        addTearDown(() {
+          keepAlive.close();
+          container.dispose();
+        });
+        final refresh = notifier.conversationsList(recalculateRemind: false);
+        await notifier.requested.future.timeout(const Duration(seconds: 5));
+        try {
+          await ConversationRepo().deleteConversation(conversation);
+        } finally {
+          notifier.release.complete('discarded title');
+        }
+        expect(await refresh, isEmpty);
+        expect(container.read(conversationProvider).conversations, isEmpty);
+      },
+    );
+
     test('J17.b: hidden=true/false 明确目标本地与远端一致，失败可重试', () async {
       final api = FakeConversationApi();
       final conversation = await insertConversationFixture(
@@ -582,4 +705,35 @@ void main() {
       container.dispose();
     });
   });
+}
+
+class _DelayedConversationApi extends FakeConversationApi {
+  final requested = Completer<void>();
+  final response = Completer<List<Map<String, dynamic>>>();
+
+  @override
+  Future<List<Map<String, dynamic>>> listMine({int? lastServerTs}) {
+    requested.complete();
+    return response.future;
+  }
+}
+
+class _DelayedPullNotifier extends TestConversationNotifier {
+  _DelayedPullNotifier(FakeConversationApi api) : super(api: api);
+
+  @override
+  Future<String> computeTitle(ConversationModel obj) async => obj.peerId;
+}
+
+class _DelayedTitleNotifier extends TestConversationNotifier {
+  _DelayedTitleNotifier() : super(api: FakeConversationApi());
+
+  final requested = Completer<void>();
+  final release = Completer<String>();
+
+  @override
+  Future<String> computeTitle(ConversationModel obj) {
+    if (!requested.isCompleted) requested.complete();
+    return release.future;
+  }
 }

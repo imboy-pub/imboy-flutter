@@ -13,6 +13,8 @@ import 'package:imboy/service/app_logger.dart';
 
 import 'package:imboy/component/helper/func.dart';
 
+part 'conversation_visibility.dart';
+
 class ConversationRepo {
   static String tableName = 'conversation';
 
@@ -44,6 +46,15 @@ class ConversationRepo {
 
   final SqliteService _db = SqliteService.to;
 
+  static int get visibilityRevision => _ConversationVisibility.revision;
+
+  static bool canApplyVisibilityProjection(
+    int revision,
+    String account,
+    String kind,
+    String peer,
+  ) => _ConversationVisibility.canApply(revision, account, kind, peer);
+
   /// Keep conversation settings when removing its last message payload.
   /// Message text, system previews and the authoritative head must not survive.
   static Map<String, dynamic> retainedSettingsPayload(
@@ -72,20 +83,24 @@ class ConversationRepo {
     required String kind,
     required String peer,
   }) async {
-    final database = await _db.db;
-    if (database == null || UserRepoLocal.to.currentUid != account) {
-      return false;
-    }
-    return database.transaction((txn) async {
-      if (UserRepoLocal.to.currentUid != account) return false;
-      final changed = await txn.update(
-        tableName,
-        {isShow: 0},
-        where: '$userId = ? AND $type = ? AND $peerId = ?',
-        whereArgs: [account, kind, peer],
-      );
-      return changed == 1;
-    });
+    return _ConversationVisibility.remove((account, kind, peer), () async {
+      final database = await _db.db;
+      if (database == null || UserRepoLocal.to.currentUid != account) {
+        return false;
+      }
+      final hidden = await database.transaction((txn) async {
+        if (UserRepoLocal.to.currentUid != account) return false;
+        final changed = await txn.update(
+          tableName,
+          {isShow: 0},
+          where: '$userId = ? AND $type = ? AND $peerId = ?',
+          whereArgs: [account, kind, peer],
+        );
+        return changed == 1;
+      });
+      if (hidden) _db.clearQueryCache(tableName);
+      return hidden;
+    }, (hidden) => hidden);
   }
 
   /// 本机偏好可以先于首条消息存在，不能因此制造可见的空会话。
@@ -653,11 +668,16 @@ class ConversationRepo {
 
   // 根据ID删除信息
   Future<int> delete(String type, String peerId) async {
-    return await _db.delete(
-      ConversationRepo.tableName,
-      where:
-          '${ConversationRepo.type} = ? and ${ConversationRepo.userId} = ? and ${ConversationRepo.peerId} = ?',
-      whereArgs: [type, UserRepoLocal.to.currentUid, peerId],
+    final account = UserRepoLocal.to.currentUid;
+    return _ConversationVisibility.remove(
+      (account, type, peerId),
+      () => _db.delete(
+        ConversationRepo.tableName,
+        where:
+            '${ConversationRepo.type} = ? and ${ConversationRepo.userId} = ? and ${ConversationRepo.peerId} = ?',
+        whereArgs: [type, account, peerId],
+      ),
+      (count) => count > 0,
     );
   }
 
@@ -724,27 +744,42 @@ class ConversationRepo {
   ///
   /// 使用事务确保原子性：要么全部成功，要么全部回滚
   Future<int> deleteConversation(ConversationModel model) async {
-    final generation = UserRepoLocal.to.sessionGeneration;
+    final user = UserRepoLocal.to;
+    final generation = user.sessionGeneration;
+    final account = user.currentUid;
+    final uk3 = model.uk3;
     var msgIds = <String>[];
-    final deleted = await MessageRepo.runInFtsTransaction((txn) async {
-      final tableName = MessageRepo.getTableName(model.type);
+    void requireCurrent() {
+      if (user.currentUid != account || !user.isCurrentSession(generation)) {
+        throw StateError('Conversation deletion session changed');
+      }
+    }
 
-      // v16: id 列从 TEXT 迁移到 INTEGER，toString() 兼容两种返回
-      msgIds = await _queryMessageIds(txn, tableName, model.uk3);
+    final deleted = await _ConversationVisibility.remove(
+      (account, model.type, model.peerId),
+      () => MessageRepo.runInFtsTransaction((txn) async {
+        requireCurrent();
+        final tableName = MessageRepo.getTableName(model.type);
 
-      final deletedCount = await MessageRepo(tableName: tableName)
-          .deleteByConversationId(model.uk3, txn: txn);
+        // v16: id 列从 TEXT 迁移到 INTEGER，toString() 兼容两种返回
+        msgIds = await _queryMessageIds(txn, tableName, uk3);
 
-      await txn.delete(
-        ConversationRepo.tableName,
-        where: '${ConversationRepo.id} = ?',
-        whereArgs: [model.id],
-      );
-      iPrint('删除会话: conversationUk3=${model.uk3}, 删除消息数=$deletedCount');
+        final deletedCount = await MessageRepo(tableName: tableName)
+            .deleteByConversationId(uk3, txn: txn);
 
-      return deletedCount;
-    });
-    _cleanupRetryQueue(msgIds, model.uk3, generation);
+        await txn.delete(
+          ConversationRepo.tableName,
+          where: '$id = ? AND $userId = ? AND $type = ? AND $peerId = ?',
+          whereArgs: [model.id, account, model.type, model.peerId],
+        );
+        requireCurrent();
+        iPrint('删除会话: conversationUk3=$uk3, 删除消息数=$deletedCount');
+
+        return deletedCount;
+      }),
+      (_) => true,
+    );
+    _cleanupRetryQueue(msgIds, uk3, generation);
     return deleted;
   }
 

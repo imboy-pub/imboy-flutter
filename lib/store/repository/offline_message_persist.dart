@@ -290,6 +290,62 @@ extension OfflineMessageWriterPersist on OfflineMessageWriter {
     }
     return conversations;
   }
+
+  Future<void> _publishOfflineConversations(
+    List<InsertedOfflineMessage> inserted,
+    List<ConversationModel> conversations,
+    void Function() requireCurrent,
+  ) async {
+    requireCurrent();
+    final conversationNotifier = getContainer().read(
+      conversationProvider.notifier,
+    );
+    // The batch committed before this callback. Publish the row as it exists
+    // now, with visibility changes serialized against the publication.
+    final (visibleKeys, visibilityRevision) = await db.transaction((txn) async {
+      final repo = ConversationRepo();
+      final visible = <String>{};
+      for (final snapshot in conversations) {
+        requireCurrent();
+        if (visible.contains(snapshot.uk3)) continue;
+        final current = await repo.findByPeerId(
+          snapshot.type,
+          snapshot.peerId,
+          txn: txn,
+        );
+        requireCurrent();
+        if (current == null || current.isShow != 1) continue;
+        visible.add(current.uk3);
+        AppEventBus.fireData(current);
+        conversationNotifier.applyConversationSnapshot(current);
+      }
+      return (visible, ConversationRepo.visibilityRevision);
+    });
+    requireCurrent();
+    final currentConversationUk3 = activeConversation() ?? '';
+
+    if (visibleKeys.contains(currentConversationUk3)) {
+      for (final msg in inserted) {
+        if (msg.conversationUk3 != currentConversationUk3) continue;
+        requireCurrent();
+        try {
+          final message = await msg.toMessageModel().toTypeMessage();
+          requireCurrent();
+          if (ConversationRepo.canApplyVisibilityProjection(
+            visibilityRevision,
+            UserRepoLocal.to.currentUid,
+            msg.type,
+            msg.peerId,
+          )) {
+            AppEventBus.fireData(message, 'Message');
+          }
+        } on Object catch (e, s) {
+          requireCurrent();
+          AppLogger.error('[message_repo_sqlite] toMessageModel error', e, s);
+        }
+      }
+    }
+  }
 }
 
 Future<ConversationModel?> _existingOfflineConversation(

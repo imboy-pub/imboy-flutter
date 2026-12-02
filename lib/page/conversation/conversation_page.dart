@@ -270,8 +270,7 @@ class _ConversationPageState extends ConsumerState<ConversationPage> {
       if (!mounted) return;
       if (event.data is ConversationModel) {
         final obj = event.data as ConversationModel;
-        obj.title = await notifier.computeTitle(obj);
-        await notifier.replace(obj);
+        await notifier.applyConversationEvent(obj);
       }
     });
 
@@ -286,7 +285,7 @@ class _ConversationPageState extends ConsumerState<ConversationPage> {
           final updatedConv =
               event.payload['conversation'] as ConversationModel;
           if (updatedConv.id > 0) {
-            await notifier.replace(updatedConv);
+            await notifier.applyConversationEvent(updatedConv);
             return;
           }
         }
@@ -305,8 +304,8 @@ class _ConversationPageState extends ConsumerState<ConversationPage> {
               parts.first.toUpperCase(),
               parts.last,
             );
-            if (updatedConv != null && updatedConv.id > 0) {
-              await notifier.replace(updatedConv);
+            if (updatedConv != null && updatedConv.isShow == 1) {
+              await notifier.applyConversationEvent(updatedConv);
             } else {
               notifier.removeConversationFromMap(uk3);
             }
