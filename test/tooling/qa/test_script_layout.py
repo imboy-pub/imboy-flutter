@@ -28,11 +28,13 @@ class ScriptLayoutTest(unittest.TestCase):
         self.assertTrue(any("not allowlisted" in item for item in errors))
 
     def test_tests_must_not_live_under_scripts(self):
-        errors = validate_paths(
-            ["scripts/auto_test_lib/new_test.py"],
-            ["auto_test.py"],
-        )
-        self.assertTrue(any("test code must live" in item for item in errors))
+        for path in (
+            "scripts/auto_test_lib/new_test.py",
+            "scripts/testing/test_new_gate.sh",
+        ):
+            with self.subTest(path=path):
+                errors = validate_paths([path], ["auto_test.py"])
+                self.assertTrue(any("test code must live" in item for item in errors))
 
     def test_legacy_buildapp_paths_are_rejected(self):
         errors = validate_paths(

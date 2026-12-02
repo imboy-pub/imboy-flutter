@@ -65,6 +65,13 @@ FORBIDDEN_PATHS = (
 )
 
 
+def is_test_path(path: str) -> bool:
+    name = Path(path).name
+    return path != "scripts/auto_test.py" and (
+        name.startswith("test_") or "_test." in name
+    )
+
+
 def validate_paths(paths: Iterable[str], root_files: Iterable[str]) -> list[str]:
     tracked = set(paths)
     actual_root = set(root_files)
@@ -73,7 +80,7 @@ def validate_paths(paths: Iterable[str], root_files: Iterable[str]) -> list[str]
     for name in sorted(actual_root - ALLOWED_ROOT_FILES):
         errors.append(f"scripts root entry is not allowlisted: scripts/{name}")
     for path in sorted(tracked):
-        if path.startswith("scripts/") and path != "scripts/auto_test.py" and Path(path).name.endswith("_test.py"):
+        if path.startswith("scripts/") and is_test_path(path):
             errors.append(f"test code must live under test/tooling, not scripts: {path}")
 
     for path in FORBIDDEN_PATHS:
@@ -98,9 +105,11 @@ def main() -> int:
     ]
     errors = validate_paths(tracked, root_files)
     tracked_set = set(tracked)
-    for candidate in SCRIPTS.rglob("*_test.py"):
+    for candidate in SCRIPTS.rglob("*"):
+        if not candidate.is_file():
+            continue
         relative = candidate.relative_to(ROOT).as_posix()
-        if relative not in tracked_set:
+        if is_test_path(relative) and relative not in tracked_set:
             errors.append(f"untracked test code must not live under scripts: {relative}")
     for relative in REQUIRED_PATHS:
         if not (ROOT / relative).is_file():
