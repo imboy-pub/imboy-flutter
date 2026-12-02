@@ -167,36 +167,41 @@ Dependency resolution and runtime validation must use the real declarations in
 
 ## 上游 PR 跟踪 / Upstream PRs
 
-fork 里的改动分两类：**行为修复**已按「一类改动一个 PR」提交给上游；
-**material_ui / cupertino_ui 迁移**不提上游（上游仍按 `package:flutter/material.dart`
-写，`flutter/material.dart` 要到 3.50 才弃用，接受迁移等于强制全量用户升 SDK）。
+fork 里的改动分两类：**行为修复**已提交给上游；**material_ui / cupertino_ui 迁移**
+不提上游（上游仍按 `package:flutter/material.dart` 写，`flutter/material.dart` 要到
+3.50 才弃用，接受迁移等于强制全量用户升 SDK）。
+
+按维护节奏要求，**一个库只开一个 PR**：同一库里多个独立改动合成一条分支、保留
+各自的提交（可单条 review / cherry-pick），不再按「一类改动一个 PR」拆开。原先拆开
+的 #767/#768/#769 与 #334/#335 已关闭，改动全部并入下表的新 PR。
 
 | 上游仓库 | PR | 内容 |
 |---|---|---|
-| `fluttercandies/flutter_wechat_assets_picker` | [#767](https://github.com/fluttercandies/flutter_wechat_assets_picker/pull/767) | `await` 后 `context.mounted` 守卫（7 处） |
-| 同上 | [#768](https://github.com/fluttercandies/flutter_wechat_assets_picker/pull/768) | `Color.withOpacity` → `withValues(alpha:)`（18 处，弃用 API） |
-| 同上 | [#769](https://github.com/fluttercandies/flutter_wechat_assets_picker/pull/769) | 隐式 `dynamic` 显式化（`Map<Object?, Object?>`、`Future<void>.delayed`） |
-| `fluttercandies/flutter_wechat_camera_picker` | [#334](https://github.com/fluttercandies/flutter_wechat_camera_picker/pull/334) | `mounted` 守卫 + 预览缓存 `finally` 回收（3 处） |
-| 同上 | [#335](https://github.com/fluttercandies/flutter_wechat_camera_picker/pull/335) | `catchError` 参数显式类型（4 处） |
+| `fluttercandies/flutter_wechat_assets_picker` | [#770](https://github.com/fluttercandies/flutter_wechat_assets_picker/pull/770) | 三个提交：`await` 后 `context.mounted` 守卫（7 处）／`Color.withOpacity` → `withValues(alpha:)`（18 处，弃用 API）／隐式 `dynamic` 显式化（`Map<Object?, Object?>`、`Future<void>.delayed`） |
+| `fluttercandies/flutter_wechat_camera_picker` | [#336](https://github.com/fluttercandies/flutter_wechat_camera_picker/pull/336) | 三个提交：`mounted` 守卫 + 预览缓存 `finally` 回收（3 处）／对应回归用例／`catchError` 参数显式类型（4 处） |
 | `ueman/feedback` | [#400](https://github.com/ueman/feedback/pull/400) | 提交后 `context.mounted` 守卫（monorepo，路径 `feedback/`） |
+
+合并后 diff 与各支之和严格相等，没有丢改也没有夹带：assets `+51/−35`（5 文件，
+比三支之和多 1 行，是顺手补的一处 `require_trailing_commas`）、camera `+242/−22`
+（4 文件）。
 
 `wechat_picker_library` 无独立行为改动（仅随 picker 两件套迁移到 material_ui），不提 PR。
 
 ### 回归用例 / Regression tests
 
-两个有行为改动的 PR 已各补一条能真红的用例（先回退修复确认变红，再恢复确认变绿）：
+两个有行为改动的分支已各补一条能真红的用例（先回退修复确认变红，再恢复确认变绿）：
 
 - [#400](https://github.com/ueman/feedback/pull/400)：`feedback/test/feedback_test.dart`
   走真实提交流程，在 200ms 发送延迟未到时用 `pumpWidget(SizedBox())` 卸载整树，
   再推完延迟，断言 `onFeedback` 仍被调用且 `takeException()` 为空。修复前抛
   `Looking up a deactivated widget's ancestor is unsafe`。
-- [#334](https://github.com/fluttercandies/flutter_wechat_camera_picker/pull/334)：
+- [#336](https://github.com/fluttercandies/flutter_wechat_camera_picker/pull/336)：
   新增 `test/camera_picker_push_to_viewer_test.dart`（该包此前零测试，顺带加
   `flutter_test` dev 依赖 + 传感器通道 mock）。用 `CameraPlatform` 假实现挂载
   picker 后卸载，断言 `pushToViewer` 返回 `null` 不抛异常，且预览文件只在
   `shouldDeletePreviewFile=true` 且未提供 `onEntitySaving` 时才删。修复前抛
   `This widget has been unmounted, so the State no longer has a context`。
-- #335 只把 `catchError` 回调参数写成显式类型，运行时行为无差异，不附用例。
+- `catchError` 显式类型那条只改形参写法，运行时行为无差异，不附用例。
 
 同样的用例也进了两个 gitee fork 的 `leeyi` 分支，按 fork 口径改成 `material_ui` 的
 `MaterialApp`：legacy `MaterialApp` 供的是 legacy `MaterialLocalizations`，与迁移后
