@@ -1,6 +1,6 @@
 # 构建 / 发布（Build & Release）
 
-> **最后更新 / Last updated**: 2026-11-20
+> **最后更新 / Last updated**: 2026-12-02
 > **真源 / Source of truth**: `scripts/build_play_aab.sh` · `scripts/check_play_release.sh` · `scripts/verify_web_shell.sh` · `scripts/build_android_apk.sh` · `android/app/build.gradle.kts` · `android/settings.gradle.kts` · `.github/scripts/ci_retry_build_downloads.sh` · `.github/workflows/ci.yml` · `.github/workflows/uiux-full-offline.yml` · `scripts/auto_test_lib/execution_runner.py` · `scripts/buildapp.sh`
 > 本文由脚本内容提取生成；脚本改动后须同步本页。
 

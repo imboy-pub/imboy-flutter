@@ -14,6 +14,7 @@
 | 多客户白标构建 | `buildapp.sh` |
 | Web Shell 验证 | `verify_web_shell.sh` |
 | 架构、依赖和交付检查 | `check_*.dart`、`check_*.py`、`check_*.sh` |
+| 专项 QA / 设备验证 | `oa_*_gate.py`、`oneclick_login_e2e.sh`、`qa_personal_history_web.mjs`、`mc22_owned_coordinator.py` |
 | 代码生成 | `apply_brand.dart`、`generate_error_code.dart`、`regen_protobuf.sh` |
 
 公开入口的现有路径是兼容契约。重构内部实现时优先保持入口不变；确需改名时，必须同步迁移调用方和文档，并评估是否需要兼容包装器。

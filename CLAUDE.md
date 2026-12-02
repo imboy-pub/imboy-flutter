@@ -2,7 +2,7 @@
 
 # ImBoy App - 架构文档 / Architecture Document
 
-> 最后更新 / Last updated：2026-11-16（校准 schema v40；Dio/slang、Dart 与统一收件箱说明沿用原版本）| Flutter 客户端 | 双语文档规则见根级 [CLAUDE.md](../CLAUDE.md)；三端术语以后端仓 `docs/glossary.md` 为准
+> 最后更新 / Last updated：2026-12-02（校准 schema v40；Dio/slang、Dart 与统一收件箱说明沿用原版本）| Flutter 客户端 | 双语文档规则见根级 [CLAUDE.md](../CLAUDE.md)；三端术语以后端仓 `docs/glossary.md` 为准
 
 ---
 
