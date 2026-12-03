@@ -24,7 +24,7 @@ class CocoaPodsSourcePolicyTest(unittest.TestCase):
             with self.subTest(platform=platform):
                 podfile = (ROOT / platform / "Podfile").read_bytes()
                 lockfile = (ROOT / platform / "Podfile.lock").read_text(encoding="utf-8")
-                self.assertIn(f"  {CDN}\n", lockfile)
+                self.assertIn(f"  {CDN}:\n", lockfile)
                 self.assertNotIn(LEGACY_HOST, lockfile)
                 checksum = hashlib.sha1(podfile).hexdigest()
                 self.assertIn(f"PODFILE CHECKSUM: {checksum}", lockfile)
