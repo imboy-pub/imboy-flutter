@@ -50,4 +50,9 @@ class PushApi extends HttpClient {
     );
     return resp.ok;
   }
+
+  Future<bool> unregisterDuringAccountSwitch({
+    required String deviceId,
+    required Future<String> Function() readOldAccessToken,
+  }) => postAccountSwitchPushUnregister(deviceId, readOldAccessToken);
 }

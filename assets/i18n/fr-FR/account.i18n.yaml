@@ -128,3 +128,4 @@ loginHistoryIdentityUnavailable: "Connectez-vous une fois à ce compte, puis dé
 loginHistoryCleanupBusy: "Déconnectez-vous du compte actuel et attendez la fin de toute connexion ou opération de nettoyage avant de réessayer."
 loginHistorySharedData: "Ce compte partage des données locales avec un autre environnement de connexion et ne peut pas être nettoyé séparément pour le moment."
 loginHistoryOwnershipUnavailable: "Cet appareil contient d’anciennes données partagées dont le compte propriétaire ne peut pas être déterminé. Aucune donnée n’a été effacée. Pour préserver les autres comptes, traitez ces anciennes données avant de réessayer."
+switchAccount: "Changer de compte"

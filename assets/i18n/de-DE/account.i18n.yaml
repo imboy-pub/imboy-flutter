@@ -128,3 +128,4 @@ loginHistoryIdentityUnavailable: "Melden Sie sich einmal bei diesem Konto an, da
 loginHistoryCleanupBusy: "Melden Sie sich vom aktuellen Konto ab und warten Sie, bis laufende Anmelde- oder Löschvorgänge abgeschlossen sind. Versuchen Sie es dann erneut."
 loginHistorySharedData: "Dieses Konto teilt lokale Daten mit einer anderen Anmeldeumgebung und kann derzeit nicht separat bereinigt werden."
 loginHistoryOwnershipUnavailable: "Auf diesem Gerät befinden sich ältere gemeinsam genutzte Daten, die keinem Konto zuverlässig zugeordnet werden können. Es wurden keine Daten gelöscht. Klären Sie zunächst diese älteren Daten und versuchen Sie es erneut, damit andere Konten nicht betroffen sind."
+switchAccount: "Konto wechseln"

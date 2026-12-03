@@ -201,6 +201,7 @@ class _Translations$account$ko_KR extends Translations$account$zh_CN {
 	@override String get loginHistoryCleanupBusy => '현재 계정에서 로그아웃하고 로그인 또는 삭제 작업이 끝난 후 다시 시도하세요.';
 	@override String get loginHistorySharedData => '이 계정은 다른 로그인 환경과 로컬 데이터를 공유하므로 현재 별도로 삭제할 수 없습니다.';
 	@override String get loginHistoryOwnershipUnavailable => '이 기기에 어느 계정의 것인지 확인할 수 없는 이전 버전의 공유 데이터가 있어 데이터를 삭제하지 않았습니다. 다른 계정에 영향을 주지 않도록 이전 데이터를 처리한 후 다시 시도하세요.';
+	@override String get switchAccount => '계정 전환';
 }
 
 // Path: agent
@@ -4286,6 +4287,7 @@ extension on TranslationsKoKr {
 			'account.loginHistoryCleanupBusy' => '현재 계정에서 로그아웃하고 로그인 또는 삭제 작업이 끝난 후 다시 시도하세요.',
 			'account.loginHistorySharedData' => '이 계정은 다른 로그인 환경과 로컬 데이터를 공유하므로 현재 별도로 삭제할 수 없습니다.',
 			'account.loginHistoryOwnershipUnavailable' => '이 기기에 어느 계정의 것인지 확인할 수 없는 이전 버전의 공유 데이터가 있어 데이터를 삭제하지 않았습니다. 다른 계정에 영향을 주지 않도록 이전 데이터를 처리한 후 다시 시도하세요.',
+			'account.switchAccount' => '계정 전환',
 			'agent.plazaTitle' => 'AI 어시스턴트 광장',
 			'agent.transparencyBanner' => '여기 있는 구성원은 모두 AI 어시스턴트이며 신원이 명확히 표시됩니다. 암호화 채팅에는 실제 사람만 있습니다.',
 			'agent.searchHint' => '어시스턴트 검색',
@@ -4671,9 +4673,9 @@ extension on TranslationsKoKr {
 			'chat.groupFileUnnamed' => '이름 없는 파일',
 			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}에 파일이 없습니다',
 			'chat.groupFileEmpty' => '그룹 파일이 없습니다',
-			'chat.groupFileCategoryDoc' => '문서',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryDoc' => '문서',
 			'chat.groupFileCategoryImage' => '이미지',
 			'chat.groupFileCategoryVideo' => '동영상',
 			'chat.groupFileCategoryAudio' => '오디오',
@@ -5185,9 +5187,9 @@ extension on TranslationsKoKr {
 			'common.tipDeleteContact' => ({required Object param}) => '연락처 "${param}"을(를) 삭제하고 해당 연락처의 채팅 기록도 삭제합니다',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => '기기 공간 ${param1}% 사용(${param2})',
 			'common.tipDraft' => '임시 저장',
-			'common.tipFailed' => '작업 실패!',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipFailed' => '작업 실패!',
 			'common.tipSuccess' => '작업 성공!',
 			'common.tipTips' => '팁',
 			'common.titleContact' => '연락처',
@@ -5699,9 +5701,9 @@ extension on TranslationsKoKr {
 			'common.redPacket' => '복주머니',
 			'common.transfer' => '송금',
 			'common.withdraw' => '출금',
-			'common.redPacketSend' => '복주머니 보내기',
 			_ => null,
 		} ?? switch (path) {
+			'common.redPacketSend' => '복주머니 보내기',
 			'common.redPacketDetail' => '복주머니 상세',
 			'common.transferSend' => '송금하기',
 			'common.greetingDefault' => '새해 복 많이 받으세요',
@@ -6213,9 +6215,9 @@ extension on TranslationsKoKr {
 			'group.groupLeave' => '그룹 나가기',
 			'group.groupMembers' => '그룹 구성원',
 			'group.groupName' => '그룹 채팅 이름',
-			'group.mutualGroupsWithHer' => '해당 사용자와의 공통 그룹 채팅',
 			_ => null,
 		} ?? switch (path) {
+			'group.mutualGroupsWithHer' => '해당 사용자와의 공통 그룹 채팅',
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => '게스트',
@@ -6727,9 +6729,9 @@ extension on TranslationsKoKr {
 			'organization.departments.statusLine' => ({required Object status}) => '상태: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => '멤버 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '이 부서를 볼 권한이 없습니다(이 기업의 재직 멤버만 가능)',
-			'organization.departments.viewForbidden' => '볼 권한이 없습니다(이 기업의 재직 멤버만 가능)',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.viewForbidden' => '볼 권한이 없습니다(이 기업의 재직 멤버만 가능)',
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '부서 불러오기 실패: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '부서 불러오기 실패: ${err}',
 			'organization.departments.createSubHere' => '이 아래에 하위 부서 만들기',
@@ -7241,9 +7243,9 @@ extension on TranslationsKoKr {
 			'talkRecord.grantEditCandidatesUnavailable' => '후보 디렉터리를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.',
 			'talkRecord.grantEditConflict' => '승인이 다른 사람에 의해 업데이트되었습니다. 돌아가서 명단을 새로고침한 후 재시도해 주세요. 설정은 유지됩니다.',
 			'talkRecord.grantEditExpiresHint' => '선택 사항. 설정하면 상대가 만료 시 자동으로 접근 권한을 잃습니다.',
-			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} 만료',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} 만료',
 			'talkRecord.grantEditExpiresSectionTitle' => '만료 시간',
 			'talkRecord.grantEditExportBlockedOrg' => '내보내기가 기업 정책으로 비활성화되어 승인에서 켤 수 없습니다.',
 			'talkRecord.grantEditExportBlockedUnknown' => '현재 내보내기 정책을 확인할 수 없어 내보내기를 켤 수 없습니다.',

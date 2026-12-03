@@ -607,6 +607,41 @@ class HttpClient {
     }
   }
 
+  /// The only authenticated request allowed for an account being switched out.
+  /// The caller supplies the token reader scoped to the outgoing account.
+  Future<bool> postAccountSwitchPushUnregister(
+    String deviceId,
+    Future<String> Function() readOldAccessToken,
+  ) async {
+    if (kIsWeb || !_isNetworkAvailable) return false;
+    final session = _captureSession();
+    bool current() =>
+        session.transitioning &&
+        session.uid.isNotEmpty &&
+        !session.loggedIn &&
+        session.endpoint == session.environmentEndpoint &&
+        _sessionMatches(session);
+    if (!current()) return false;
+    final headers = await defaultHeaders();
+    final token = await readOldAccessToken();
+    if (!current() || token.isEmpty) return false;
+    final response = await _dio.post<dynamic>(
+      API.pushUnregister,
+      data: {'device_id': deviceId},
+      options: Options(
+        followRedirects: false,
+        headers: {...headers, Keys.tokenKey: token},
+        extra: {
+          httpNoAutoRetry: true,
+          httpRequestGuard: () {
+            if (!current()) throw _SessionChanged();
+          },
+        },
+      ),
+    );
+    return current() && handleResponse(response, uri: API.pushUnregister).ok;
+  }
+
   Future<IMBoyHttpResponse> post(
     String uri, {
     Object? data,

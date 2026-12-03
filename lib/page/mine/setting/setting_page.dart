@@ -448,6 +448,12 @@ class _SettingPageState extends ConsumerState<SettingPage> {
         SliverToBoxAdapter(
           child: ImBoySettingsSection(
             children: [
+              if (!widget.webMode && isEncryptionSupported)
+                DetailSettingsTile(
+                  title: Center(child: Text(t.account.switchAccount)),
+                  trailing: const SizedBox.shrink(),
+                  onTap: _handleAccountSwitch,
+                ),
               DetailSettingsTile(
                 title: Center(child: Text(t.account.logOut)),
                 destructive: true,
@@ -675,6 +681,24 @@ class _SettingPageState extends ConsumerState<SettingPage> {
 
   Future<bool?> _confirmLogout() =>
       confirmExplicitWebLogout(context, followAppFont: widget.webMode);
+
+  Future<void> _handleAccountSwitch() async {
+    if (_isLoggingOut) return;
+    _isLoggingOut = true;
+    try {
+      final switched = await UserRepoLocal.to.switchAccount();
+      if (!mounted) return;
+      if (switched) {
+        context.go(AppRoutes.signIn);
+      } else {
+        AppLoading.showToast(t.common.logoutFailed);
+      }
+    } on Object {
+      if (mounted) AppLoading.showToast(t.common.logoutFailed);
+    } finally {
+      _isLoggingOut = false;
+    }
+  }
 
   Future<void> _handleNativeLogout() async {
     final confirmed = await _confirmLogout();

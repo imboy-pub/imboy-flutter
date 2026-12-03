@@ -213,9 +213,22 @@ void main() {
   });
 
   group('UserRepoLocal.quitLogin - 游标清理测试', () {
+    const secureChannel = MethodChannel(
+      'plugins.it_nomads.com/flutter_secure_storage',
+    );
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
       await StorageService.init();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            secureChannel,
+            (call) async =>
+                call.method == 'readAll' ? <String, String>{} : null,
+          );
+    });
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureChannel, null);
     });
 
     // BUG#119 附带发现：聊天历史回填游标（msg_history_seq_<uk3>）只写不

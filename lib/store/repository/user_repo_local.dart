@@ -16,6 +16,8 @@ import 'package:imboy/modules/organization/public.dart'
     show CurrentOrganizationStore, OrganizationCache;
 import 'package:imboy/service/e2ee/e2ee_secret_inventory.dart';
 import 'package:imboy/service/account_local_data_service.dart';
+import 'package:imboy/service/account_switch_recovery.dart';
+import 'package:imboy/service/sqflite_init.dart' show isEncryptionSupported;
 import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/login_account_history_service.dart';
 import 'package:imboy/service/push_notification_service.dart';
@@ -33,6 +35,8 @@ import 'package:imboy/service/app_logger.dart';
 
 import 'package:imboy/service/secure_token_storage_service.dart'
     show SecureTokenStorageService;
+
+part 'user_repo_account_switch.dart';
 
 /// 用户本地数据仓库
 /// 负责管理用户登录状态、令牌、用户信息等本地数据
@@ -80,6 +84,8 @@ class UserRepoLocal extends ChangeNotifier {
       _authChanges.addListener(listener);
   void removeAuthListener(VoidCallback listener) =>
       _authChanges.removeListener(listener);
+
+  void _notifySwitchIntent() => _authChanges.notifyListeners();
 
   void _beginAuthTransition() {
     requireWebWriter();
@@ -190,7 +196,7 @@ class UserRepoLocal extends ChangeNotifier {
       StorageService.getMap(Keys.currentUser)['setting'] is Map;
 
   bool get isLoggedIn {
-    return currentUid.isNotEmpty;
+    return currentUid.isNotEmpty && !_switchPending;
   }
 
   //
@@ -201,31 +207,30 @@ class UserRepoLocal extends ChangeNotifier {
     );
   }
 
-  // 令牌 token
-  Future<String> get accessToken async {
+  Future<String> get accessToken =>
+      _readSessionToken(SecureTokenStorageService.getToken);
+
+  Future<String> get refreshToken =>
+      _readSessionToken(SecureTokenStorageService.getRefreshToken);
+
+  Future<String> _readSessionToken(Future<String> Function() read) async {
+    if (_switchPending) return '';
+    final generation = sessionGeneration;
     try {
-      return await SecureTokenStorageService.getToken();
+      final value = await read();
+      return _switchPending || !isCurrentSession(generation) ? '' : value;
     } on Object {
-      // 令牌解密失败，数据已被清除，需要重新登录
-      _handleTokenDecryptionFailure();
+      if (!_switchPending &&
+          isCurrentSession(generation) &&
+          !isAuthTransitioning) {
+        _handleTokenDecryptionFailure();
+      }
+      return '';
     }
-    return '';
   }
 
-  Future<String> get refreshToken async {
-    try {
-      return await SecureTokenStorageService.getRefreshToken();
-    } on Object {
-      // 令牌解密失败，数据已被清除，需要重新登录
-      _handleTokenDecryptionFailure();
-    }
-    return '';
-  }
-
-  /// 处理令牌解密失败的情况
-  /// 当密钥丢失或数据损坏时触发，清除本地数据并引导用户重新登录
+  /// 令牌解密失败时标记当前会话需要重新登录。
   void _handleTokenDecryptionFailure() {
-    // 标记需要重新登录，避免在当前会话中重复尝试解密
     StorageService.to.setBool('token_decryption_failed', true);
   }
 
@@ -453,6 +458,12 @@ class UserRepoLocal extends ChangeNotifier {
     bool qrLogin = false,
   }) async {
     await StorageService.to.reload();
+    if (_switchPending) {
+      final previous = _pendingSwitchOwner();
+      if (!await _finishSwitch(previous)) {
+        throw StateError('Previous account switch was not completed');
+      }
+    }
     // E2EE-015：上次 logout 秘密清理未完成时先补救；
     // 补救仍失败则抛异常，拒绝建立新账号会话（fail-closed）。
     if (StorageService.to.getBool(Keys.e2eePurgePending) ?? false) {
@@ -463,21 +474,9 @@ class UserRepoLocal extends ChangeNotifier {
 
     // 验证必需字段
     if (!qrLogin) validateLoginPayload(payload);
-    // Persist deletion ownership before publishing credentials/currentUid. A
-    // failed history write must not introduce a partially established session.
-    final loginScope = LoginAccountIdentity(
-      uid: (payload['user_id'] ?? payload['uid']).toString(),
-      environment: currentEnv.isEmpty ? 'pro' : currentEnv,
-      endpoint: Env().apiBaseUrl,
-      aliases: const <String>{},
-    );
-    final loginIdentity = await LoginAccountHistoryService().rememberLogin(
-      account: account,
-      profile: payload,
-      environment: currentEnv.isEmpty ? 'pro' : currentEnv,
-      endpoint: Env().apiBaseUrl,
-      storageWasUnusedAtStartup:
-          AccountLocalDataService.wasStorageUnusedAtStartup(loginScope),
+    final (loginIdentity, restoring) = await _prepareAuthenticatedOwner(
+      account,
+      payload,
     );
     AssetUrlResolver.instance.clear();
 
@@ -513,30 +512,12 @@ class UserRepoLocal extends ChangeNotifier {
         (payload['user_id'] ?? payload['uid']).toString(),
       ),
     );
-    // Only a committed local session can become visible login history. Failure
-    // to save this optional display state must not strand an authenticated user.
-    if (account.trim().isNotEmpty) {
-      try {
-        final previous = LoginAccountHistoryService().readHistory(
-          Keys.loginHistory,
-        );
-        await StorageService.to.persistPreference(
-          () => StorageService.to.setList(Keys.loginHistory, [
-            account,
-            ...previous.where((value) => value != account),
-          ]),
-        );
-        await StorageService.to.persistPreference(
-          () => StorageService.to.setString(Keys.lastLoginAccount, account),
-        );
-      } on Object catch (error, stack) {
-        AppLogger.error(
-          '[user_repo_local] login history save failed',
-          error,
-          stack,
-        );
-      }
+    if (restoring) {
+      await StorageService.to.persistPreference(
+        () => StorageService.to.remove(_switchIntent),
+      );
     }
+    await _rememberLoginHint(account);
     unawaited(RuntimeFeatureRecovery.refreshNow());
     notifyListeners();
     // 初始化 WebSocket 链接
@@ -671,13 +652,18 @@ class UserRepoLocal extends ChangeNotifier {
     return result;
   }
 
-  Future<bool> _clearLogin() async {
+  Future<bool> _clearLogin({AccountLocalTaskOwner? switching}) async {
     try {
       await StorageService.to.persistPreference(
         () => StorageService.to.setBool(_oaLoginRevokedKey, true),
       );
-      final logoutUid = currentUid;
-      final logoutOwner = AccountLocalTaskOwner.capture(uid: logoutUid);
+      final logoutUid = switching?.uid ?? currentUid;
+      final logoutOwner =
+          switching ?? AccountLocalTaskOwner.capture(uid: logoutUid);
+      // Keep the owner available for a retry if parked material cannot be deleted.
+      if (switching == null && logoutUid.isNotEmpty && isEncryptionSupported) {
+        await AccountSwitchRecovery.discard(logoutOwner);
+      }
       AppFeatureRegistry.bindScope(endpoint: Env().apiBaseUrl, uid: '');
       RuntimeFeatureRecovery.dispose();
       iPrint("> quitLogin: Starting logout process");
@@ -691,7 +677,16 @@ class UserRepoLocal extends ChangeNotifier {
       // 注销 API 需要登录态（JWT），必须在 secure token 清除前调用；
       // 未注册过时服务内静默跳过；失败不阻断登出（后端对失效 token
       // 有 deactivate_by_token 下线兜底）。
-      await PushNotificationService.instance.unregisterToken();
+      if (switching == null) {
+        await PushNotificationService.instance.unregisterToken();
+      } else {
+        await PushNotificationService.instance.unregisterToken(
+          switchingAccessToken: _switchPushAccessToken(
+            logoutOwner,
+            sessionGeneration,
+          ),
+        );
+      }
 
       iPrint("> quitLogin: Removing storage data");
       // GZAPP-04 G11：登出清理企业域内存缓存与当前企业指针（账号 scope，
@@ -864,7 +859,7 @@ class UserRepoLocal extends ChangeNotifier {
       await WebSocketService.to.closeSocket(permanent: true);
       // 关闭或 purge 失败不算完整登出；已尝试 token/WS 收尾，不删除 DB 文件。
       if (purgeFailed) return false;
-      if (logoutUid.isNotEmpty) {
+      if (switching == null && logoutUid.isNotEmpty) {
         iPrint("> quitLogin: Removing database for uid=$logoutUid");
         await SqliteService.to.deleteDatabaseForUid(logoutUid);
       }

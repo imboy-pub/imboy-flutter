@@ -201,6 +201,7 @@ class _Translations$account$ar_SA extends Translations$account$zh_CN {
 	@override String get loginHistoryCleanupBusy => 'سجّل الخروج من الحساب الحالي وانتظر انتهاء أي عملية تسجيل دخول أو مسح، ثم أعد المحاولة.';
 	@override String get loginHistorySharedData => 'يشترك هذا الحساب في البيانات المحلية مع بيئة تسجيل دخول أخرى، ولا يمكن حاليًا مسح بياناته بشكل منفصل.';
 	@override String get loginHistoryOwnershipUnavailable => 'يحتوي هذا الجهاز على بيانات مشتركة قديمة لا يمكن تحديد الحساب الذي تخصه. لم تُمسح أي بيانات. لتجنب التأثير على الحسابات الأخرى، عالج البيانات القديمة أولًا ثم أعد المحاولة.';
+	@override String get switchAccount => 'تبديل الحساب';
 }
 
 // Path: agent
@@ -4298,6 +4299,7 @@ extension on TranslationsArSa {
 			'account.loginHistoryCleanupBusy' => 'سجّل الخروج من الحساب الحالي وانتظر انتهاء أي عملية تسجيل دخول أو مسح، ثم أعد المحاولة.',
 			'account.loginHistorySharedData' => 'يشترك هذا الحساب في البيانات المحلية مع بيئة تسجيل دخول أخرى، ولا يمكن حاليًا مسح بياناته بشكل منفصل.',
 			'account.loginHistoryOwnershipUnavailable' => 'يحتوي هذا الجهاز على بيانات مشتركة قديمة لا يمكن تحديد الحساب الذي تخصه. لم تُمسح أي بيانات. لتجنب التأثير على الحسابات الأخرى، عالج البيانات القديمة أولًا ثم أعد المحاولة.',
+			'account.switchAccount' => 'تبديل الحساب',
 			'agent.plazaTitle' => 'مساعدو الذكاء الاصطناعي',
 			'agent.transparencyBanner' => 'جميع الأعضاء هنا مساعدو ذكاء اصطناعي، وهويتهم موضحة بوضوح. في المحادثات المشفّرة لا يوجد سوى أشخاص حقيقيين.',
 			'agent.searchHint' => 'البحث عن مساعد',
@@ -4683,9 +4685,9 @@ extension on TranslationsArSa {
 			'chat.groupFileUnnamed' => 'ملف بدون اسم',
 			'chat.groupFileCategoryEmpty' => ({required Object category}) => 'لا توجد ملفات في ${category}',
 			'chat.groupFileEmpty' => 'لا توجد ملفات للمجموعة',
-			'chat.groupFileCategoryDoc' => 'مستندات',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryDoc' => 'مستندات',
 			'chat.groupFileCategoryImage' => 'صور',
 			'chat.groupFileCategoryVideo' => 'فيديو',
 			'chat.groupFileCategoryAudio' => 'صوت',
@@ -5197,9 +5199,9 @@ extension on TranslationsArSa {
 			'common.tipDeleteContact' => ({required Object param}) => 'حذف جهة الاتصال "${param}"، وحذف سجل الدردشة مع جهة الاتصال هذه في نفس الوقت',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'تحتل ${param1}% من مساحة تخزين الجهاز (${param2})',
 			'common.tipDraft' => 'مسودة',
-			'common.tipFailed' => 'فشلت العملية!',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipFailed' => 'فشلت العملية!',
 			'common.tipSuccess' => 'تمت العملية بنجاح!',
 			'common.tipTips' => 'تلميح',
 			'common.titleContact' => 'جهات الاتصال',
@@ -5711,9 +5713,9 @@ extension on TranslationsArSa {
 			'common.redPacket' => 'مغلف أحمر',
 			'common.transfer' => 'تحويل',
 			'common.withdraw' => 'سحب',
-			'common.redPacketSend' => 'إرسال مغلف',
 			_ => null,
 		} ?? switch (path) {
+			'common.redPacketSend' => 'إرسال مغلف',
 			'common.redPacketDetail' => 'تفاصيل المغلف',
 			'common.transferSend' => 'تحويل أموال',
 			'common.greetingDefault' => 'كل عام وأنتم بخير وازدهار',
@@ -6225,9 +6227,9 @@ extension on TranslationsArSa {
 			'group.groupLeave' => 'مغادرة الدردشة الجماعية',
 			'group.groupMembers' => 'أعضاء الدردشة الجماعية',
 			'group.groupName' => 'اسم الدردشة الجماعية',
-			'group.mutualGroupsWithHer' => 'المجموعات المشتركة بيني وبينه',
 			_ => null,
 		} ?? switch (path) {
+			'group.mutualGroupsWithHer' => 'المجموعات المشتركة بيني وبينه',
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => 'ضيف',
@@ -6739,9 +6741,9 @@ extension on TranslationsArSa {
 			'organization.departments.statusLine' => ({required Object status}) => 'الحالة: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'العضو ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'لا تملك صلاحية عرض هذا القسم (للأعضاء العاملين في هذه المنظمة فقط)',
-			'organization.departments.viewForbidden' => 'لا تملك صلاحية العرض (للأعضاء العاملين في هذه المنظمة فقط)',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.viewForbidden' => 'لا تملك صلاحية العرض (للأعضاء العاملين في هذه المنظمة فقط)',
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => 'فشل تحميل القسم: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => 'فشل تحميل القسم: ${err}',
 			'organization.departments.createSubHere' => 'إنشاء قسم فرعي هنا',
@@ -7253,9 +7255,9 @@ extension on TranslationsArSa {
 			'talkRecord.grantEditCandidatesUnavailable' => 'دليل المرشحين غير متاح مؤقتًا، فحاول مجددًا لاحقًا.',
 			'talkRecord.grantEditConflict' => 'حدّث المستخدمون الآخرون التخويل؛ فعُد وحدّث القائمة ثم أعد المحاولة، وقد حُفظت إعداداتك.',
 			'talkRecord.grantEditExpiresHint' => 'اختياري؛ عند التعيين يفقد الشخص الوصول تلقائيًا عند الانتهاء.',
-			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'ينتهي في ${date}',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'ينتهي في ${date}',
 			'talkRecord.grantEditExpiresSectionTitle' => 'وقت الانتهاء',
 			'talkRecord.grantEditExportBlockedOrg' => 'عطّلت سياسة المؤسسة التصدير، فلا يمكن تمكينه في التخويل.',
 			'talkRecord.grantEditExportBlockedUnknown' => 'تعذّر تأكيد سياسة التصدير الحالية، فلا يمكن تمكين التصدير حاليًا.',

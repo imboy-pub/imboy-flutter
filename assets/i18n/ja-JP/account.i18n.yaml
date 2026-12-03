@@ -130,3 +130,4 @@ loginHistoryIdentityUnavailable: "このアカウントに一度ログインし�
 loginHistoryCleanupBusy: "現在のアカウントからログアウトし、ログインや消去処理の完了を待ってから再試行してください。"
 loginHistorySharedData: "このアカウントは別のログイン環境と端末データを共有しているため、個別に消去できません。"
 loginHistoryOwnershipUnavailable: "この端末には、どのアカウントに属するか確認できない旧バージョンの共有データがあります。データは消去されていません。他のアカウントに影響しないよう、古いデータを処理してから再試行してください。"
+switchAccount: "アカウントを切り替える"

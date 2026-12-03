@@ -15,6 +15,7 @@ import 'package:imboy/modules/organization/public.dart'
     show CurrentOrganizationStore, OrganizationCache;
 import 'package:imboy/service/asset_url_resolver.dart';
 import 'package:imboy/service/account_local_files.dart';
+import 'package:imboy/service/account_switch_recovery.dart';
 import 'package:imboy/service/account_database_inventory.dart';
 import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/account_media_cache_store.dart';
@@ -230,6 +231,7 @@ class AccountLocalDataService {
         return backupPassphraseOwner == uid;
       }
       if (recordingKeys.contains(key)) return true;
+      if (AccountSwitchRecovery.ownsParkedSecret(owner, key)) return true;
       if (key == 'db_cipher_key_$uid') return true;
       if (key.startsWith(uploadPrefix) || key.startsWith(aiPrefix)) return true;
       if (!clearLastSessionData) return false;
@@ -264,6 +266,7 @@ class AccountLocalDataService {
           sha256.convert(utf8.encode('$environment:$uid')).toString(),
         ),
       );
+      await _deletePath(AccountSwitchRecovery.parkedCache(cache, owner).path);
       await _deletePath(AccountLocalFiles.folderFor(temporary!.path, owner));
     }
     await _clearMediaCache(owner);
