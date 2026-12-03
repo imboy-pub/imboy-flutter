@@ -5,7 +5,7 @@ part of 'attachment_upload_task_repo_sqlite.dart';
 /// 不换新），仅作废旧密文材料并刷新展示名/类型/绑定（新密钥材料由续传管道
 /// 在 sealed 检查点以新 ref 重新登记）。
 ///
-/// 行已漂移、终态、带迁移标记时返回 null；outbox 非空时抛
+/// 行已漂移、终态、带迁移标记时返回 null；会话失效或 outbox 非空时抛
 /// [LegacyOutboxConflict]——两种情况都不就地替换，由调用方维持原
 /// fail-closed 行为。库内私有协作实现，与迁移路径共用同一套
 /// outbox/行一致性检查（[AttachmentUploadTaskRepo._requireLegacyOutboxEmpty]）。
@@ -67,7 +67,8 @@ Future<AttachmentUploadTask?> resetAttachmentUploadTaskForLegacyReselect(
       where: 'id = ? AND user_id = ? AND stage = ?',
       whereArgs: [observed.id, observed.userId, observed.stage.value],
     );
-    if (updated != 1 || !isCurrent()) return null;
+    if (updated != 1) return null;
+    if (!isCurrent()) throw const LegacyOutboxConflict();
     return AttachmentUploadTask.fromMap({...current.toMap(), ...updates});
   });
 }

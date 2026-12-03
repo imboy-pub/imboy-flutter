@@ -176,6 +176,54 @@ void _registerLegacyReselectTests(
     expect(row.objectKey, 'old/outbox-key');
   });
 
+  test('legacy_reselect_reset: UPDATE 后会话失效回滚原任务整行', () async {
+    final db = database();
+    final repo = repository();
+    await _createMessageOutboxTables(db);
+    const id = 'reselect-session-changed';
+    const anchor = 'session-changed-anchor';
+    final seeded = await _seedRow(
+      id,
+      uid: _uidA,
+      stage: AttachmentUploadStage.putDone,
+      objectKey: 'old/session-changed-key',
+    );
+    final observed = AttachmentUploadTask.fromMap({
+      ...seeded.toMap(),
+      'anchor_msg_id': anchor,
+      'business_intent': jsonEncode({
+        'state': 'uploading',
+        'author_id': _uidA,
+        'chat_type': 'c2c',
+        'message_id': anchor,
+      }),
+      'last_error': 'legacy_reselect',
+      'upload_path': '/lost/cache/source.enc',
+      'ciphertext_sha256': sha256.convert([1, 2, 3]).toString(),
+    });
+    expect(await repo.insert(observed), isTrue);
+    const table = AttachmentUploadTaskRepo.tableName;
+    final before = await db.query(table);
+    expect(before, hasLength(1));
+    var sessionChecks = 0;
+    LegacyOutboxConflict? conflict;
+    try {
+      await resetAttachmentUploadTaskForLegacyReselect(
+        repo,
+        observed,
+        fileName: 'renamed.bin',
+        mime: 'application/octet-stream',
+        // The first check is at transaction entry, the second after UPDATE.
+        isCurrent: () => ++sessionChecks == 1,
+      );
+    } on LegacyOutboxConflict catch (error) {
+      conflict = error;
+    }
+    expect(sessionChecks, 2);
+    expect(await db.query(table), equals(before));
+    expect(conflict, isNotNull);
+  });
+
   test('legacy_reselect_reset: 明文重试整行对齐加密声明', () async {
     final db = database();
     final repo = repository();
