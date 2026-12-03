@@ -4,7 +4,10 @@ import 'dart:convert';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/component/helper/datetime.dart';
+import 'package:imboy/modules/messaging/public.dart' show isBurnExpiredAt;
+import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/event_bus.dart';
+import 'package:imboy/service/message_preview_text.dart';
 import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/service/events/common_events.dart'
     show ConversationAuthoritySyncEvent;
@@ -19,6 +22,7 @@ import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
 import 'package:imboy/store/repository/contact_repo_sqlite.dart';
 import 'package:imboy/store/repository/group_repo_sqlite.dart';
+import 'package:imboy/store/repository/local_message_hide.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/store/repository/message_read_repo.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
@@ -563,54 +567,34 @@ class ConversationNotifier extends _$ConversationNotifier {
     );
   }
 
-  Map<String, dynamic> _mergeAuthoritativePayload({
-    required Map<String, dynamic>? existingPayload,
-    required int serverTs,
-    required bool isPinned,
-    required Map<String, dynamic> lastMsg,
-  }) {
-    final merged = <String, dynamic>{...?existingPayload};
-    final authoritative =
-        parseModelJsonMap(merged['authoritative']) ?? <String, dynamic>{};
-
-    authoritative['server_ts'] = serverTs;
-    authoritative['is_pinned'] = isPinned;
-    authoritative['last_msg'] = lastMsg;
-
-    merged['authoritative'] = authoritative;
-    return merged;
-  }
-
   Future<void> _persistPinnedState(
     ConversationModel conversation,
     bool pinned,
   ) async {
     final repo = ConversationRepo();
-    final payload = _mergeAuthoritativePayload(
-      existingPayload: conversation.payload,
-      serverTs: DateTimeHelper.millisecond(),
-      isPinned: pinned,
-      lastMsg:
-          parseModelJsonMap(
-            parseModelJsonMap(
-              conversation.payload?['authoritative'],
-            )?['last_msg'],
-          ) ??
-          <String, dynamic>{},
-    );
-
-    await repo.updateById(conversation.id, {
-      ConversationRepo.isShow: 1,
-      ConversationRepo.payload: payload,
-    });
-
-    final updated = await repo.findById(conversation.id);
-    if (updated != null) {
-      applyConversationSnapshot(updated);
-    } else {
-      applyConversationSnapshot(
-        conversation.copyWith(payload: payload, isShow: 1),
+    final updated = await SqliteService.to.transaction((txn) async {
+      final current = await repo.findByPeerId(
+        conversation.type,
+        conversation.peerId,
+        txn: txn,
       );
+      if (current == null || current.id != conversation.id) return null;
+      final authority = parseModelJsonMap(current.payload?['authoritative']);
+      final payload = _mergeAuthoritativePayload(
+        existingPayload: current.payload,
+        serverTs: DateTimeHelper.millisecond(),
+        isPinned: pinned,
+        lastMsg: parseModelJsonMap(authority?['last_msg']) ?? const {},
+      );
+      await repo.updateById(current.id, {
+        ConversationRepo.isShow: 1,
+        ConversationRepo.payload: payload,
+      }, txn: txn);
+      return current.copyWith(payload: payload, isShow: 1);
+    });
+    if (updated != null) {
+      SqliteService.to.clearQueryCache(ConversationRepo.tableName);
+      applyConversationSnapshot(updated);
     }
   }
 
@@ -645,14 +629,14 @@ class ConversationNotifier extends _$ConversationNotifier {
           if (peerId.isEmpty || type.isEmpty) {
             continue;
           }
-          if (!ConversationRepo.canApplyVisibilityProjection(
-            fetchRevision,
-            syncUid,
-            type,
-            peerId,
-          )) {
-            continue;
-          }
+          bool canApplyVisibility() =>
+              ConversationRepo.canApplyVisibilityProjection(
+                fetchRevision,
+                syncUid,
+                type,
+                peerId,
+              );
+          if (!canApplyVisibility()) continue;
           final serverTs = _parseAuthoritativeServerTs(entry['server_ts']);
           final lastMsgId = parseModelString(entry['last_msg_id']);
           final lastMsg =
@@ -666,42 +650,67 @@ class ConversationNotifier extends _$ConversationNotifier {
           if (!_isCurrentSession(syncUid, syncGeneration)) {
             throw StateError('Conversation sync session changed');
           }
+          final shouldAdvance =
+              existing == null ||
+              (serverTs > 0 && serverTs >= existing.lastTime);
+          final head = _projectAuthorityHead(
+            type: type,
+            existing: existing,
+            incomingId: lastMsgId,
+            incomingTerminal: _isAuthoritativeTerminal(lastMsg, msgType),
+            shouldAdvance: shouldAdvance,
+          );
+          String? mergedSubtitle = head.suppressed ? null : subtitle;
+          if (existing != null && shouldAdvance && !head.suppressed) {
+            mergedSubtitle = await _mergeAuthoritativeSubtitle(
+              existing: existing,
+              incomingId: lastMsgId,
+              lastMsg: lastMsg,
+              subtitle: subtitle,
+              ownerUid: syncUid,
+              txn: txn,
+            );
+          }
+          final payload = _mergeAuthoritativePayload(
+            existingPayload: existing?.payload,
+            serverTs: serverTs,
+            isPinned: isPinned,
+            lastMsg: mergedSubtitle == null ? const {} : lastMsg,
+            terminalHeadId: head.terminalId,
+          );
           if (existing == null) {
+            if (!canApplyVisibility()) continue;
             final created = ConversationModel(
               id: 0,
               peerId: peerId,
               avatar: avatar,
               title: '',
-              subtitle: subtitle,
+              subtitle: mergedSubtitle ?? '',
               type: type,
               msgType: msgType,
               lastTime: serverTs,
               lastMsgId: lastMsgId,
               unreadNum: 0,
               isShow: 1,
-              payload: _mergeAuthoritativePayload(
-                existingPayload: null,
-                serverTs: serverTs,
-                isPinned: isPinned,
-                lastMsg: lastMsg,
-              ),
+              payload: payload,
             );
             await repo.insert(created, txn: txn);
             synced++;
             continue;
           }
 
-          final shouldAdvance = serverTs > 0 && serverTs >= existing.lastTime;
           final data = <String, dynamic>{
             ConversationRepo.isShow: 1,
-            ConversationRepo.payload: _mergeAuthoritativePayload(
-              existingPayload: existing.payload,
-              serverTs: serverTs,
-              isPinned: isPinned,
-              lastMsg: lastMsg,
-            ),
+            ConversationRepo.payload: payload,
           };
 
+          // An exact-ID terminal report can clear content without moving the head.
+          if (shouldAdvance ||
+              (lastMsgId.isNotEmpty &&
+                  lastMsgId == existing.lastMsgId &&
+                  lastMsgId == head.terminalId)) {
+            data[ConversationRepo.subtitle] = mergedSubtitle ?? '';
+          }
           if (shouldAdvance) {
             data[ConversationRepo.lastTime] = serverTs;
             if (lastMsgId.isNotEmpty) {
@@ -710,12 +719,12 @@ class ConversationNotifier extends _$ConversationNotifier {
             if (msgType.isNotEmpty) {
               data[ConversationRepo.msgType] = msgType;
             }
-            data[ConversationRepo.subtitle] = subtitle;
             if (existing.avatar.isEmpty && avatar.isNotEmpty) {
               data[ConversationRepo.avatar] = avatar;
             }
           }
 
+          if (!canApplyVisibility()) continue;
           await repo.updateById(existing.id, data, txn: txn);
           synced++;
         }
