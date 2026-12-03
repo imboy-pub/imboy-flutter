@@ -8,7 +8,7 @@ extension _AttachmentUploadRecoveryQueries on AttachmentUploadTaskRepo {
     if (db == null) throw StateError('upload journal database unavailable');
     final rows = await db.query(
       AttachmentUploadTaskRepo.tableName,
-      where: 'user_id = ? AND stage IN (?, ?, ?, ?) AND last_error IN (?, ?, ?, ?, ?)',
+      where: 'user_id = ? AND stage IN (?, ?, ?, ?) AND last_error IN (?, ?, ?, ?, ?, ?)',
       whereArgs: [
         userId,
         AttachmentUploadStage.pending.value,
@@ -20,6 +20,7 @@ extension _AttachmentUploadRecoveryQueries on AttachmentUploadTaskRepo {
         'legacy_outbox_check',
         'upload cache lost; new task and key required',
         'cipher material lost; new task and key required',
+        'upload session rejected; new task required',
       ],
       orderBy: 'created_at DESC, rowid DESC',
     );
