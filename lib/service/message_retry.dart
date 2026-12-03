@@ -19,7 +19,6 @@ import 'package:imboy/service/e2ee/protected_frame_v3.dart';
 import 'package:imboy/service/e2ee_service.dart';
 import 'package:imboy/service/events/events.dart';
 import 'package:imboy/service/event_subscription_manager.dart';
-import 'package:imboy/service/group_session_service.dart';
 import 'package:imboy/service/protocol/outbound_message.dart';
 import 'package:imboy/service/retry_policy.dart';
 import 'package:imboy/store/model/message_model.dart';
@@ -576,15 +575,10 @@ class MessageRetry with EventSubscriptionManager {
     final chatType = msg.type ?? 'C2C';
     bool encryptionRequired;
     try {
-      final groupMegolm =
-          chatType == 'C2G' &&
-          await GroupSessionService.to.isGroupE2EE(msg.toId.toString());
-      encryptionRequired =
-          groupMegolm ||
-          await E2EEService.shouldEncryptOutgoingPayload(
-            chatType,
-            toId: msg.toId.toString(),
-          );
+      encryptionRequired = await E2EEService.shouldEncryptOutgoingPayload(
+        chatType,
+        toId: msg.toId.toString(),
+      );
     } on Object {
       encryptionRequired = true;
     }

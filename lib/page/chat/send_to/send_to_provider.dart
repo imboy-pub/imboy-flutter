@@ -22,8 +22,6 @@ import 'package:imboy/service/e2ee/attachment_forward.dart';
 import 'package:imboy/service/attachment_plain_forward.dart';
 import 'package:imboy/service/e2ee/attachment_seal_policy.dart';
 import 'package:imboy/service/e2ee_service.dart';
-import 'package:imboy/service/encryption_mode.dart';
-import 'package:imboy/service/group_session_service.dart';
 import 'package:imboy/page/chat/chat/attachment_handler.dart';
 import 'package:imboy/page/chat/chat/services/chat_network_service.dart';
 import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart';
@@ -137,23 +135,11 @@ class SendToNotifier extends Notifier<SendToState> {
     return raw.isEmpty ? 'text' : MessageTypeNormalizer.aliasOf(raw);
   }
 
-  /// 目标会话的 payload 会不会被加密——与**真正决定出网加密的那一处**
-  /// （`chat_network_service.encryptPayload`）同一组判据：
-  /// 群级 Megolm 强制门（含 `EncryptionModeService.current.requiresEncryption`
-  /// 硬闸前置，P0-B B4）+ `E2EEService.shouldEncryptOutgoingPayload`（二次
-  /// 复核口径 `interactiveConfirm=false`：转发是批量动作，不触发 AI 首次
-  /// 确认弹窗）。转发重封装的 seal 判定与消息出网加密判定因此完全一致。
-  /// Central Wiring bundle 发送编排（bundle_forward_dispatcher）复用本判定，
-  /// 与单条转发共用同一份 seal 真值，不复制实现。
+  /// 单条与合并转发共用发送加密策略，批量操作不触发 AI 首次确认。
   static Future<bool> targetPayloadWillBeEncrypted({
     required String chatType,
     required String peerId,
   }) async {
-    final bool groupMegolm =
-        chatType == 'C2G' &&
-        EncryptionModeService.current.requiresEncryption &&
-        await GroupSessionService.to.isGroupE2EE(peerId);
-    if (groupMegolm) return true;
     return E2EEService.shouldEncryptOutgoingPayload(chatType, toId: peerId);
   }
 

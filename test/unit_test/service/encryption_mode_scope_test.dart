@@ -49,6 +49,7 @@ void main() {
       await third;
       expect(EncryptionModeService.isInitialized, isTrue);
       expect(EncryptionModeService.current, EncryptionMode.strictE2ee);
+      expect(EncryptionModeService.groupEncryptionAvailable, isTrue);
     },
   );
 
@@ -64,6 +65,7 @@ void main() {
         uid: 'A',
       );
       expect(EncryptionModeService.isInitialized, isFalse);
+      expect(EncryptionModeService.groupEncryptionAvailable, isFalse);
       EncryptionModeService.debugFetcher = () async => {
         'storage_mode': 'disabled',
         'e2ee_mode': 'required',
@@ -71,6 +73,7 @@ void main() {
       await EncryptionModeService.refresh();
       expect(EncryptionModeService.isInitialized, isTrue);
       expect(EncryptionModeService.current, EncryptionMode.plaintext);
+      expect(EncryptionModeService.groupEncryptionAvailable, isFalse);
     },
   );
 }
