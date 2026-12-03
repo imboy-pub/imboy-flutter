@@ -2083,10 +2083,13 @@ class _Translations$enterpriseApp$de_DE extends Translations$enterpriseApp$zh_CN
 	@override String get title => 'Unternehmens-App';
 	@override String get badgeAppDelegated => 'Von App gesendet';
 	@override String get badgeHumanDelegated => 'Mensch über App';
+	@override String get badgeSystemSent => 'Systemhinweis';
 	@override String get originTitle => 'Nachrichtenherkunft';
 	@override String get originSenderApplication => 'Von der Anwendung gesendet (Application)';
 	@override String get originSenderHuman => 'Im Auftrag eines Menschen gesendet (Human sender)';
+	@override String get originSenderSystem => 'Durch das System gesendet (System)';
 	@override String originApplicationId({required Object id}) => 'Quell-Anwendung ${id}';
+	@override String originSystemId({required Object id}) => 'Quellsystem ${id}';
 	@override String get originHosted => 'Unternehmensgehostet (kein privater Chat)';
 	@override String get originLabelSender => 'Absenderherkunft';
 	@override String get originLabelEncryption => 'Verschlüsselung';
@@ -6086,10 +6089,13 @@ extension on TranslationsDeDe {
 			'enterpriseApp.title' => 'Unternehmens-App',
 			'enterpriseApp.badgeAppDelegated' => 'Von App gesendet',
 			'enterpriseApp.badgeHumanDelegated' => 'Mensch über App',
+			'enterpriseApp.badgeSystemSent' => 'Systemhinweis',
 			'enterpriseApp.originTitle' => 'Nachrichtenherkunft',
 			'enterpriseApp.originSenderApplication' => 'Von der Anwendung gesendet (Application)',
 			'enterpriseApp.originSenderHuman' => 'Im Auftrag eines Menschen gesendet (Human sender)',
+			'enterpriseApp.originSenderSystem' => 'Durch das System gesendet (System)',
 			'enterpriseApp.originApplicationId' => ({required Object id}) => 'Quell-Anwendung ${id}',
+			'enterpriseApp.originSystemId' => ({required Object id}) => 'Quellsystem ${id}',
 			'enterpriseApp.originHosted' => 'Unternehmensgehostet (kein privater Chat)',
 			'enterpriseApp.originLabelSender' => 'Absenderherkunft',
 			'enterpriseApp.originLabelEncryption' => 'Verschlüsselung',
@@ -6214,11 +6220,11 @@ extension on TranslationsDeDe {
 			'group.groupAlbum' => 'Gruppenalbum',
 			'group.groupDissolve' => 'Gruppe auflösen',
 			'group.groupLeave' => 'Gruppe verlassen',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupMembers' => 'Gruppenmitglieder',
 			'group.groupName' => 'Gruppenname',
 			'group.mutualGroupsWithHer' => 'Gemeinsame Gruppen',
-			_ => null,
-		} ?? switch (path) {
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => 'Ehrengast',
@@ -6728,11 +6734,11 @@ extension on TranslationsDeDe {
 			'organization.invitations.rejectAction' => 'Ablehnen',
 			'organization.departments.title' => 'Abteilungsverwaltung',
 			'organization.departments.statusLine' => ({required Object status}) => 'Status: ${status}',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Mitglied ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'Kein Zugriff auf diese Abteilung (nur aktive Mitglieder dieser Organisation)',
 			'organization.departments.viewForbidden' => 'Kein Zugriff (nur aktive Mitglieder dieser Organisation)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => 'Abteilung konnte nicht geladen werden: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => 'Abteilung konnte nicht geladen werden: ${err}',
 			'organization.departments.createSubHere' => 'Hier eine Unterabteilung erstellen',
@@ -7242,11 +7248,11 @@ extension on TranslationsDeDe {
 			'talkRecord.grantEditCandidateSearchHint' => 'Name oder Konto suchen',
 			'talkRecord.grantEditCandidateSection' => 'Zu berechtigende Person auswählen',
 			'talkRecord.grantEditCandidatesUnavailable' => 'Das Kandidatenverzeichnis ist derzeit nicht verfügbar. Bitte später erneut versuchen.',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditConflict' => 'Die Berechtigungen wurden von anderen aktualisiert. Bitte zurückgehen, die Liste aktualisieren und erneut versuchen. Ihre Einstellungen bleiben erhalten.',
 			'talkRecord.grantEditExpiresHint' => 'Optional. Nach Ablauf verliert die Person automatisch den Zugriff.',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'Läuft ab am ${date}',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditExpiresSectionTitle' => 'Ablaufdatum',
 			'talkRecord.grantEditExportBlockedOrg' => 'Der Export wurde durch Unternehmensrichtlinien deaktiviert und kann in der Berechtigung nicht aktiviert werden.',
 			'talkRecord.grantEditExportBlockedUnknown' => 'Die aktuelle Export-Richtlinie konnte nicht bestätigt werden. Export derzeit nicht aktivierbar.',

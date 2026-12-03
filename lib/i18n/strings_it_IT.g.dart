@@ -2083,10 +2083,13 @@ class _Translations$enterpriseApp$it_IT extends Translations$enterpriseApp$zh_CN
 	@override String get title => 'App aziendale';
 	@override String get badgeAppDelegated => 'Inviato dall\'app';
 	@override String get badgeHumanDelegated => 'Umano tramite app';
+	@override String get badgeSystemSent => 'Notifica di sistema';
 	@override String get originTitle => 'Origine del messaggio';
 	@override String get originSenderApplication => 'Inviato dall\'applicazione (Application)';
 	@override String get originSenderHuman => 'Inviato per conto di una persona (Human sender)';
+	@override String get originSenderSystem => 'Inviato dal sistema (System)';
 	@override String originApplicationId({required Object id}) => 'Applicazione di origine ${id}';
+	@override String originSystemId({required Object id}) => 'Sistema di origine ${id}';
 	@override String get originHosted => 'Ospitato dall\'azienda (non una chat personale)';
 	@override String get originLabelSender => 'Origine del mittente';
 	@override String get originLabelEncryption => 'Cifratura';
@@ -6086,10 +6089,13 @@ extension on TranslationsItIt {
 			'enterpriseApp.title' => 'App aziendale',
 			'enterpriseApp.badgeAppDelegated' => 'Inviato dall\'app',
 			'enterpriseApp.badgeHumanDelegated' => 'Umano tramite app',
+			'enterpriseApp.badgeSystemSent' => 'Notifica di sistema',
 			'enterpriseApp.originTitle' => 'Origine del messaggio',
 			'enterpriseApp.originSenderApplication' => 'Inviato dall\'applicazione (Application)',
 			'enterpriseApp.originSenderHuman' => 'Inviato per conto di una persona (Human sender)',
+			'enterpriseApp.originSenderSystem' => 'Inviato dal sistema (System)',
 			'enterpriseApp.originApplicationId' => ({required Object id}) => 'Applicazione di origine ${id}',
+			'enterpriseApp.originSystemId' => ({required Object id}) => 'Sistema di origine ${id}',
 			'enterpriseApp.originHosted' => 'Ospitato dall\'azienda (non una chat personale)',
 			'enterpriseApp.originLabelSender' => 'Origine del mittente',
 			'enterpriseApp.originLabelEncryption' => 'Cifratura',
@@ -6214,11 +6220,11 @@ extension on TranslationsItIt {
 			'group.groupAlbum' => 'Album di gruppo',
 			'group.groupDissolve' => 'Sciogli gruppo',
 			'group.groupLeave' => 'Esci dal gruppo',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupMembers' => 'Membri gruppo',
 			'group.groupName' => 'Nome gruppo',
 			'group.mutualGroupsWithHer' => 'Gruppi comuni con lui/lei',
-			_ => null,
-		} ?? switch (path) {
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => 'Ospite d\'onore',
@@ -6728,11 +6734,11 @@ extension on TranslationsItIt {
 			'organization.invitations.rejectAction' => 'Rifiuta',
 			'organization.departments.title' => 'Gestione dei reparti',
 			'organization.departments.statusLine' => ({required Object status}) => 'Stato: ${status}',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Membro ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'Non hai accesso a questo dipartimento (solo membri attivi di questa organizzazione)',
 			'organization.departments.viewForbidden' => 'Nessun accesso (solo membri attivi di questa organizzazione)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => 'Caricamento del dipartimento non riuscito: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => 'Caricamento del dipartimento non riuscito: ${err}',
 			'organization.departments.createSubHere' => 'Crea qui un sottodipartimento',
@@ -7242,11 +7248,11 @@ extension on TranslationsItIt {
 			'talkRecord.grantEditCandidateSearchHint' => 'Cerca nome o account',
 			'talkRecord.grantEditCandidateSection' => 'Scegli la persona da autorizzare',
 			'talkRecord.grantEditCandidatesUnavailable' => 'L\'elenco dei candidati non è disponibile al momento; riprova più tardi.',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditConflict' => 'Le autorizzazioni sono state aggiornate da altri; torna indietro, aggiorna l\'elenco e riprova. Le tue impostazioni sono conservate.',
 			'talkRecord.grantEditExpiresHint' => 'Facoltativo; alla scadenza la persona perde l\'accesso automaticamente.',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'Scade il ${date}',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditExpiresSectionTitle' => 'Data di scadenza',
 			'talkRecord.grantEditExportBlockedOrg' => 'L\'esportazione è disattivata dalla politica aziendale e non può essere attivata nell\'autorizzazione.',
 			'talkRecord.grantEditExportBlockedUnknown' => 'Impossibile confermare la politica di esportazione attuale; impossibile attivare l\'esportazione al momento.',

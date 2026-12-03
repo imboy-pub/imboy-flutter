@@ -2092,10 +2092,13 @@ class _Translations$enterpriseApp$ar_SA extends Translations$enterpriseApp$zh_CN
 	@override String get title => 'تطبيق المؤسسة';
 	@override String get badgeAppDelegated => 'أرسله التطبيق';
 	@override String get badgeHumanDelegated => 'شخص عبر التطبيق';
+	@override String get badgeSystemSent => 'إشعار النظام';
 	@override String get originTitle => 'مصدر الرسالة';
 	@override String get originSenderApplication => 'أرسله التطبيق (Application)';
 	@override String get originSenderHuman => 'أُرسلت نيابة عن شخص (Human sender)';
+	@override String get originSenderSystem => 'أرسله النظام (System)';
 	@override String originApplicationId({required Object id}) => 'التطبيق المصدر ${id}';
+	@override String originSystemId({required Object id}) => 'النظام المصدر ${id}';
 	@override String get originHosted => 'مستضاف لدى المؤسسة (ليس محادثة شخصية)';
 	@override String get originLabelSender => 'مصدر المرسل';
 	@override String get originLabelEncryption => 'التشفير';
@@ -6095,10 +6098,13 @@ extension on TranslationsArSa {
 			'enterpriseApp.title' => 'تطبيق المؤسسة',
 			'enterpriseApp.badgeAppDelegated' => 'أرسله التطبيق',
 			'enterpriseApp.badgeHumanDelegated' => 'شخص عبر التطبيق',
+			'enterpriseApp.badgeSystemSent' => 'إشعار النظام',
 			'enterpriseApp.originTitle' => 'مصدر الرسالة',
 			'enterpriseApp.originSenderApplication' => 'أرسله التطبيق (Application)',
 			'enterpriseApp.originSenderHuman' => 'أُرسلت نيابة عن شخص (Human sender)',
+			'enterpriseApp.originSenderSystem' => 'أرسله النظام (System)',
 			'enterpriseApp.originApplicationId' => ({required Object id}) => 'التطبيق المصدر ${id}',
+			'enterpriseApp.originSystemId' => ({required Object id}) => 'النظام المصدر ${id}',
 			'enterpriseApp.originHosted' => 'مستضاف لدى المؤسسة (ليس محادثة شخصية)',
 			'enterpriseApp.originLabelSender' => 'مصدر المرسل',
 			'enterpriseApp.originLabelEncryption' => 'التشفير',
@@ -6223,11 +6229,11 @@ extension on TranslationsArSa {
 			'group.groupAlbum' => 'ألبوم المجموعة',
 			'group.groupDissolve' => 'حلّ الدردشة الجماعية',
 			'group.groupLeave' => 'مغادرة الدردشة الجماعية',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupMembers' => 'أعضاء الدردشة الجماعية',
 			'group.groupName' => 'اسم الدردشة الجماعية',
 			'group.mutualGroupsWithHer' => 'المجموعات المشتركة بيني وبينه',
-			_ => null,
-		} ?? switch (path) {
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => 'ضيف',
@@ -6737,11 +6743,11 @@ extension on TranslationsArSa {
 			'organization.invitations.rejectAction' => 'رفض',
 			'organization.departments.title' => 'إدارة الأقسام',
 			'organization.departments.statusLine' => ({required Object status}) => 'الحالة: ${status}',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'العضو ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'لا تملك صلاحية عرض هذا القسم (للأعضاء العاملين في هذه المنظمة فقط)',
 			'organization.departments.viewForbidden' => 'لا تملك صلاحية العرض (للأعضاء العاملين في هذه المنظمة فقط)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => 'فشل تحميل القسم: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => 'فشل تحميل القسم: ${err}',
 			'organization.departments.createSubHere' => 'إنشاء قسم فرعي هنا',
@@ -7251,11 +7257,11 @@ extension on TranslationsArSa {
 			'talkRecord.grantEditCandidateSearchHint' => 'ابحث بالاسم أو الحساب',
 			'talkRecord.grantEditCandidateSection' => 'اختر الشخص المراد تخويله',
 			'talkRecord.grantEditCandidatesUnavailable' => 'دليل المرشحين غير متاح مؤقتًا، فحاول مجددًا لاحقًا.',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditConflict' => 'حدّث المستخدمون الآخرون التخويل؛ فعُد وحدّث القائمة ثم أعد المحاولة، وقد حُفظت إعداداتك.',
 			'talkRecord.grantEditExpiresHint' => 'اختياري؛ عند التعيين يفقد الشخص الوصول تلقائيًا عند الانتهاء.',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'ينتهي في ${date}',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditExpiresSectionTitle' => 'وقت الانتهاء',
 			'talkRecord.grantEditExportBlockedOrg' => 'عطّلت سياسة المؤسسة التصدير، فلا يمكن تمكينه في التخويل.',
 			'talkRecord.grantEditExportBlockedUnknown' => 'تعذّر تأكيد سياسة التصدير الحالية، فلا يمكن تمكين التصدير حاليًا.',

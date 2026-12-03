@@ -2089,10 +2089,13 @@ class _Translations$enterpriseApp$ru_RU extends Translations$enterpriseApp$zh_CN
 	@override String get title => 'Корпоративное приложение';
 	@override String get badgeAppDelegated => 'Отправлено приложением';
 	@override String get badgeHumanDelegated => 'Человек через приложение';
+	@override String get badgeSystemSent => 'Системное уведомление';
 	@override String get originTitle => 'Происхождение сообщения';
 	@override String get originSenderApplication => 'Отправлено приложением (Application)';
 	@override String get originSenderHuman => 'Отправлено от имени человека (Human sender)';
+	@override String get originSenderSystem => 'Отправлено системой (System)';
 	@override String originApplicationId({required Object id}) => 'Исходное приложение ${id}';
+	@override String originSystemId({required Object id}) => 'Система-источник ${id}';
 	@override String get originHosted => 'Размещено предприятием (не личный чат)';
 	@override String get originLabelSender => 'Источник отправителя';
 	@override String get originLabelEncryption => 'Шифрование';
@@ -6092,10 +6095,13 @@ extension on TranslationsRuRu {
 			'enterpriseApp.title' => 'Корпоративное приложение',
 			'enterpriseApp.badgeAppDelegated' => 'Отправлено приложением',
 			'enterpriseApp.badgeHumanDelegated' => 'Человек через приложение',
+			'enterpriseApp.badgeSystemSent' => 'Системное уведомление',
 			'enterpriseApp.originTitle' => 'Происхождение сообщения',
 			'enterpriseApp.originSenderApplication' => 'Отправлено приложением (Application)',
 			'enterpriseApp.originSenderHuman' => 'Отправлено от имени человека (Human sender)',
+			'enterpriseApp.originSenderSystem' => 'Отправлено системой (System)',
 			'enterpriseApp.originApplicationId' => ({required Object id}) => 'Исходное приложение ${id}',
+			'enterpriseApp.originSystemId' => ({required Object id}) => 'Система-источник ${id}',
 			'enterpriseApp.originHosted' => 'Размещено предприятием (не личный чат)',
 			'enterpriseApp.originLabelSender' => 'Источник отправителя',
 			'enterpriseApp.originLabelEncryption' => 'Шифрование',
@@ -6220,11 +6226,11 @@ extension on TranslationsRuRu {
 			'group.groupAlbum' => 'Альбом группы',
 			'group.groupDissolve' => 'Роспуск группы',
 			'group.groupLeave' => 'Покинуть группу',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupMembers' => 'Участники группы',
 			'group.groupName' => 'Название группы',
 			'group.mutualGroupsWithHer' => 'Общие группы',
-			_ => null,
-		} ?? switch (path) {
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => 'Гость',
@@ -6734,11 +6740,11 @@ extension on TranslationsRuRu {
 			'organization.invitations.rejectAction' => 'Отклонить',
 			'organization.departments.title' => 'Управление отделами',
 			'organization.departments.statusLine' => ({required Object status}) => 'Статус: ${status}',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Участник ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'Нет доступа к этому отделу (только действующие участники этой организации)',
 			'organization.departments.viewForbidden' => 'Нет доступа (только действующие участники этой организации)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => 'Не удалось загрузить отдел: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => 'Не удалось загрузить отдел: ${err}',
 			'organization.departments.createSubHere' => 'Создать подотдел здесь',
@@ -7248,11 +7254,11 @@ extension on TranslationsRuRu {
 			'talkRecord.grantEditCandidateSearchHint' => 'Поиск по имени или аккаунту',
 			'talkRecord.grantEditCandidateSection' => 'Выберите, кому выдать доступ',
 			'talkRecord.grantEditCandidatesUnavailable' => 'Каталог кандидатов временно недоступен, попробуйте позже.',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditConflict' => 'Доступ обновлён другим пользователем; вернитесь, обновите список и повторите — ваши настройки сохранены.',
 			'talkRecord.grantEditExpiresHint' => 'Необязательно; после срока доступ у получателя отзовётся автоматически.',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'Истекает ${date}',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditExpiresSectionTitle' => 'Срок действия',
 			'talkRecord.grantEditExportBlockedOrg' => 'Экспорт отключён политикой организации, включить его в доступе нельзя.',
 			'talkRecord.grantEditExportBlockedUnknown' => 'Не удалось подтвердить политику экспорта, включить экспорт нельзя.',

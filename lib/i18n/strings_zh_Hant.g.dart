@@ -2080,10 +2080,13 @@ class Translations$enterpriseApp$zh_Hant extends Translations$enterpriseApp$zh_C
 	@override String get title => '企業應用';
 	@override String get badgeAppDelegated => '應用代發';
 	@override String get badgeHumanDelegated => '人員經應用';
+	@override String get badgeSystemSent => '系統通知';
 	@override String get originTitle => '訊息來源';
 	@override String get originSenderApplication => '應用代發（Application）';
 	@override String get originSenderHuman => '人員代發（Human sender）';
+	@override String get originSenderSystem => '系統代發（System）';
 	@override String originApplicationId({required Object id}) => '來源應用 ${id}';
+	@override String originSystemId({required Object id}) => '來源系統 ${id}';
 	@override String get originHosted => '企業託管（非個人會話）';
 	@override String get originLabelSender => '傳送來源';
 	@override String get originLabelEncryption => '加密狀態';
@@ -6083,10 +6086,13 @@ extension on TranslationsZhHant {
 			'enterpriseApp.title' => '企業應用',
 			'enterpriseApp.badgeAppDelegated' => '應用代發',
 			'enterpriseApp.badgeHumanDelegated' => '人員經應用',
+			'enterpriseApp.badgeSystemSent' => '系統通知',
 			'enterpriseApp.originTitle' => '訊息來源',
 			'enterpriseApp.originSenderApplication' => '應用代發（Application）',
 			'enterpriseApp.originSenderHuman' => '人員代發（Human sender）',
+			'enterpriseApp.originSenderSystem' => '系統代發（System）',
 			'enterpriseApp.originApplicationId' => ({required Object id}) => '來源應用 ${id}',
+			'enterpriseApp.originSystemId' => ({required Object id}) => '來源系統 ${id}',
 			'enterpriseApp.originHosted' => '企業託管（非個人會話）',
 			'enterpriseApp.originLabelSender' => '傳送來源',
 			'enterpriseApp.originLabelEncryption' => '加密狀態',
@@ -6211,11 +6217,11 @@ extension on TranslationsZhHant {
 			'group.groupAlbum' => '群相簿',
 			'group.groupDissolve' => '解散群組',
 			'group.groupLeave' => '退出群組',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupMembers' => '群組成員',
 			'group.groupName' => '群組名稱',
 			'group.mutualGroupsWithHer' => '我和他的共同群組',
-			_ => null,
-		} ?? switch (path) {
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => '嘉賓',
@@ -6725,11 +6731,11 @@ extension on TranslationsZhHant {
 			'organization.invitations.rejectAction' => '拒絕',
 			'organization.departments.title' => '部門管理',
 			'organization.departments.statusLine' => ({required Object status}) => '狀態：${status}',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.memberUidLine' => ({required Object userId}) => '成員 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '無權查看該部門（僅限本企業在職成員）',
 			'organization.departments.viewForbidden' => '無權查看（僅限本企業在職成員）',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '載入部門失敗：${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '載入部門失敗：${err}',
 			'organization.departments.createSubHere' => '在其下新增子部門',
@@ -7239,11 +7245,11 @@ extension on TranslationsZhHant {
 			'talkRecord.grantEditCandidateSearchHint' => '搜尋姓名或帳號',
 			'talkRecord.grantEditCandidateSection' => '選擇要授權的人',
 			'talkRecord.grantEditCandidatesUnavailable' => '候選目錄暫不可用，請稍後重試。',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditConflict' => '授權已被他人更新，請返回重新整理名單後重試；你的設定已保留。',
 			'talkRecord.grantEditExpiresHint' => '可選；設定後對方到期自動失去存取權。',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} 到期',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditExpiresSectionTitle' => '到期時間',
 			'talkRecord.grantEditExportBlockedOrg' => '匯出已被企業策略停用，不能在授權中開啟。',
 			'talkRecord.grantEditExportBlockedUnknown' => '未能確認目前匯出策略，暫不能開啟匯出。',

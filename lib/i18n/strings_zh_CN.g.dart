@@ -5810,6 +5810,9 @@ class Translations$enterpriseApp$zh_CN {
 	/// zh-CN: '人工经应用'
 	String get badgeHumanDelegated => '人工经应用';
 
+	/// zh-CN: '系统通知'
+	String get badgeSystemSent => '系统通知';
+
 	/// zh-CN: '消息来源'
 	String get originTitle => '消息来源';
 
@@ -5819,8 +5822,14 @@ class Translations$enterpriseApp$zh_CN {
 	/// zh-CN: '人工代发（Human sender）'
 	String get originSenderHuman => '人工代发（Human sender）';
 
+	/// zh-CN: '系统代发（System）'
+	String get originSenderSystem => '系统代发（System）';
+
 	/// zh-CN: '来源应用 $id'
 	String originApplicationId({required Object id}) => '来源应用 ${id}';
+
+	/// zh-CN: '来源系统 $id'
+	String originSystemId({required Object id}) => '来源系统 ${id}';
 
 	/// zh-CN: '企业托管（非个人会话）'
 	String get originHosted => '企业托管（非个人会话）';
@@ -13178,10 +13187,13 @@ extension on Translations {
 			'enterpriseApp.title' => '企业应用',
 			'enterpriseApp.badgeAppDelegated' => '应用代发',
 			'enterpriseApp.badgeHumanDelegated' => '人工经应用',
+			'enterpriseApp.badgeSystemSent' => '系统通知',
 			'enterpriseApp.originTitle' => '消息来源',
 			'enterpriseApp.originSenderApplication' => '应用代发（Application）',
 			'enterpriseApp.originSenderHuman' => '人工代发（Human sender）',
+			'enterpriseApp.originSenderSystem' => '系统代发（System）',
 			'enterpriseApp.originApplicationId' => ({required Object id}) => '来源应用 ${id}',
+			'enterpriseApp.originSystemId' => ({required Object id}) => '来源系统 ${id}',
 			'enterpriseApp.originHosted' => '企业托管（非个人会话）',
 			'enterpriseApp.originLabelSender' => '发送来源',
 			'enterpriseApp.originLabelEncryption' => '加密状态',
@@ -13306,11 +13318,11 @@ extension on Translations {
 			'group.groupAlbum' => '群相册',
 			'group.groupDissolve' => '解散群聊',
 			'group.groupLeave' => '退出群聊',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupMembers' => '群成员',
 			'group.groupName' => '群聊名称',
 			'group.mutualGroupsWithHer' => '我和他的共同群聊',
-			_ => null,
-		} ?? switch (path) {
 			'group.groupOwner' => '群主',
 			'group.groupAdmin' => '管理员',
 			'group.groupGuest' => '嘉宾',
@@ -13820,11 +13832,11 @@ extension on Translations {
 			'organization.invitations.rejectAction' => '拒绝',
 			'organization.departments.title' => '部门管理',
 			'organization.departments.statusLine' => ({required Object status}) => '状态：${status}',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.memberUidLine' => ({required Object userId}) => '成员 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '无权查看该部门（仅限本企业在职成员）',
 			'organization.departments.viewForbidden' => '无权查看（仅限本企业在职成员）',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '加载部门失败：${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '加载部门失败：${err}',
 			'organization.departments.createSubHere' => '在其下新建子部门',
@@ -14334,11 +14346,11 @@ extension on Translations {
 			'talkRecord.shareSendCardHint' => '生成面聊记录卡片发送给同事；对方打开时按其权限查看。',
 			'talkRecord.shareSendNeedsGrant' => '先添加授权，才能发送分享卡片。',
 			'talkRecord.shareCardSent' => '卡片已发送（示例）',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.shareCardSendFailed' => '发送失败，可重试',
 			'talkRecord.shareCardSenderUnavailable' => '暂时无法打开会话选择器，请返回后重试。',
 			'talkRecord.shareRevokeConfirmTitle' => ({required Object name}) => '撤销 ${name} 的访问权限？',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.shareRevokeConfirmBody' => '将无法继续访问原记录。已导出或保存的副本无法收回。',
 			'talkRecord.shareRevokeConfirmAction' => '撤销',
 			'talkRecord.shareRevokeFailedTitle' => '未能撤销',

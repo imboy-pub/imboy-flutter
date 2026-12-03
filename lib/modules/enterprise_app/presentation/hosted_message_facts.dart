@@ -86,6 +86,13 @@ class HostedMessageFactsRow extends StatelessWidget {
         if (facts.isApplicationDelegated)
           const HostedSenderKindChip(human: false),
         if (facts.isHumanDelegated) const HostedSenderKindChip(human: true),
+        // System 徽标是**独立组件、独立文案**（ADR-05：System origin 不是
+        // Application 代发，不得复用代发徽标暗示）；形态矛盾的 system origin
+        // 不显示徽标，走下方警告（判定见 facts.showsSystemSenderBadge）。
+        if (facts.showsSystemSenderBadge)
+          HostedSystemSenderChip(
+            systemDisplayName: facts.systemOrigin?.systemDisplayName ?? '',
+          ),
         if (facts.showsNoE2eeMarker) const OaNoE2eeMarker(),
         if (facts.needsOriginWarning) const HostedOriginWarningChip(),
       ],
@@ -110,6 +117,45 @@ class HostedSenderKindChip extends StatelessWidget {
         ? t.enterpriseApp.badgeHumanDelegated
         : t.enterpriseApp.badgeAppDelegated;
     final Color color = human ? AppColors.slateText : AppColors.tagAccent;
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: AppSpacing.tiny,
+        vertical: AppSpacing.tiny / 2,
+      ),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: AppRadius.borderRadiusTiny,
+      ),
+      child: Text(
+        label,
+        style: context.textStyle(
+          FontSizeType.tiny,
+          color: color,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+/// 「系统通知」徽标（第三方系统以自身身份发送，ADR-05 / PRD §3.6）。
+///
+/// 与「应用代发 / 人工经应用」（[HostedSenderKindChip]）是**不同组件、
+/// 不同文案、不同颜色**——System origin 不是 Application 代发，任何一面
+/// 都不得用「应用代发」暗示 System 消息。`systemDisplayName` 非空时
+/// （服务端受控展示名下发，调用方不可伪造）追加展示；空则仅显示徽标文案。
+class HostedSystemSenderChip extends StatelessWidget {
+  const HostedSystemSenderChip({super.key, this.systemDisplayName = ''});
+
+  /// 系统侧受控展示名（注册配置下发；空 = 未下发，仅显示「系统通知」）。
+  final String systemDisplayName;
+
+  @override
+  Widget build(BuildContext context) {
+    final String label = systemDisplayName.isEmpty
+        ? t.enterpriseApp.badgeSystemSent
+        : '${t.enterpriseApp.badgeSystemSent} · $systemDisplayName';
+    const Color color = AppColors.primary;
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: AppSpacing.tiny,
@@ -173,8 +219,18 @@ List<HostedAuditLine> hostedMessageAuditLines(HostedAuditFacts facts) {
   final String senderKindLabel = switch (facts.senderKind) {
     HostedSenderKind.application => t.enterpriseApp.originSenderApplication,
     HostedSenderKind.human => t.enterpriseApp.originSenderHuman,
+    // ADR-05：system sender 只属于 integration_system origin（三值合同第三值）。
+    HostedSenderKind.system => t.enterpriseApp.originSenderSystem,
     null => t.enterpriseApp.originUnrecognized,
   };
+  final bool isSystemOrigin =
+      facts.messageClass == HostedMessageClass.systemOrigin;
+  // system origin 且服务端下发了受控展示名时，sender 行附带展示
+  //（审计句「哪个系统」，ADR-05）；未下发则仅显示 sender 类型。
+  final String senderKindValue =
+      isSystemOrigin && facts.systemDisplayName.isNotEmpty
+      ? '$senderKindLabel · ${facts.systemDisplayName}'
+      : senderKindLabel;
   final List<HostedAuditLine> lines = <HostedAuditLine>[
     HostedAuditLine(
       label: t.enterpriseApp.originTitle,
@@ -187,13 +243,17 @@ List<HostedAuditLine> hostedMessageAuditLines(HostedAuditFacts facts) {
     lines.add(
       HostedAuditLine(
         label: t.enterpriseApp.originLabelSender,
-        value: senderKindLabel,
+        value: senderKindValue,
       ),
     );
     lines.add(
       HostedAuditLine(
         label: t.enterpriseApp.originTitle,
-        value: t.enterpriseApp.originApplicationId(id: facts.applicationId),
+        // system origin 的来源行是「来源系统 <id>」（ADR-05：origin_application_id
+        // 恒 NULL）；Application origin 仍是「来源应用 <id>」。
+        value: isSystemOrigin
+            ? t.enterpriseApp.originSystemId(id: facts.systemId)
+            : t.enterpriseApp.originApplicationId(id: facts.applicationId),
       ),
     );
   }
@@ -253,8 +313,10 @@ Future<void> showHostedMessageAuditSheet(
             if (facts.senderDisplayName.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.small),
-                child: facts.isEnterpriseHosted
+                child: facts.isEnterpriseHosted && !facts.isSystemOrigin
                     // 复用广州期组件：主视图按 Human 显示名，附注保留代发 origin。
+                    // （System origin 不走该组件——那是 Application 代发语义；
+                    // 系统受控展示名以普通文本展示，来源事实见下方审计行。）
                     ? OaDelegatedSenderLine(
                         presentation: OaDelegatedSenderPresentation(
                           humanDisplayName: facts.senderDisplayName,
@@ -314,6 +376,11 @@ String hostedMessageNotificationPrefix(
   }
   if (facts.isHumanDelegated) {
     return '${t.enterpriseApp.badgeHumanDelegated} · ';
+  }
+  // System 徽标前缀（ADR-05）：与代发前缀不同文案；形态矛盾的 system origin
+  // 不抢徽标前缀（showsSystemSenderBadge 为假），落到下方警告前缀如实告警。
+  if (facts.showsSystemSenderBadge) {
+    return '${t.enterpriseApp.badgeSystemSent} · ';
   }
   if (facts.needsOriginWarning) {
     return '${t.enterpriseApp.originMismatchTitle} · ';

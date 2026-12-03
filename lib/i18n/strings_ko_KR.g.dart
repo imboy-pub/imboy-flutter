@@ -2080,10 +2080,13 @@ class _Translations$enterpriseApp$ko_KR extends Translations$enterpriseApp$zh_CN
 	@override String get title => '엔터프라이즈 앱';
 	@override String get badgeAppDelegated => '앱 대행 발송';
 	@override String get badgeHumanDelegated => '사람이 앱 경유';
+	@override String get badgeSystemSent => '시스템 알림';
 	@override String get originTitle => '메시지 출처';
 	@override String get originSenderApplication => '앱 대행 발송(Application)';
 	@override String get originSenderHuman => '사람 대행 발송(Human sender)';
+	@override String get originSenderSystem => '시스템 발송(System)';
 	@override String originApplicationId({required Object id}) => '출처 앱 ${id}';
+	@override String originSystemId({required Object id}) => '발신 시스템 ${id}';
 	@override String get originHosted => '기업 호스팅(개인 대화 아님)';
 	@override String get originLabelSender => '발신 출처';
 	@override String get originLabelEncryption => '암호화';
@@ -6083,10 +6086,13 @@ extension on TranslationsKoKr {
 			'enterpriseApp.title' => '엔터프라이즈 앱',
 			'enterpriseApp.badgeAppDelegated' => '앱 대행 발송',
 			'enterpriseApp.badgeHumanDelegated' => '사람이 앱 경유',
+			'enterpriseApp.badgeSystemSent' => '시스템 알림',
 			'enterpriseApp.originTitle' => '메시지 출처',
 			'enterpriseApp.originSenderApplication' => '앱 대행 발송(Application)',
 			'enterpriseApp.originSenderHuman' => '사람 대행 발송(Human sender)',
+			'enterpriseApp.originSenderSystem' => '시스템 발송(System)',
 			'enterpriseApp.originApplicationId' => ({required Object id}) => '출처 앱 ${id}',
+			'enterpriseApp.originSystemId' => ({required Object id}) => '발신 시스템 ${id}',
 			'enterpriseApp.originHosted' => '기업 호스팅(개인 대화 아님)',
 			'enterpriseApp.originLabelSender' => '발신 출처',
 			'enterpriseApp.originLabelEncryption' => '암호화',
@@ -6211,11 +6217,11 @@ extension on TranslationsKoKr {
 			'group.groupAlbum' => '그룹 앨범',
 			'group.groupDissolve' => '그룹 해체',
 			'group.groupLeave' => '그룹 나가기',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupMembers' => '그룹 구성원',
 			'group.groupName' => '그룹 채팅 이름',
 			'group.mutualGroupsWithHer' => '해당 사용자와의 공통 그룹 채팅',
-			_ => null,
-		} ?? switch (path) {
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => '게스트',
@@ -6725,11 +6731,11 @@ extension on TranslationsKoKr {
 			'organization.invitations.rejectAction' => '거절',
 			'organization.departments.title' => '부서 관리',
 			'organization.departments.statusLine' => ({required Object status}) => '상태: ${status}',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.memberUidLine' => ({required Object userId}) => '멤버 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '이 부서를 볼 권한이 없습니다(이 기업의 재직 멤버만 가능)',
 			'organization.departments.viewForbidden' => '볼 권한이 없습니다(이 기업의 재직 멤버만 가능)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '부서 불러오기 실패: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '부서 불러오기 실패: ${err}',
 			'organization.departments.createSubHere' => '이 아래에 하위 부서 만들기',
@@ -7239,11 +7245,11 @@ extension on TranslationsKoKr {
 			'talkRecord.grantEditCandidateSearchHint' => '이름 또는 계정 검색',
 			'talkRecord.grantEditCandidateSection' => '승인할 사람 선택',
 			'talkRecord.grantEditCandidatesUnavailable' => '후보 디렉터리를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditConflict' => '승인이 다른 사람에 의해 업데이트되었습니다. 돌아가서 명단을 새로고침한 후 재시도해 주세요. 설정은 유지됩니다.',
 			'talkRecord.grantEditExpiresHint' => '선택 사항. 설정하면 상대가 만료 시 자동으로 접근 권한을 잃습니다.',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} 만료',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditExpiresSectionTitle' => '만료 시간',
 			'talkRecord.grantEditExportBlockedOrg' => '내보내기가 기업 정책으로 비활성화되어 승인에서 켤 수 없습니다.',
 			'talkRecord.grantEditExportBlockedUnknown' => '현재 내보내기 정책을 확인할 수 없어 내보내기를 켤 수 없습니다.',

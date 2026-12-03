@@ -27,6 +27,21 @@ Map<String, dynamic> hostedOrigin({
 /// 普通 Human-Human 明文 payload（无 origin）。
 Map<String, dynamic> humanPayload() => <String, dynamic>{'text': 'hello'};
 
+/// 自洽的第三方系统 origin（ADR-05：origin_kind=integration_system，
+/// application_id 恒 NULL；system_display_name = 受控展示名候选承载字段）。
+Map<String, dynamic> systemOrigin({
+  String senderKind = 'system',
+  String systemId = 'SYS-A',
+  String senderUserId = '',
+  String displayName = '商城系统',
+}) => <String, dynamic>{
+  'kind': SystemMessageOrigin.systemWireKind,
+  'integration_system_id': systemId,
+  'sender_kind': senderKind,
+  if (senderUserId.isNotEmpty) 'sender_user_id': senderUserId,
+  if (displayName.isNotEmpty) 'system_display_name': displayName,
+};
+
 void main() {
   group('origin 解析', () {
     test('application 代发 origin 解析出自洽形态', () {
@@ -121,7 +136,26 @@ void main() {
       expect(facts.showsDelegationBadge, isFalse);
     });
 
-    test('三类判定互斥且全覆盖（两两不同值）', () {
+    test('sender_kind=system + system origin → systemOrigin（与两类代发不同值）', () {
+      final HostedMessageFacts facts = resolveHostedMessageFacts(
+        payload: <String, dynamic>{'origin': systemOrigin()},
+      );
+      expect(facts.messageClass, HostedMessageClass.systemOrigin);
+      expect(facts.isSystemOrigin, isTrue);
+      expect(facts.isApplicationDelegated, isFalse);
+      expect(facts.isHumanDelegated, isFalse);
+      expect(facts.isHumanDirect, isFalse);
+      // ADR-05：System 消息**不是**应用代发——三种徽标在判定层就互斥。
+      expect(
+        facts.messageClass == HostedMessageClass.applicationDelegated,
+        isFalse,
+        reason: 'ADR-05 否决「复用旧 kind 显示应用代发」',
+      );
+      expect(facts.showsSystemSenderBadge, isTrue);
+      expect(facts.showsDelegationBadge, isTrue);
+    });
+
+    test('四类判定互斥且全覆盖（两两不同值）', () {
       final Set<String> classes = <String>{
         resolveHostedMessageFacts(payload: humanPayload())
             .messageClass
@@ -136,9 +170,116 @@ void main() {
             'origin': hostedOrigin(senderKind: 'human', senderUserId: '9001'),
           },
         ).messageClass.wireName,
+        resolveHostedMessageFacts(
+          payload: <String, dynamic>{'origin': systemOrigin()},
+        ).messageClass.wireName,
       };
-      expect(classes.length, 3);
+      expect(classes.length, 4);
     });
+  });
+
+  group('system origin 解析（ADR-05）', () {
+    test('自洽 system origin：systemId/displayName 解析、无 applicationId', () {
+      final SystemMessageOrigin? origin = SystemMessageOrigin.tryParse(
+        systemOrigin(senderKind: 'system'),
+      );
+      expect(origin, isNotNull);
+      expect(origin!.kind, SystemMessageOrigin.systemWireKind);
+      expect(origin.systemId, 'SYS-A');
+      expect(origin.systemDisplayName, '商城系统');
+      expect(origin.senderKind, HostedSenderKind.system);
+      expect(origin.isWellFormed, isTrue);
+      expect(origin.senderUserId, isEmpty);
+    });
+
+    test('sender_kind=human（系统代映射 Human，待冻结组合）带 sender_user_id 才自洽', () {
+      final SystemMessageOrigin? wellFormed = SystemMessageOrigin.tryParse(
+        systemOrigin(senderKind: 'human', senderUserId: '9001'),
+      );
+      expect(wellFormed!.senderKind, HostedSenderKind.human);
+      expect(wellFormed.isWellFormed, isTrue);
+      // 缺 sender_user_id → 双痕迹不一致 → 形态矛盾。
+      final SystemMessageOrigin? missingSender = SystemMessageOrigin.tryParse(
+        systemOrigin(senderKind: 'human'),
+      );
+      expect(missingSender!.isWellFormed, isFalse);
+    });
+
+    test('sender_kind=application 落在 system origin 上 = 形态矛盾', () {
+      final SystemMessageOrigin? origin = SystemMessageOrigin.tryParse(
+        systemOrigin(senderKind: 'application'),
+      );
+      expect(origin, isNotNull);
+      expect(origin!.isWellFormed, isFalse);
+      // 展示面：矛盾态不出 System 徽标、出警告。
+      final HostedMessageFacts facts = resolveHostedMessageFacts(
+        payload: <String, dynamic>{
+          'origin': systemOrigin(senderKind: 'application'),
+        },
+      );
+      expect(facts.messageClass, HostedMessageClass.systemOrigin);
+      expect(facts.showsSystemSenderBadge, isFalse);
+      expect(facts.needsOriginWarning, isTrue);
+      expect(facts.showsNoE2eeMarker, isTrue);
+    });
+
+    test('缺 integration_system_id → tryParse 出实例但形态不自洽', () {
+      final SystemMessageOrigin? origin = SystemMessageOrigin.tryParse(
+        systemOrigin(systemId: ''),
+      );
+      expect(origin, isNotNull);
+      expect(origin!.systemId, isEmpty);
+      expect(origin.isWellFormed, isFalse);
+    });
+
+    test('未知 sender_kind 兜底 system、rawSenderKind 保留使 senderKindKnown 成真判定', () {
+      final SystemMessageOrigin? origin = SystemMessageOrigin.tryParse(
+        systemOrigin(senderKind: 'robot'),
+      );
+      expect(origin, isNotNull);
+      expect(origin!.senderKind, HostedSenderKind.system);
+      expect(origin.rawSenderKind, 'robot');
+      expect(origin.senderKindKnown, isFalse);
+      expect(origin.isWellFormed, isFalse);
+    });
+
+    test(
+      '非 system kind → SystemMessageOrigin.tryParse 返回 null（与旧 origin 分派互斥）',
+      () {
+        expect(
+          SystemMessageOrigin.tryParse(hostedOrigin(senderKind: 'application')),
+          isNull,
+        );
+        expect(SystemMessageOrigin.tryParse('not a map'), isNull);
+        // 反向：system kind 也不进旧解析。
+        expect(EnterpriseMessageOrigin.tryParse(systemOrigin()), isNull);
+      },
+    );
+
+    test(
+      'ADR-05 否决的混合形态：旧 kind + sender_kind=system → fail-closed unrecognized',
+      () {
+        final HostedMessageFacts facts = resolveHostedMessageFacts(
+          payload: <String, dynamic>{
+            'origin': <String, dynamic>{
+              'kind': EnterpriseMessageOrigin.wireKind,
+              'application_id': '7001',
+              'sender_kind': 'system',
+            },
+          },
+        );
+        expect(
+          facts.messageClass,
+          HostedMessageClass.enterpriseOriginUnrecognized,
+          reason: '不显示「应用代发」也不冒充 System，归不可识别',
+        );
+        expect(facts.isSystemOrigin, isFalse);
+        expect(facts.isApplicationDelegated, isFalse);
+        expect(facts.isHumanDelegated, isFalse);
+        expect(facts.needsOriginWarning, isTrue);
+        expect(facts.showsNoE2eeMarker, isTrue);
+      },
+    );
   });
 
   group('非 E2EE 事实保留（INV-6）', () {
@@ -163,6 +304,29 @@ void main() {
       // 分类**不因载荷存在而降级**——这是硬边界本身。
       expect(facts.messageClass, HostedMessageClass.humanDelegated);
       expect(facts.isNonE2ee, isTrue, reason: 'INV-6：企业托管永久非 E2EE');
+      expect(facts.originContradictsE2ee, isTrue);
+      expect(facts.needsOriginWarning, isTrue);
+      expect(facts.showsNoE2eeMarker, isTrue);
+    });
+
+    test('system origin 恒非 E2EE（INV-6 对 System 消息同样成立）', () {
+      final HostedMessageFacts facts = resolveHostedMessageFacts(
+        payload: <String, dynamic>{'origin': systemOrigin()},
+      );
+      expect(facts.isNonE2ee, isTrue);
+      expect(facts.showsNoE2eeMarker, isTrue);
+      expect(facts.originContradictsE2ee, isFalse);
+    });
+
+    test('system origin + e2ee 载荷 → 仍非 E2EE、徽标不改判、标记不一致（矩阵 #7）', () {
+      final HostedMessageFacts facts = resolveHostedMessageFacts(
+        payload: <String, dynamic>{'origin': systemOrigin()},
+        e2ee: <String, dynamic>{'devices': <String, dynamic>{}},
+      );
+      // 分类**不因载荷存在而降级/改判**——System 徽标语义保持。
+      expect(facts.messageClass, HostedMessageClass.systemOrigin);
+      expect(facts.showsSystemSenderBadge, isTrue);
+      expect(facts.isNonE2ee, isTrue, reason: 'INV-6：System origin 永久非 E2EE');
       expect(facts.originContradictsE2ee, isTrue);
       expect(facts.needsOriginWarning, isTrue);
       expect(facts.showsNoE2eeMarker, isTrue);
@@ -252,6 +416,8 @@ void main() {
         'application_id',
         'sender_kind',
         'sender_user_id',
+        'system_id',
+        'system_display_name',
         'non_e2ee',
         'has_e2ee_payload',
         'origin_contradicts_e2ee',
@@ -261,11 +427,32 @@ void main() {
       expect(fields['application_id'], '7001');
       expect(fields['sender_kind'], 'human');
       expect(fields['sender_user_id'], '9001');
+      // Application origin 消息的 system 事实键为空值（互斥 origin 各自承载）。
+      expect(fields['system_id'], isEmpty);
+      expect(fields['system_display_name'], isEmpty);
       expect(fields['non_e2ee'], isTrue);
       expect(fields['has_e2ee_payload'], isFalse);
       expect(fields['origin_contradicts_e2ee'], isFalse);
       expect(fields['origin_well_formed'], isTrue);
       expect(facts.audit.senderDisplayName, '张三');
+    });
+
+    test('system origin 的审计事实：system_id / system_display_name 如实在册', () {
+      final HostedMessageFacts facts = resolveHostedMessageFacts(
+        payload: <String, dynamic>{'origin': systemOrigin()},
+        senderDisplayName: '商城系统',
+      );
+      final Map<String, Object?> fields = facts.audit.traceableFields;
+      expect(fields['message_class'], 'systemOrigin');
+      expect(fields['system_id'], 'SYS-A');
+      expect(fields['system_display_name'], '商城系统');
+      expect(fields['sender_kind'], 'system');
+      expect(fields['application_id'], isEmpty);
+      expect(fields['sender_user_id'], isEmpty);
+      expect(fields['non_e2ee'], isTrue);
+      expect(fields['origin_well_formed'], isTrue);
+      expect(facts.audit.systemId, 'SYS-A');
+      expect(facts.audit.systemDisplayName, '商城系统');
     });
 
     test('双痕迹冲突在审计事实里如实记录', () {
