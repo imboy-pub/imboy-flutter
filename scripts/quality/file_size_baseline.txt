@@ -32,7 +32,7 @@
 1358	lib/page/chat/p2p_call_screen/p2p_call_screen_page.dart
 1492	lib/page/chat/widget/chat_input.dart
 917	lib/page/conversation/conversation_page.dart
-1365	lib/page/conversation/conversation_provider.dart
+1374	lib/page/conversation/conversation_provider.dart
 1038	lib/page/mine/user_collect/user_collect_page.dart
 1360	lib/page/mine/user_collect/user_collect_provider.dart
 1111	lib/page/moment/moment_create_page.dart
@@ -104,3 +104,5 @@
 1037	test/unit_test/service/qr_login_persistence_test.dart
 1392	test/unit_test/service/websocket_send_session_test.dart
 5057	test/unit_test/store/attachment_upload_task_recovery_test.dart
+
+825	test/unit_test/service/browser_attachment_materials_chrome_test.dart
