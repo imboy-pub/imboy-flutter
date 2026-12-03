@@ -74,7 +74,7 @@ class _RecordingAdapter implements HttpClientAdapter {
     final payload = body['payload'];
     final response =
         payload is Map &&
-            payload.containsKey('upload_ref') &&
+            payload.containsKey('object_key') &&
             (options.method == 'PUT' || options.path.endsWith('/confirm'))
         ? {
             'code': 0,
@@ -811,7 +811,9 @@ void main() {
 
     Map<String, dynamic> presignPayload({String? uploadUrl}) => {
       'asset_id': '7266418340025468970',
-      'upload_ref': 'opaque-upload-ref',
+      'object_key': 'cs/fixture',
+      'attempt_id': 1,
+      'session_state': 'GRANTED',
       'object_hash': objectHash,
       'mime': 'text/plain',
       'size_bytes': bytes.length,
@@ -820,10 +822,11 @@ void main() {
       'expires_at': 1789000100,
       'upload': {
         'method': 'PUT',
-        'token': 'opaque-upload-ref',
-        'expires_at': 1789000100,
-        'adapter': 'local_private_object_store',
-        'rule': 'opaque_token_no_url_no_object_key',
+        'transport': 's3_put',
+        'required_headers': {
+          'content-type': 'text/plain',
+          'x-amz-checksum-sha256': base64.encode(sha256.convert(bytes).bytes),
+        },
         'url': ?uploadUrl,
       },
     };
@@ -870,46 +873,54 @@ void main() {
       );
     });
 
-    test('三步顺序：presign → 裸 PUT（嵌套 upload.url，octet-stream）→ confirm（upload_ref）', () async {
-      final adapter = useAdapter(
-        200,
-        okEnvelope(
-          payload: presignPayload(
-            uploadUrl:
-                'https://member.invalid/api/v1/enterprise/organizations/$orgId/assets/presign?workspace_id=$wsId&upload_ref=opaque-upload-ref',
+    test(
+      '三步顺序：presign → 裸 PUT（嵌套 upload.url，octet-stream）→ confirm（upload_ref）',
+      () async {
+        final adapter = useAdapter(
+          200,
+          okEnvelope(
+            payload: presignPayload(
+              uploadUrl:
+                  'https://storage.invalid/staging/object?signature=synthetic',
+            ),
           ),
-        ),
-      );
-      final api = CsApi(
-        assetApiFactory: () =>
-            EnterpriseApi()..dio.options.baseUrl = 'https://member.invalid',
-        putTransportFactory: () => CsAssetPutTransport(adapter: adapter),
-      );
+        );
+        final api = CsApi(
+          assetApiFactory: () =>
+              EnterpriseApi()..dio.options.baseUrl = 'https://member.invalid',
+          putTransportFactory: () => CsAssetPutTransport(adapter: adapter),
+        );
 
-      final asset = await api.uploadEnterpriseAsset(
-        orgId,
-        workspaceId: '7266418340025468921',
-        conversationId: '7266418340025468950',
-        mime: 'text/plain',
-        bytes: Uint8List.fromList(bytes),
-        fileName: 'a.txt',
-      );
+        final asset = await api.uploadEnterpriseAsset(
+          orgId,
+          workspaceId: '7266418340025468921',
+          conversationId: '7266418340025468950',
+          mime: 'text/plain',
+          bytes: Uint8List.fromList(bytes),
+          fileName: 'a.txt',
+        );
 
-      expect(asset.id, '7266418340025468970');
-      final reqs = adapter.requests;
-      expect(reqs, hasLength(3));
-      expect(reqs[0].$1, 'POST');
-      expect(reqs[0].$2, contains('/assets/presign'));
-      // 裸 PUT：目标是 presign 嵌套 upload.url（非 flat upload_url 键）。
-      expect(reqs[1].$1, 'PUT');
-      expect(adapter.uris[1], contains('member.invalid'));
-      // confirm：独立请求重新鉴权，入参 upload_ref（非 asset_id）。
-      expect(reqs[2].$1, 'POST');
-      expect(reqs[2].$2, contains('/assets/confirm'));
-      final confirmBody = Map<String, dynamic>.from(reqs[2].$3 as Map);
-      expect(confirmBody.keys.toSet(), {'workspace_id', 'upload_ref'});
-      expect(confirmBody['upload_ref'], 'opaque-upload-ref');
-    });
+        expect(asset.id, '7266418340025468970');
+        final reqs = adapter.requests;
+        expect(reqs, hasLength(3));
+        expect(reqs[0].$1, 'POST');
+        expect(reqs[0].$2, contains('/assets/presign'));
+        // 裸 PUT：目标是 presign 嵌套 upload.url（非 flat upload_url 键）。
+        expect(reqs[1].$1, 'PUT');
+        expect(adapter.uris[1], contains('storage.invalid'));
+        // confirm 以业务身份确认同一 object_key 和 attempt_id。
+        expect(reqs[2].$1, 'POST');
+        expect(reqs[2].$2, contains('/assets/confirm'));
+        final confirmBody = Map<String, dynamic>.from(reqs[2].$3 as Map);
+        expect(confirmBody.keys.toSet(), {
+          'workspace_id',
+          'object_key',
+          'attempt_id',
+        });
+        expect(confirmBody['object_key'], 'cs/fixture');
+        expect(confirmBody['attempt_id'], 1);
+      },
+    );
 
     test(
       'fail-closed：presign 无 upload.url（企业面合同形状）→ 不 PUT、不 confirm',

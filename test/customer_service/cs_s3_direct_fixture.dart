@@ -1,5 +1,5 @@
 /// V3 直连 CS 测试夹具：企业 content 端点改发 grant envelope
-/// `{url (presigned), expires_at, sha256, size, content_type}`（合同 B01
+/// `{asset_id, url (presigned), method, expires_at, sha256, size, content_type}`（合同 B01
 /// §1）；S3DirectHttp 的裸请求由本夹具按 URL 返回注册字节（无凭据直取）。
 ///
 /// 用法：测试 setUp 调 [installCsS3DirectFixture]；adapter 的 content
@@ -36,6 +36,7 @@ ResponseBody csAssetGrantResponse(
       'code': 0,
       'msg': 'success',
       'payload': <String, dynamic>{
+        'asset_id': assetId,
         'url': url,
         'expires_at': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60,
         'method': 'GET',

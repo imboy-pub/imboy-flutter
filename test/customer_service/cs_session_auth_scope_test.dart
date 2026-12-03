@@ -98,7 +98,12 @@ void main() {
           const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
           (call) async {
             if (call.method == 'readAll') return <String, String>{};
-            if (call.method == 'read') return token;
+            if (call.method == 'read') {
+              final key = call.arguments['key'];
+              return key == 'secure_token' || key == 'secure_refresh_token'
+                  ? token
+                  : null;
+            }
             if (call.method == 'write') await beforeWrite?.call();
             return null;
           },

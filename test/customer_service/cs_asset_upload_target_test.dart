@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
+import 'package:imboy/modules/enterprise/domain/enterprise_models.dart';
 import 'package:imboy/modules/enterprise/infrastructure/enterprise_api.dart';
 import 'package:imboy/modules/customer_service/domain/cs_session_flow.dart';
 import 'package:imboy/modules/customer_service/infrastructure/cs_asset_put_transport.dart';
@@ -22,7 +23,11 @@ class TargetAdapter implements HttpClientAdapter {
   bool bound = false;
   bool invalidAck = false;
   int? rejectedAt;
+  bool proofPendingOnce = false;
   bool disconnectConfirm = false;
+  bool rejectConfirmOnce = false;
+  Map<String, dynamic>? statusPayload;
+  bool confirmDuringRenew = false;
   bool putCancelled = false;
   Map<String, dynamic> confirmOverrides = {};
   final uploadedBytes = <int>[];
@@ -56,6 +61,26 @@ class TargetAdapter implements HttpClientAdapter {
         type: DioExceptionType.connectionError,
       );
     }
+    if (rejectConfirmOnce && options.path.endsWith('/confirm')) {
+      rejectConfirmOnce = false;
+      return ResponseBody.fromString(
+        jsonEncode({'code': 409, 'msg': 'direct_attempt_rejected'}),
+        409,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+    }
+    if (proofPendingOnce && options.path.endsWith('/confirm')) {
+      proofPendingOnce = false;
+      return ResponseBody.fromString(
+        jsonEncode({'code': 409, 'msg': 'proof_pending'}),
+        409,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+    }
     final rejected = requests.length == rejectedAt;
     return ResponseBody.fromString(
       jsonEncode({
@@ -75,7 +100,7 @@ class TargetAdapter implements HttpClientAdapter {
         'asset_id': '9',
         'status': 'pending_confirm',
         'object_hash': invalidAck ? 'invalid' : sha256.convert([65]).toString(),
-        'size_bytes': 1,
+        'size_bytes': '1',
         'mime': 'text/plain',
       };
     }
@@ -85,18 +110,46 @@ class TargetAdapter implements HttpClientAdapter {
         'status': 'active',
         'object_hash': sha256.convert([65]).toString(),
         'mime': 'text/plain',
-        'size_bytes': 1,
+        'size_bytes': '1',
         'conversation_id': '3',
         ...confirmOverrides,
       };
     }
-    final host = bound ? 'api.invalid' : 'outside.invalid';
+    if (!bound) return {'upload_ref': 'retired'};
+    final data = options.data;
+    final operation = data is Map ? data['operation'] : null;
+    final lookup = statusPayload;
+    if (operation == 'renew' && confirmDuringRenew) {
+      return {
+        'object_key': 'cs/test-object',
+        'attempt_id': '1',
+        'session_state': 'registered',
+        'direct_state': 'CONFIRMED',
+      };
+    }
+    if (operation == 'status' && lookup != null) {
+      return {
+        'object_key': 'cs/test-object',
+        'attempt_id': '1',
+        'session_state': 'GRANTED',
+        ...lookup,
+      };
+    }
     return {
-      'asset_id': '9',
-      'upload_ref': 'synthetic-ref',
+      'object_key': 'cs/test-object',
+      'attempt_id': operation == 'renew' ? '2' : '1',
+      'session_state': 'GRANTED',
       'upload': {
+        'method': 'PUT',
+        'transport': 's3_put',
         'url':
-            'https://$host/api/v1/enterprise/organizations/1/assets/presign?workspace_id=2&upload_ref=synthetic-ref',
+            'https://storage.invalid/staging/test-object?signature=synthetic',
+        'required_headers': {
+          'content-type': 'text/plain',
+          'x-amz-checksum-sha256': invalidAck
+              ? 'invalid'
+              : base64.encode(sha256.convert([65]).bytes),
+        },
       },
     };
   }
@@ -271,7 +324,7 @@ void main() {
   });
   for (final invalid in [false, true]) {
     test(
-      'public upload authenticates same presign and refuses wrong ack=$invalid',
+      'public upload isolates storage credentials and rejects wrong signed hash=$invalid',
       () async {
         final oldEnv = currentEnv;
         final adapter = TargetAdapter()
@@ -299,7 +352,7 @@ void main() {
         );
         if (invalid) {
           await expectLater(upload, throwsA(isA<CsApiException>()));
-          expect(adapter.methods, ['POST', 'PUT']);
+          expect(adapter.methods, ['POST']);
         } else {
           final asset = await upload;
           expect(asset.id, '9');
@@ -308,7 +361,11 @@ void main() {
         final auth = adapter.requests.first.headers['authorization'];
         expect(auth, isA<String>());
         expect(auth, isNot('must-not-inherit'));
-        expect(adapter.requests[1].headers['authorization'], auth);
+        if (!invalid) {
+          expect(adapter.requests[1].headers['authorization'], isNull);
+          expect(adapter.requests[1].headers['cookie'], isNull);
+          expect(adapter.requests[1].uri.host, 'storage.invalid');
+        }
       },
     );
   }
@@ -432,6 +489,30 @@ void main() {
     expect(operation.stage, CsAssetUploadStage.failed);
     expect(operation.canRetry, isTrue);
   });
+  test('proof pending repeats only the same confirmation', () async {
+    final adapter = TargetAdapter()
+      ..bound = true
+      ..proofPendingOnce = true;
+    HttpClient.adapterForTest = adapter;
+    addTearDown(() => HttpClient.adapterForTest = null);
+    final enterprise = EnterpriseApi()
+      ..dio.options.baseUrl = 'https://api.invalid';
+    final api = CsApi(
+      assetApiFactory: () => enterprise,
+      putTransportFactory: () => CsAssetPutTransport(adapter: adapter),
+    );
+    final asset = await api.uploadEnterpriseAsset(
+      '1',
+      workspaceId: '2',
+      conversationId: '3',
+      mime: 'text/plain',
+      bytes: Uint8List.fromList([65]),
+      operation: CsAssetUploadOperation(),
+    );
+    expect(asset.id, '9');
+    expect(adapter.methods, ['POST', 'PUT', 'POST', 'POST']);
+    expect(adapter.requests.last.data, adapter.requests[2].data);
+  });
   test('caller bytes are frozen before presign awaits', () async {
     final bytes = Uint8List.fromList([65]);
     final adapter = TargetAdapter()..bound = true;
@@ -484,10 +565,107 @@ void main() {
       expect(adapter.methods, ['POST', 'PUT', 'POST']);
       expect(operation.stage, CsAssetUploadStage.unknown);
       expect(operation.canRetry, isFalse);
+      adapter.disconnectConfirm = false;
+      final recovered =
+          await CsApi(
+            assetApiFactory: () =>
+                EnterpriseApi()..dio.options.baseUrl = 'https://api.invalid',
+            putTransportFactory: () => CsAssetPutTransport(adapter: adapter),
+          ).uploadEnterpriseAsset(
+            '1',
+            workspaceId: '2',
+            conversationId: '3',
+            mime: 'text/plain',
+            bytes: Uint8List.fromList([65]),
+          );
+      expect(recovered.id, '9');
+      expect(adapter.methods, ['POST', 'PUT', 'POST', 'POST', 'POST']);
+      expect(adapter.requests[3].data['operation'], 'status');
+      expect(adapter.requests[3].data['object_key'], 'cs/test-object');
+      expect(adapter.requests.last.data, adapter.requests[2].data);
     },
   );
+  for (final state in [
+    {'attempt_state': 'REJECTED', 'attempt_status_id': '1'},
+    {'attempt_state': 'REJECTED', 'attempt_status_id': '2'},
+    <String, dynamic>{},
+  ]) {
+    test(
+      'only matching rejected proof renews after successful PUT: $state',
+      () async {
+        final adapter = TargetAdapter()
+          ..bound = true
+          ..rejectConfirmOnce = true
+          ..statusPayload = state;
+        HttpClient.adapterForTest = adapter;
+        addTearDown(() => HttpClient.adapterForTest = null);
+        final api = CsApi(
+          assetApiFactory: () =>
+              EnterpriseApi()..dio.options.baseUrl = 'https://api.invalid',
+          putTransportFactory: () => CsAssetPutTransport(adapter: adapter),
+        );
+        Future<EnterpriseAsset> upload() => api.uploadEnterpriseAsset(
+          '1',
+          workspaceId: '2',
+          conversationId: '3',
+          mime: 'text/plain',
+          bytes: Uint8List.fromList([65]),
+          operation: CsAssetUploadOperation(),
+        );
+
+        await expectLater(upload(), throwsA(isA<CsAssetOperationException>()));
+        final result = await upload();
+        expect(result.id, '9');
+        expect(adapter.requests[3].data['attempt_id'], 1);
+        final shouldRenew = state['attempt_status_id'] == '1';
+        expect(adapter.methods, [
+          'POST',
+          'PUT',
+          'POST',
+          'POST',
+          if (shouldRenew) ...['POST', 'PUT'],
+          'POST',
+        ]);
+        if (shouldRenew) {
+          expect(adapter.requests[4].data['operation'], 'renew');
+          expect(adapter.requests[4].data['object_key'], 'cs/test-object');
+        }
+        expect(adapter.requests.last.data['attempt_id'], shouldRenew ? 2 : 1);
+      },
+    );
+  }
+
+  test('completion during renew confirms without a second PUT', () async {
+    final adapter = TargetAdapter()
+      ..bound = true
+      ..rejectConfirmOnce = true
+      ..confirmDuringRenew = true
+      ..statusPayload = {'attempt_state': 'REJECTED', 'attempt_status_id': '1'};
+    HttpClient.adapterForTest = adapter;
+    addTearDown(() => HttpClient.adapterForTest = null);
+    final api = CsApi(
+      assetApiFactory: () =>
+          EnterpriseApi()..dio.options.baseUrl = 'https://api.invalid',
+      putTransportFactory: () => CsAssetPutTransport(adapter: adapter),
+    );
+    Future<EnterpriseAsset> upload() => api.uploadEnterpriseAsset(
+      '1',
+      workspaceId: '2',
+      conversationId: '3',
+      mime: 'text/plain',
+      bytes: Uint8List.fromList([65]),
+      operation: CsAssetUploadOperation(),
+    );
+
+    await expectLater(upload(), throwsA(isA<CsAssetOperationException>()));
+    expect((await upload()).id, '9');
+    expect(adapter.methods, ['POST', 'PUT', 'POST', 'POST', 'POST', 'POST']);
+    expect(adapter.requests[4].data['operation'], 'renew');
+    expect(adapter.requests.last.path, endsWith('/confirm'));
+  });
+
   for (final wrong in [
-    {'asset_id': '10'},
+    {'asset_id': ''},
     {'conversation_id': '4'},
     {'status': 'pending_confirm'},
     {'mime': 'image/png'},
