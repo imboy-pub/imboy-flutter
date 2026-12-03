@@ -2213,6 +2213,8 @@ class _Translations$enterpriseOa$ru_RU extends Translations$enterpriseOa$zh_CN {
 	@override String get useExistingAccount => 'Войти в существующую учётную запись IMBoy';
 	@override String get confirmCreate => 'Подтвердить создание учётной записи IMBoy';
 	@override String get apps => 'Приложения';
+	@override String get ssoInboundTitle => 'Вход через сторонний аккаунт';
+	@override String get ssoStartInbound => 'Войти с корпоративной учётной записью';
 }
 
 // Path: error
@@ -6210,6 +6212,8 @@ extension on TranslationsRuRu {
 			'enterpriseOa.useExistingAccount' => 'Войти в существующую учётную запись IMBoy',
 			'enterpriseOa.confirmCreate' => 'Подтвердить создание учётной записи IMBoy',
 			'enterpriseOa.apps' => 'Приложения',
+			'enterpriseOa.ssoInboundTitle' => 'Вход через сторонний аккаунт',
+			'enterpriseOa.ssoStartInbound' => 'Войти с корпоративной учётной записью',
 			'error.restartRequired' => 'Требуется перезапуск приложения',
 			'error.pleaseCheckNetwork' => 'Пожалуйста, проверьте настройки сети.',
 			'error.networkTroubleshootingStep1' => '1. Включите Wi-Fi в настройках телефона',
@@ -6224,10 +6228,10 @@ extension on TranslationsRuRu {
 			'group.enterTheGroup' => 'Войти в эту группу',
 			'group.groupAlias' => 'Мой никнейм в этой группе',
 			'group.groupAlbum' => 'Альбом группы',
-			'group.groupDissolve' => 'Роспуск группы',
-			'group.groupLeave' => 'Покинуть группу',
 			_ => null,
 		} ?? switch (path) {
+			'group.groupDissolve' => 'Роспуск группы',
+			'group.groupLeave' => 'Покинуть группу',
 			'group.groupMembers' => 'Участники группы',
 			'group.groupName' => 'Название группы',
 			'group.mutualGroupsWithHer' => 'Общие группы',
@@ -6738,10 +6742,10 @@ extension on TranslationsRuRu {
 			'organization.invitations.revokeAction' => 'Отозвать',
 			'organization.invitations.acceptAction' => 'Принять приглашение',
 			'organization.invitations.rejectAction' => 'Отклонить',
-			'organization.departments.title' => 'Управление отделами',
-			'organization.departments.statusLine' => ({required Object status}) => 'Статус: ${status}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.title' => 'Управление отделами',
+			'organization.departments.statusLine' => ({required Object status}) => 'Статус: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Участник ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'Нет доступа к этому отделу (только действующие участники этой организации)',
 			'organization.departments.viewForbidden' => 'Нет доступа (только действующие участники этой организации)',
@@ -7252,10 +7256,10 @@ extension on TranslationsRuRu {
 			'talkRecord.filterShared' => 'Доступные мне',
 			'talkRecord.grantEditCandidateEmpty' => 'Нет кандидатов для выдачи доступа',
 			'talkRecord.grantEditCandidateSearchHint' => 'Поиск по имени или аккаунту',
-			'talkRecord.grantEditCandidateSection' => 'Выберите, кому выдать доступ',
-			'talkRecord.grantEditCandidatesUnavailable' => 'Каталог кандидатов временно недоступен, попробуйте позже.',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditCandidateSection' => 'Выберите, кому выдать доступ',
+			'talkRecord.grantEditCandidatesUnavailable' => 'Каталог кандидатов временно недоступен, попробуйте позже.',
 			'talkRecord.grantEditConflict' => 'Доступ обновлён другим пользователем; вернитесь, обновите список и повторите — ваши настройки сохранены.',
 			'talkRecord.grantEditExpiresHint' => 'Необязательно; после срока доступ у получателя отзовётся автоматически.',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'Истекает ${date}',

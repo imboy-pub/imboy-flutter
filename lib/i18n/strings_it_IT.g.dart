@@ -2207,6 +2207,8 @@ class _Translations$enterpriseOa$it_IT extends Translations$enterpriseOa$zh_CN {
 	@override String get useExistingAccount => 'Accedi a un account IMBoy esistente';
 	@override String get confirmCreate => 'Conferma la creazione di un account IMBoy';
 	@override String get apps => 'App';
+	@override String get ssoInboundTitle => 'Accesso con account di terzi';
+	@override String get ssoStartInbound => 'Accedi con l\'account aziendale';
 }
 
 // Path: error
@@ -6204,6 +6206,8 @@ extension on TranslationsItIt {
 			'enterpriseOa.useExistingAccount' => 'Accedi a un account IMBoy esistente',
 			'enterpriseOa.confirmCreate' => 'Conferma la creazione di un account IMBoy',
 			'enterpriseOa.apps' => 'App',
+			'enterpriseOa.ssoInboundTitle' => 'Accesso con account di terzi',
+			'enterpriseOa.ssoStartInbound' => 'Accedi con l\'account aziendale',
 			'error.restartRequired' => 'Riavvio richiesto',
 			'error.pleaseCheckNetwork' => 'Controlla le impostazioni di rete.',
 			'error.networkTroubleshootingStep1' => '1. Apri impostazioni telefono e mantieni l\'interruttore Wi-Fi attivo.',
@@ -6218,10 +6222,10 @@ extension on TranslationsItIt {
 			'group.enterTheGroup' => 'Entra nel gruppo',
 			'group.groupAlias' => 'Il mio nickname nel gruppo',
 			'group.groupAlbum' => 'Album di gruppo',
-			'group.groupDissolve' => 'Sciogli gruppo',
-			'group.groupLeave' => 'Esci dal gruppo',
 			_ => null,
 		} ?? switch (path) {
+			'group.groupDissolve' => 'Sciogli gruppo',
+			'group.groupLeave' => 'Esci dal gruppo',
 			'group.groupMembers' => 'Membri gruppo',
 			'group.groupName' => 'Nome gruppo',
 			'group.mutualGroupsWithHer' => 'Gruppi comuni con lui/lei',
@@ -6732,10 +6736,10 @@ extension on TranslationsItIt {
 			'organization.invitations.revokeAction' => 'Revoca',
 			'organization.invitations.acceptAction' => 'Accetta invito',
 			'organization.invitations.rejectAction' => 'Rifiuta',
-			'organization.departments.title' => 'Gestione dei reparti',
-			'organization.departments.statusLine' => ({required Object status}) => 'Stato: ${status}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.title' => 'Gestione dei reparti',
+			'organization.departments.statusLine' => ({required Object status}) => 'Stato: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Membro ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'Non hai accesso a questo dipartimento (solo membri attivi di questa organizzazione)',
 			'organization.departments.viewForbidden' => 'Nessun accesso (solo membri attivi di questa organizzazione)',
@@ -7246,10 +7250,10 @@ extension on TranslationsItIt {
 			'talkRecord.filterShared' => 'Condivise con me',
 			'talkRecord.grantEditCandidateEmpty' => 'Nessun candidato autorizzabile',
 			'talkRecord.grantEditCandidateSearchHint' => 'Cerca nome o account',
-			'talkRecord.grantEditCandidateSection' => 'Scegli la persona da autorizzare',
-			'talkRecord.grantEditCandidatesUnavailable' => 'L\'elenco dei candidati non è disponibile al momento; riprova più tardi.',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditCandidateSection' => 'Scegli la persona da autorizzare',
+			'talkRecord.grantEditCandidatesUnavailable' => 'L\'elenco dei candidati non è disponibile al momento; riprova più tardi.',
 			'talkRecord.grantEditConflict' => 'Le autorizzazioni sono state aggiornate da altri; torna indietro, aggiorna l\'elenco e riprova. Le tue impostazioni sono conservate.',
 			'talkRecord.grantEditExpiresHint' => 'Facoltativo; alla scadenza la persona perde l\'accesso automaticamente.',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'Scade il ${date}',

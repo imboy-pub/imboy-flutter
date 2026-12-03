@@ -2207,6 +2207,8 @@ class _Translations$enterpriseOa$en_US extends Translations$enterpriseOa$zh_CN {
 	@override String get confirmLink => 'Confirm linking this account';
 	@override String get useExistingAccount => 'Sign in to an existing IMBoy account';
 	@override String get confirmCreate => 'Confirm creating a new IMBoy account';
+	@override String get ssoInboundTitle => 'Third-party account sign-in';
+	@override String get ssoStartInbound => 'Sign in with your enterprise account';
 }
 
 // Path: error
@@ -6204,6 +6206,8 @@ extension on TranslationsEnUs {
 			'enterpriseOa.confirmLink' => 'Confirm linking this account',
 			'enterpriseOa.useExistingAccount' => 'Sign in to an existing IMBoy account',
 			'enterpriseOa.confirmCreate' => 'Confirm creating a new IMBoy account',
+			'enterpriseOa.ssoInboundTitle' => 'Third-party account sign-in',
+			'enterpriseOa.ssoStartInbound' => 'Sign in with your enterprise account',
 			'error.restartRequired' => 'Restart Required',
 			'error.pleaseCheckNetwork' => 'Please check your network settings.',
 			'error.networkTroubleshootingStep1' => '1. Open phone \'Settings\' and keep \'Wi-Fi\' switch on.',
@@ -6218,10 +6222,10 @@ extension on TranslationsEnUs {
 			'group.enterTheGroup' => 'Enter this group',
 			'group.groupAlias' => 'My nickname in this group',
 			'group.groupAlbum' => 'Group Album',
-			'group.groupDissolve' => 'Dissolve group',
-			'group.groupLeave' => 'Leave group',
 			_ => null,
 		} ?? switch (path) {
+			'group.groupDissolve' => 'Dissolve group',
+			'group.groupLeave' => 'Leave group',
 			'group.groupMembers' => 'Group members',
 			'group.groupName' => 'Group chat name',
 			'group.mutualGroupsWithHer' => 'Groups in common',
@@ -6732,10 +6736,10 @@ extension on TranslationsEnUs {
 			'organization.invitations.revokeAction' => 'Revoke',
 			'organization.invitations.acceptAction' => 'Accept invitation',
 			'organization.invitations.rejectAction' => 'Reject',
-			'organization.departments.title' => 'Department management',
-			'organization.departments.statusLine' => ({required Object status}) => 'Status: ${status}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.title' => 'Department management',
+			'organization.departments.statusLine' => ({required Object status}) => 'Status: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Member ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'Not allowed to view this department (active members of this organization only)',
 			'organization.departments.viewForbidden' => 'No access (active members of this organization only)',
@@ -7246,10 +7250,10 @@ extension on TranslationsEnUs {
 			'talkRecord.shareSendCard' => 'Send card',
 			'talkRecord.shareCardSending' => 'Working…',
 			'talkRecord.shareSendCardHint' => 'Generate a note card and send it to a colleague; they still need access to view it.',
-			'talkRecord.shareSendNeedsGrant' => 'Add a grant before sending a share card.',
-			'talkRecord.shareCardSent' => 'Card sent (sample)',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.shareSendNeedsGrant' => 'Add a grant before sending a share card.',
+			'talkRecord.shareCardSent' => 'Card sent (sample)',
 			'talkRecord.shareCardSendFailed' => 'Send failed, retry available',
 			'talkRecord.shareCardSenderUnavailable' => 'Conversation selector unavailable. Go back and try again.',
 			'talkRecord.shareRevokeConfirmTitle' => ({required Object name}) => 'Revoke access for ${name}?',

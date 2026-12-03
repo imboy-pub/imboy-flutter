@@ -2204,6 +2204,8 @@ class _Translations$enterpriseOa$ko_KR extends Translations$enterpriseOa$zh_CN {
 	@override String get useExistingAccount => '기존 IMBoy 계정에 로그인';
 	@override String get confirmCreate => '새 IMBoy 계정 생성 확인';
 	@override String get apps => '앱';
+	@override String get ssoInboundTitle => '외부 계정 로그인';
+	@override String get ssoStartInbound => '기업 계정으로 로그인';
 }
 
 // Path: error
@@ -6201,6 +6203,8 @@ extension on TranslationsKoKr {
 			'enterpriseOa.useExistingAccount' => '기존 IMBoy 계정에 로그인',
 			'enterpriseOa.confirmCreate' => '새 IMBoy 계정 생성 확인',
 			'enterpriseOa.apps' => '앱',
+			'enterpriseOa.ssoInboundTitle' => '외부 계정 로그인',
+			'enterpriseOa.ssoStartInbound' => '기업 계정으로 로그인',
 			'error.restartRequired' => '앱 재시작 필요',
 			'error.pleaseCheckNetwork' => '네트워크 설정을 확인해 주세요.',
 			'error.networkTroubleshootingStep1' => '1. 휴대전화 설정을 열고 Wi-Fi 스위치를 켜 주세요.',
@@ -6215,10 +6219,10 @@ extension on TranslationsKoKr {
 			'group.enterTheGroup' => '그룹 입장',
 			'group.groupAlias' => '그룹 내 내 닉네임',
 			'group.groupAlbum' => '그룹 앨범',
-			'group.groupDissolve' => '그룹 해체',
-			'group.groupLeave' => '그룹 나가기',
 			_ => null,
 		} ?? switch (path) {
+			'group.groupDissolve' => '그룹 해체',
+			'group.groupLeave' => '그룹 나가기',
 			'group.groupMembers' => '그룹 구성원',
 			'group.groupName' => '그룹 채팅 이름',
 			'group.mutualGroupsWithHer' => '해당 사용자와의 공통 그룹 채팅',
@@ -6729,10 +6733,10 @@ extension on TranslationsKoKr {
 			'organization.invitations.revokeAction' => '철회',
 			'organization.invitations.acceptAction' => '초대 수락',
 			'organization.invitations.rejectAction' => '거절',
-			'organization.departments.title' => '부서 관리',
-			'organization.departments.statusLine' => ({required Object status}) => '상태: ${status}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.title' => '부서 관리',
+			'organization.departments.statusLine' => ({required Object status}) => '상태: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => '멤버 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '이 부서를 볼 권한이 없습니다(이 기업의 재직 멤버만 가능)',
 			'organization.departments.viewForbidden' => '볼 권한이 없습니다(이 기업의 재직 멤버만 가능)',
@@ -7243,10 +7247,10 @@ extension on TranslationsKoKr {
 			'talkRecord.filterShared' => '나에게 공유됨',
 			'talkRecord.grantEditCandidateEmpty' => '승인할 수 있는 후보가 없습니다',
 			'talkRecord.grantEditCandidateSearchHint' => '이름 또는 계정 검색',
-			'talkRecord.grantEditCandidateSection' => '승인할 사람 선택',
-			'talkRecord.grantEditCandidatesUnavailable' => '후보 디렉터리를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditCandidateSection' => '승인할 사람 선택',
+			'talkRecord.grantEditCandidatesUnavailable' => '후보 디렉터리를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.',
 			'talkRecord.grantEditConflict' => '승인이 다른 사람에 의해 업데이트되었습니다. 돌아가서 명단을 새로고침한 후 재시도해 주세요. 설정은 유지됩니다.',
 			'talkRecord.grantEditExpiresHint' => '선택 사항. 설정하면 상대가 만료 시 자동으로 접근 권한을 잃습니다.',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} 만료',

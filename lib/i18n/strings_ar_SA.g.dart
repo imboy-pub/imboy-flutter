@@ -2216,6 +2216,8 @@ class _Translations$enterpriseOa$ar_SA extends Translations$enterpriseOa$zh_CN {
 	@override String get useExistingAccount => 'الدخول إلى حساب IMBoy موجود';
 	@override String get confirmCreate => 'تأكيد إنشاء حساب IMBoy جديد';
 	@override String get apps => 'التطبيقات';
+	@override String get ssoInboundTitle => 'تسجيل الدخول بحساب جهة خارجية';
+	@override String get ssoStartInbound => 'تسجيل الدخول باستخدام حساب مؤسستك';
 }
 
 // Path: error
@@ -6213,6 +6215,8 @@ extension on TranslationsArSa {
 			'enterpriseOa.useExistingAccount' => 'الدخول إلى حساب IMBoy موجود',
 			'enterpriseOa.confirmCreate' => 'تأكيد إنشاء حساب IMBoy جديد',
 			'enterpriseOa.apps' => 'التطبيقات',
+			'enterpriseOa.ssoInboundTitle' => 'تسجيل الدخول بحساب جهة خارجية',
+			'enterpriseOa.ssoStartInbound' => 'تسجيل الدخول باستخدام حساب مؤسستك',
 			'error.restartRequired' => 'إعادة تشغيل مطلوبة',
 			'error.pleaseCheckNetwork' => 'يرجى التحقق من إعدادات الشبكة الخاصة بك.',
 			'error.networkTroubleshootingStep1' => '1. افتح إعدادات الهاتف وقم بإبقاء مفتاح Wi-Fi قيد التشغيل.',
@@ -6227,10 +6231,10 @@ extension on TranslationsArSa {
 			'group.enterTheGroup' => 'الانضمام إلى هذه المجموعة',
 			'group.groupAlias' => 'لقبي في هذه المجموعة',
 			'group.groupAlbum' => 'ألبوم المجموعة',
-			'group.groupDissolve' => 'حلّ الدردشة الجماعية',
-			'group.groupLeave' => 'مغادرة الدردشة الجماعية',
 			_ => null,
 		} ?? switch (path) {
+			'group.groupDissolve' => 'حلّ الدردشة الجماعية',
+			'group.groupLeave' => 'مغادرة الدردشة الجماعية',
 			'group.groupMembers' => 'أعضاء الدردشة الجماعية',
 			'group.groupName' => 'اسم الدردشة الجماعية',
 			'group.mutualGroupsWithHer' => 'المجموعات المشتركة بيني وبينه',
@@ -6741,10 +6745,10 @@ extension on TranslationsArSa {
 			'organization.invitations.revokeAction' => 'إلغاء',
 			'organization.invitations.acceptAction' => 'قبول الدعوة',
 			'organization.invitations.rejectAction' => 'رفض',
-			'organization.departments.title' => 'إدارة الأقسام',
-			'organization.departments.statusLine' => ({required Object status}) => 'الحالة: ${status}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.title' => 'إدارة الأقسام',
+			'organization.departments.statusLine' => ({required Object status}) => 'الحالة: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'العضو ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'لا تملك صلاحية عرض هذا القسم (للأعضاء العاملين في هذه المنظمة فقط)',
 			'organization.departments.viewForbidden' => 'لا تملك صلاحية العرض (للأعضاء العاملين في هذه المنظمة فقط)',
@@ -7255,10 +7259,10 @@ extension on TranslationsArSa {
 			'talkRecord.filterShared' => 'مُشاركة معي',
 			'talkRecord.grantEditCandidateEmpty' => 'لا يوجد مرشحون للتخويل',
 			'talkRecord.grantEditCandidateSearchHint' => 'ابحث بالاسم أو الحساب',
-			'talkRecord.grantEditCandidateSection' => 'اختر الشخص المراد تخويله',
-			'talkRecord.grantEditCandidatesUnavailable' => 'دليل المرشحين غير متاح مؤقتًا، فحاول مجددًا لاحقًا.',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditCandidateSection' => 'اختر الشخص المراد تخويله',
+			'talkRecord.grantEditCandidatesUnavailable' => 'دليل المرشحين غير متاح مؤقتًا، فحاول مجددًا لاحقًا.',
 			'talkRecord.grantEditConflict' => 'حدّث المستخدمون الآخرون التخويل؛ فعُد وحدّث القائمة ثم أعد المحاولة، وقد حُفظت إعداداتك.',
 			'talkRecord.grantEditExpiresHint' => 'اختياري؛ عند التعيين يفقد الشخص الوصول تلقائيًا عند الانتهاء.',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'ينتهي في ${date}',

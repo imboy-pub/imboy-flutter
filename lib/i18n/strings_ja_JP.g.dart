@@ -2204,6 +2204,8 @@ class _Translations$enterpriseOa$ja_JP extends Translations$enterpriseOa$zh_CN {
 	@override String get useExistingAccount => '既存の IMBoy アカウントにログイン';
 	@override String get confirmCreate => '新しい IMBoy アカウントの作成を確認';
 	@override String get apps => 'アプリ';
+	@override String get ssoInboundTitle => '外部アカウントでログイン';
+	@override String get ssoStartInbound => '企業アカウントでログイン';
 }
 
 // Path: error
@@ -6201,6 +6203,8 @@ extension on TranslationsJaJp {
 			'enterpriseOa.useExistingAccount' => '既存の IMBoy アカウントにログイン',
 			'enterpriseOa.confirmCreate' => '新しい IMBoy アカウントの作成を確認',
 			'enterpriseOa.apps' => 'アプリ',
+			'enterpriseOa.ssoInboundTitle' => '外部アカウントでログイン',
+			'enterpriseOa.ssoStartInbound' => '企業アカウントでログイン',
 			'error.restartRequired' => 'アプリの再起動が必要です',
 			'error.pleaseCheckNetwork' => 'ネットワーク設定を確認してください。',
 			'error.networkTroubleshootingStep1' => '1. スマートフォンの設定を開き、Wi-Fiスイッチをオンにします。',
@@ -6215,10 +6219,10 @@ extension on TranslationsJaJp {
 			'group.enterTheGroup' => 'このグループに入る',
 			'group.groupAlias' => 'グループ内のニックネーム',
 			'group.groupAlbum' => 'グループアルバム',
-			'group.groupDissolve' => 'グループを解散',
-			'group.groupLeave' => 'グループを退出',
 			_ => null,
 		} ?? switch (path) {
+			'group.groupDissolve' => 'グループを解散',
+			'group.groupLeave' => 'グループを退出',
 			'group.groupMembers' => 'グループメンバー',
 			'group.groupName' => 'グループ名',
 			'group.mutualGroupsWithHer' => '相手との共通グループチャット',
@@ -6729,10 +6733,10 @@ extension on TranslationsJaJp {
 			'organization.invitations.revokeAction' => '取り消し',
 			'organization.invitations.acceptAction' => '招待を受諾',
 			'organization.invitations.rejectAction' => '拒否',
-			'organization.departments.title' => '部署管理',
-			'organization.departments.statusLine' => ({required Object status}) => '状態：${status}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.title' => '部署管理',
+			'organization.departments.statusLine' => ({required Object status}) => '状態：${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'メンバー ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'この部門を閲覧する権限がありません（本企業の在籍メンバーのみ）',
 			'organization.departments.viewForbidden' => '閲覧権限がありません（本企業の在籍メンバーのみ）',
@@ -7243,10 +7247,10 @@ extension on TranslationsJaJp {
 			'talkRecord.filterShared' => '共有されています',
 			'talkRecord.grantEditCandidateEmpty' => '許可できる候補がいません',
 			'talkRecord.grantEditCandidateSearchHint' => '名前またはアカウントを検索',
-			'talkRecord.grantEditCandidateSection' => '許可する人を選択',
-			'talkRecord.grantEditCandidatesUnavailable' => '候補ディレクトリは現在利用できません。しばらくしてからもう一度お試しください。',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditCandidateSection' => '許可する人を選択',
+			'talkRecord.grantEditCandidatesUnavailable' => '候補ディレクトリは現在利用できません。しばらくしてからもう一度お試しください。',
 			'talkRecord.grantEditConflict' => '許可が他の人によって更新されました。戻って名簿を更新してから再試行してください。設定は保持されています。',
 			'talkRecord.grantEditExpiresHint' => '任意。設定すると相手は期限後に自動的にアクセスを失います。',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} に期限切れ',

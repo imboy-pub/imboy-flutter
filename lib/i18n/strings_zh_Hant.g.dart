@@ -2204,6 +2204,8 @@ class Translations$enterpriseOa$zh_Hant extends Translations$enterpriseOa$zh_CN 
 	@override String get confirmLink => '確認關聯目前帳號';
 	@override String get useExistingAccount => '登入現有 IMBoy 帳號';
 	@override String get confirmCreate => '確認建立新的 IMBoy 帳號';
+	@override String get ssoInboundTitle => '第三方帳號登入';
+	@override String get ssoStartInbound => '使用第三方企業帳號登入';
 }
 
 // Path: error
@@ -6201,6 +6203,8 @@ extension on TranslationsZhHant {
 			'enterpriseOa.confirmLink' => '確認關聯目前帳號',
 			'enterpriseOa.useExistingAccount' => '登入現有 IMBoy 帳號',
 			'enterpriseOa.confirmCreate' => '確認建立新的 IMBoy 帳號',
+			'enterpriseOa.ssoInboundTitle' => '第三方帳號登入',
+			'enterpriseOa.ssoStartInbound' => '使用第三方企業帳號登入',
 			'error.restartRequired' => '需要重新啟動應用',
 			'error.pleaseCheckNetwork' => '請檢查你的網路設定。',
 			'error.networkTroubleshootingStep1' => '1.開啟手機設定並把 Wi-Fi 開關保持開啟狀態。',
@@ -6215,10 +6219,10 @@ extension on TranslationsZhHant {
 			'group.enterTheGroup' => '進入該群組',
 			'group.groupAlias' => '我在本群組的暱稱',
 			'group.groupAlbum' => '群相簿',
-			'group.groupDissolve' => '解散群組',
-			'group.groupLeave' => '退出群組',
 			_ => null,
 		} ?? switch (path) {
+			'group.groupDissolve' => '解散群組',
+			'group.groupLeave' => '退出群組',
 			'group.groupMembers' => '群組成員',
 			'group.groupName' => '群組名稱',
 			'group.mutualGroupsWithHer' => '我和他的共同群組',
@@ -6729,10 +6733,10 @@ extension on TranslationsZhHant {
 			'organization.invitations.revokeAction' => '撤銷',
 			'organization.invitations.acceptAction' => '接受邀請',
 			'organization.invitations.rejectAction' => '拒絕',
-			'organization.departments.title' => '部門管理',
-			'organization.departments.statusLine' => ({required Object status}) => '狀態：${status}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.title' => '部門管理',
+			'organization.departments.statusLine' => ({required Object status}) => '狀態：${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => '成員 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '無權查看該部門（僅限本企業在職成員）',
 			'organization.departments.viewForbidden' => '無權查看（僅限本企業在職成員）',
@@ -7243,10 +7247,10 @@ extension on TranslationsZhHant {
 			'talkRecord.filterShared' => '共享給我',
 			'talkRecord.grantEditCandidateEmpty' => '沒有可授權的候選人',
 			'talkRecord.grantEditCandidateSearchHint' => '搜尋姓名或帳號',
-			'talkRecord.grantEditCandidateSection' => '選擇要授權的人',
-			'talkRecord.grantEditCandidatesUnavailable' => '候選目錄暫不可用，請稍後重試。',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditCandidateSection' => '選擇要授權的人',
+			'talkRecord.grantEditCandidatesUnavailable' => '候選目錄暫不可用，請稍後重試。',
 			'talkRecord.grantEditConflict' => '授權已被他人更新，請返回重新整理名單後重試；你的設定已保留。',
 			'talkRecord.grantEditExpiresHint' => '可選；設定後對方到期自動失去存取權。',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} 到期',

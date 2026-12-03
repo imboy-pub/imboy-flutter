@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform, kIsWeb;
 
 import 'package:imboy/modules/enterprise_oa/enterprise_oa_runtime_config.dart';
+import 'package:imboy/modules/enterprise_oa/presentation/sso_login_entry.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:imboy/config/const.dart';
 import 'package:imboy/service/storage.dart';
@@ -197,6 +198,10 @@ class _LoginPageState extends ConsumerState<LoginPage>
                               onPressed: () => context.push('/oa/login'),
                               child: Text(t.enterpriseOa.startInbound),
                             ),
+                          // 通用 SSO 入站登录入口（BE10 v0.9，FL02）：与 OA
+                          // 入站登录并列；flag 默认关 → 恒 shrink 零暴露
+                          // （GenericSsoEntryButton 内 fail-closed 门控）。
+                          const GenericSsoEntryButton(),
                           OtherLoginSection(
                             notifier: notifier,
                             isDark: isDark,

@@ -39,3 +39,7 @@ confirmCreate: "تأكيد إنشاء حساب IMBoy جديد"
 
 # T06 (imboy-enterprise-uiux-v1) 补齐既有键缺口，保证各 locale 键集一致
 apps: "التطبيقات"
+
+# تسجيل الدخول عبر SSO العام (BE10 v0.9، FL02)
+ssoInboundTitle: "تسجيل الدخول بحساب جهة خارجية"
+ssoStartInbound: "تسجيل الدخول باستخدام حساب مؤسستك"

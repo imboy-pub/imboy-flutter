@@ -39,3 +39,7 @@ confirmCreate: "Confirmer la création d’un compte IMBoy"
 
 # T06 (imboy-enterprise-uiux-v1) 补齐既有键缺口，保证各 locale 键集一致
 apps: "Apps"
+
+# Connexion SSO générique (BE10 v0.9, FL02)
+ssoInboundTitle: "Connexion avec un compte tiers"
+ssoStartInbound: "Se connecter avec votre compte d'entreprise"

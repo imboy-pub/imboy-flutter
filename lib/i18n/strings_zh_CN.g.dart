@@ -6163,6 +6163,12 @@ class Translations$enterpriseOa$zh_CN {
 
 	/// zh-CN: '确认创建新的 IMBoy 账号'
 	String get confirmCreate => '确认创建新的 IMBoy 账号';
+
+	/// zh-CN: '第三方账号登录'
+	String get ssoInboundTitle => '第三方账号登录';
+
+	/// zh-CN: '使用第三方企业账号登录'
+	String get ssoStartInbound => '使用第三方企业账号登录';
 }
 
 // Path: error
@@ -13302,6 +13308,8 @@ extension on Translations {
 			'enterpriseOa.confirmLink' => '确认关联当前账号',
 			'enterpriseOa.useExistingAccount' => '登录已有 IMBoy 账号',
 			'enterpriseOa.confirmCreate' => '确认创建新的 IMBoy 账号',
+			'enterpriseOa.ssoInboundTitle' => '第三方账号登录',
+			'enterpriseOa.ssoStartInbound' => '使用第三方企业账号登录',
 			'error.restartRequired' => '需要重启应用',
 			'error.pleaseCheckNetwork' => '请检查你的网络设置。',
 			'error.networkTroubleshootingStep1' => '1.打开手机设置并把Wi-Fi开关保持开启状态。',
@@ -13316,10 +13324,10 @@ extension on Translations {
 			'group.enterTheGroup' => '进入该群',
 			'group.groupAlias' => '我在本群的昵称',
 			'group.groupAlbum' => '群相册',
-			'group.groupDissolve' => '解散群聊',
-			'group.groupLeave' => '退出群聊',
 			_ => null,
 		} ?? switch (path) {
+			'group.groupDissolve' => '解散群聊',
+			'group.groupLeave' => '退出群聊',
 			'group.groupMembers' => '群成员',
 			'group.groupName' => '群聊名称',
 			'group.mutualGroupsWithHer' => '我和他的共同群聊',
@@ -13830,10 +13838,10 @@ extension on Translations {
 			'organization.invitations.revokeAction' => '撤销',
 			'organization.invitations.acceptAction' => '接受邀请',
 			'organization.invitations.rejectAction' => '拒绝',
-			'organization.departments.title' => '部门管理',
-			'organization.departments.statusLine' => ({required Object status}) => '状态：${status}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.title' => '部门管理',
+			'organization.departments.statusLine' => ({required Object status}) => '状态：${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => '成员 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '无权查看该部门（仅限本企业在职成员）',
 			'organization.departments.viewForbidden' => '无权查看（仅限本企业在职成员）',
@@ -14344,10 +14352,10 @@ extension on Translations {
 			'talkRecord.shareSendCard' => '发送卡片',
 			'talkRecord.shareCardSending' => '处理中…',
 			'talkRecord.shareSendCardHint' => '生成面聊记录卡片发送给同事；对方打开时按其权限查看。',
-			'talkRecord.shareSendNeedsGrant' => '先添加授权，才能发送分享卡片。',
-			'talkRecord.shareCardSent' => '卡片已发送（示例）',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.shareSendNeedsGrant' => '先添加授权，才能发送分享卡片。',
+			'talkRecord.shareCardSent' => '卡片已发送（示例）',
 			'talkRecord.shareCardSendFailed' => '发送失败，可重试',
 			'talkRecord.shareCardSenderUnavailable' => '暂时无法打开会话选择器，请返回后重试。',
 			'talkRecord.shareRevokeConfirmTitle' => ({required Object name}) => '撤销 ${name} 的访问权限？',

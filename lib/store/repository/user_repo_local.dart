@@ -184,6 +184,41 @@ class UserRepoLocal extends ChangeNotifier {
     }
   });
 
+  /// 通用 SSO（BE10 v0.9，FL02）入站登录 attempt：OA attempt 同款
+  /// 会话门序列化写，键独立（`sso_inbound_login_attempt`）——两类登录
+  /// 流互不覆盖（⑤类 OA 保留边界不沾通用 SSO 状态）。
+  static const ssoLoginAttemptKey = 'sso_inbound_login_attempt';
+  static const _ssoLoginRevokedKey = 'sso_inbound_login_revoked';
+
+  Future<String?> readSsoLoginAttempt() async {
+    if (StorageService.to.getBool(_ssoLoginRevokedKey) == true) return null;
+    final raw = await StorageSecureService.to.read(key: ssoLoginAttemptKey);
+    return StorageService.to.getBool(_ssoLoginRevokedKey) == true ? null : raw;
+  }
+
+  Future<void> writeSsoLoginAttemptForSession(
+    int generation,
+    String uid,
+    String? value,
+  ) => _serializeSessionWrite(() async {
+    void requireSession() {
+      if (!isCurrentSession(generation) ||
+          isAuthTransitioning ||
+          currentUid != uid) {
+        throw const FormatException('SSO session changed');
+      }
+    }
+
+    requireSession();
+    await StorageSecureService.to.write(key: ssoLoginAttemptKey, value: value);
+    requireSession();
+    if (value != null) {
+      await StorageService.to.persistPreference(
+        () => StorageService.to.setBool(_ssoLoginRevokedKey, false),
+      );
+    }
+  });
+
   String get currentUid => StorageService.to.getString(Keys.currentUid);
 
   bool get hasCurrentProfileSettings =>
