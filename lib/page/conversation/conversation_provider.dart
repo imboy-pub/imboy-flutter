@@ -612,11 +612,34 @@ class ConversationNotifier extends _$ConversationNotifier {
     try {
       final entries = await _conversationApi.listMine();
       fetchedCount = entries.length;
-      final repo = ConversationRepo();
 
       // The bounded server list omits some local history. Only merge entries
       // it returns; a missing row does not imply deletion.
       if (!_isCurrentSession(syncUid, syncGeneration)) return;
+
+      // An empty authoritative pull has nothing to persist. Skip the
+      // transaction entirely so the success event does not depend on the
+      // local database being open (fresh install, or host tests without
+      // an injected database — the db==null guard in SqliteService throws).
+      if (entries.isEmpty) {
+        iPrint('ConversationNotifier: authoritative sync finished, items=0');
+        AppEventBus.fireTracked(
+          ConversationAuthoritySyncEvent(
+            trigger: trigger,
+            source: source,
+            fetchedCount: fetchedCount,
+            syncedCount: synced,
+            success: true,
+          ),
+        );
+        if (state.loadError.isNotEmpty &&
+            _isCurrentSession(syncUid, syncGeneration)) {
+          state = state.copyWith(loadError: '');
+        }
+        return;
+      }
+
+      final repo = ConversationRepo();
       await SqliteService.to.transaction((txn) async {
         if (!_isCurrentSession(syncUid, syncGeneration)) {
           throw StateError('Conversation sync session changed');
