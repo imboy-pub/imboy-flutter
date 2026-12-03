@@ -1,8 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform, kIsWeb;
-
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -164,9 +161,13 @@ class _OaLoginPageState extends State<OaLoginPage> {
 
   Future<void> _start() => _run(() async {
     final config = widget.config ?? resolveEnterpriseOaRuntimeConfig();
-    if (kIsWeb ||
-        defaultTargetPlatform != TargetPlatform.android ||
-        !config.inboundLoginEnabled) {
+    // G-8（ADR-000-15 属主拍板 2026-12-03）：入站登录全平台放开，Android-only
+    // 平台门移除（FL09）。跳转统一走 url_launcher（iOS/macOS 外部浏览器，
+    // Web 由 url_launcher_web 新标签页承接）；剩余唯一门=入站配置
+    // fail-closed（loginStartUri 合法 + applicationKey 合法 + 与 OA origin
+    // exact 同源），配置残缺的部署仍诚实失败，不因平台放开而放水。
+    // 回跳（imboy:// 深链）各平台可达性见 DeepLinkRouterBridge 类注释。
+    if (!config.inboundLoginEnabled) {
       throw const FormatException('unconfigured');
     }
     final repo = UserRepoLocal.to;

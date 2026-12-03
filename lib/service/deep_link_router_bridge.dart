@@ -7,20 +7,36 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
-/// Android `imboy://` 深链 → Flutter 路由桥接（MC-AC-22 / AC05 直接路由）。
+/// `imboy://` 深链 → Flutter 路由桥接（MC-AC-22 / AC05 直接路由）。
 ///
-/// 数据来源：Android `MainActivity` 对 `ACTION_VIEW` 中 `imboy` scheme 的
-/// 分流，经 `imboy/deep_link` MethodChannel 传递（冷启动 pull / 热启动 push）。
+/// 数据来源：原生壳对自定义 scheme `imboy` 打开事件的分流，经
+/// `imboy/deep_link` MethodChannel 传递（冷启动 pull / 热启动 push）。
 /// 登录态与功能门守卫不在此重复实现——统一交给 [GoRouter.redirect]：
 /// 未登录时 redirect 会拦截并把目标记为 pendingLocation。
+///
+/// 平台面（FL09 / G-8 全平台放开）：
+/// - Android：`MainActivity` 已实现 `imboy/deep_link`（ACTION_VIEW 分流），
+///   全链路可用（OA 入站登录回跳回归基线）；
+/// - iOS/macOS：scheme 已注册（`ios/Runner/Info.plist:42-52`、
+///   `macos/Runner/Info.plist:25-35`），但原生转发（AppDelegate URL open
+///   回调 → `imboy/deep_link` channel）尚未落地——FL09 记 EXTERNAL_BLOCKED，
+///   需原生侧实施（`ios/*`/`macos/*` 本 RUN 只读）；本桥已平台中立，
+///   原生转发落地后零 Dart 改动即通；
+/// - Web：`imboy://` 自定义 scheme 无法回跳进浏览器标签页，桥恒 no-op。
+/// 未注册该 channel 的壳（旧构建/无原生侧）：`MissingPluginException` →
+/// no-op（既有语义）。
 class DeepLinkRouterBridge {
   DeepLinkRouterBridge._();
 
   static const _channel = MethodChannel('imboy/deep_link');
 
-  /// 冷启动：消费初始深链（App 由外部 VIEW intent 拉起）。
+  /// Dart 侧可消费深链的原生壳平台（Web 恒 no-op；平台面见类注释）。
+  static bool get _supportedShellPlatform =>
+      Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+
+  /// 冷启动：消费初始深链（App 由外部 VIEW intent/URL 拉起）。
   static Future<void> consumeInitialLink(GoRouter router) async {
-    if (kIsWeb || !Platform.isAndroid) return;
+    if (kIsWeb || !_supportedShellPlatform) return;
     try {
       final link = await _channel.invokeMethod<String>('getInitialLink');
       if (link != null && link.isNotEmpty) {
@@ -33,9 +49,9 @@ class DeepLinkRouterBridge {
     }
   }
 
-  /// 热启动：监听 native 推送的深链（App 已在前台时收到 VIEW intent）。
+  /// 热启动：监听 native 推送的深链（App 已在前台时收到打开事件）。
   static void watchIncomingLinks(GoRouter router) {
-    if (kIsWeb || !Platform.isAndroid) return;
+    if (kIsWeb || !_supportedShellPlatform) return;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'onDeepLink') {
         final link = call.arguments;

@@ -1,6 +1,3 @@
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform, kIsWeb;
-
 import 'package:go_router/go_router.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart' show Theme;
@@ -69,15 +66,17 @@ class EnterpriseWorkbenchPage extends StatelessWidget {
             _GroupedSection(
               children: [
                 ...resourceEntries,
-                if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
-                  for (final entry in entries.where(
-                    (e) => e.inboundLoginEnabled,
-                  ))
-                    ResourceEntryTile(
-                      title: t.enterpriseOa.confirmLink,
-                      icon: CupertinoIcons.person_crop_circle,
-                      onTap: () => context.push('/oa/login', extra: entry),
-                    ),
+                // G-8（ADR-000-15 属主拍板 2026-12-03）：OA 入站登录入口随
+                // Android-only 平台门移除而全平台放开（FL09）；仍按
+                // inboundLoginEnabled fail-closed 过滤，未配置部署自然不渲染。
+                // Web 上工作台 entries 由壳层发现门控恒空（T02 §A.3 独立面），
+                // 本入口在 Web 依旧经 entries 为空而隐藏，/oa/login 路由直达。
+                for (final entry in entries.where((e) => e.inboundLoginEnabled))
+                  ResourceEntryTile(
+                    title: t.enterpriseOa.confirmLink,
+                    icon: CupertinoIcons.person_crop_circle,
+                    onTap: () => context.push('/oa/login', extra: entry),
+                  ),
                 ResourceEntryTile(
                   key: const ValueKey('workbench-apps-entry'),
                   title: t.enterpriseOa.apps,
