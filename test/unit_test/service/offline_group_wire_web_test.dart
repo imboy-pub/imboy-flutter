@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common/sqflite.dart';
 import 'package:imboy/app_core/feature_flags/app_feature_registry.dart';
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/component/http/web_writer_http_adapter.dart';
@@ -26,11 +27,108 @@ import 'package:imboy/service/storage.dart';
 import 'package:imboy/service/web_writer_gate.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 
+const _groupMessageId = 'synthetic-offline-group-text';
+
+// Observe the writer's ID lookup before SQLite deduplication can hide a replay.
+class _OfflineWriteProbe implements Database, Transaction {
+  _OfflineWriteProbe(this._database, this.lookups, [Transaction? txn])
+    : _executor = txn ?? _database;
+
+  final Database _database;
+  final List<String> lookups;
+  final DatabaseExecutor _executor;
+
+  @override
+  bool get isOpen => _database.isOpen;
+
+  @override
+  Future<T> transaction<T>(
+    Future<T> Function(Transaction) action, {
+    bool? exclusive,
+  }) => _database.transaction(
+    (txn) => action(_OfflineWriteProbe(_database, lookups, txn)),
+    exclusive: exclusive,
+  );
+
+  @override
+  Future<List<Map<String, Object?>>> rawQuery(
+    String sql, [
+    List<Object?>? arguments,
+  ]) {
+    if (_executor != _database &&
+        sql.endsWith('FROM msg_c2g WHERE id = ?') &&
+        arguments?.single == _groupMessageId) {
+      lookups.add(_groupMessageId);
+    }
+    return _executor.rawQuery(sql, arguments);
+  }
+
+  @override
+  Future<int> rawUpdate(String sql, [List<Object?>? arguments]) =>
+      _executor.rawUpdate(sql, arguments);
+
+  @override
+  Future<int> insert(
+    String table,
+    Map<String, Object?> values, {
+    String? nullColumnHack,
+    ConflictAlgorithm? conflictAlgorithm,
+  }) => _executor.insert(
+    table,
+    values,
+    nullColumnHack: nullColumnHack,
+    conflictAlgorithm: conflictAlgorithm,
+  );
+
+  @override
+  Future<int> update(
+    String table,
+    Map<String, Object?> values, {
+    String? where,
+    List<Object?>? whereArgs,
+    ConflictAlgorithm? conflictAlgorithm,
+  }) => _executor.update(
+    table,
+    values,
+    where: where,
+    whereArgs: whereArgs,
+    conflictAlgorithm: conflictAlgorithm,
+  );
+
+  @override
+  Future<List<Map<String, Object?>>> query(
+    String table, {
+    bool? distinct,
+    List<String>? columns,
+    String? where,
+    List<Object?>? whereArgs,
+    String? groupBy,
+    String? having,
+    String? orderBy,
+    int? limit,
+    int? offset,
+  }) => _executor.query(
+    table,
+    distinct: distinct,
+    columns: columns,
+    where: where,
+    whereArgs: whereArgs,
+    groupBy: groupBy,
+    having: having,
+    orderBy: orderBy,
+    limit: limit,
+    offset: offset,
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class OfflineAdapter implements HttpClientAdapter {
   static const offlinePath = '/api/v1/web/msg/offline';
   static const ackPath = '/api/v1/web/msg/offline_ack';
   final paths = <String>[];
-  Map<String, dynamic>? ackPayload;
+  final ackPayloads = <Map<String, dynamic>>[];
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -40,7 +138,7 @@ class OfflineAdapter implements HttpClientAdapter {
     final path = options.uri.path;
     paths.add(path);
     if (path == ackPath && options.method == 'POST') {
-      ackPayload = Map<String, dynamic>.from(options.data as Map);
+      ackPayloads.add(Map<String, dynamic>.from(options.data as Map));
       return ResponseBody.fromString(
         '{"code":0,"payload":{}}',
         200,
@@ -53,7 +151,21 @@ class OfflineAdapter implements HttpClientAdapter {
       throw StateError('unexpected request ${options.method} $path');
     }
     return ResponseBody.fromString(
-      '{"code":0,"payload":{"s2c":{"list":[{"msg_id":"synthetic-offline-role","action":"group_member_role","from":"1","to":"995011","payload":{"gid":9007199254740993,"user_id":9007199254740995,"role":3,"updated_at":42}}],"has_more":false,"next_last_msg_at":1}}}',
+      '''
+      {"code":0,"payload":{
+        "c2g":{"list":[
+          {"msg_id":"$_groupMessageId","from":9007199254740995,
+           "to":9007199254740993,"msg_type":"text","created_at":1700000000123,
+           "payload":{"text":"Chrome offline group message"}}
+        ],"has_more":false,"next_last_msg_at":1700000000123},
+        "s2c":{"list":[
+          {"msg_id":"synthetic-offline-role","action":"group_member_role",
+           "from":"1","to":"995011","payload":{
+             "gid":9007199254740993,"user_id":9007199254740995,
+             "role":3,"updated_at":42}}
+        ],"has_more":false,"next_last_msg_at":1}
+      }}
+      ''',
       200,
       headers: {
         'content-type': ['application/json'],
@@ -68,7 +180,7 @@ class OfflineAdapter implements HttpClientAdapter {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'raw offline group role updates exact member and dispatches event',
+    'raw offline group text is inserted once and role updates the exact member',
     (tester) async {
       await tester.pumpWidget(
         MaterialApp(builder: AppLoading.init(), home: const SizedBox()),
@@ -89,10 +201,12 @@ void main() {
         final factory = browserSqliteStorageBridge.factory;
         final databaseName = SqliteService.databaseNameForUid('995011');
         await factory.deleteDatabase(databaseName);
-        final db = await factory.openDatabase(databaseName);
-        SqliteService.setDbForTest(db);
+        final db = (await SqliteService.to.db)!;
+        // Observe every successful insert, even if a later insert replaces it.
+        await db.execute('CREATE TABLE message_insert_log (id TEXT NOT NULL)');
         await db.execute(
-          'CREATE TABLE group_member (id INTEGER PRIMARY KEY, group_id INTEGER, user_id INTEGER, role INTEGER, updated_at INTEGER)',
+          'CREATE TRIGGER log_group_message_insert AFTER INSERT ON msg_c2g '
+          'BEGIN INSERT INTO message_insert_log (id) VALUES (NEW.id); END',
         );
         await db.insert('group_member', {
           'id': '1',
@@ -100,6 +214,7 @@ void main() {
           'user_id': '9007199254740995',
           'role': 1,
           'updated_at': 0,
+          'created_at': 0,
         });
         expect(isWebWriterReady, isTrue);
         final container = ProviderContainer();
@@ -116,14 +231,32 @@ void main() {
         final service = MessageOfflineService.instance;
         final events = <GroupMemberRoleEvent>[];
         final sub = AppEventBus.on<GroupMemberRoleEvent>().listen(events.add);
+        final lookups = <String>[];
+        SqliteService.setDbForTest(_OfflineWriteProbe(db, lookups));
         try {
           final ok = await service.requestPull(
             source: 'synthetic_offline',
             force: true,
           );
           expect(isWebWriterReady, isTrue);
-          await Future<void>.delayed(const Duration(milliseconds: 20));
           expect(ok, isTrue);
+          expect(lookups, [_groupMessageId]);
+          final message = (await db.rawQuery(
+            "SELECT id, CAST(from_id AS TEXT) AS sender, "
+            "CAST(to_id AS TEXT) AS recipient, created_at, msg_type, "
+            r"json_extract(payload, '$.text') AS body FROM msg_c2g",
+          )).single;
+          expect(message, {
+            'id': _groupMessageId,
+            'sender': '9007199254740995',
+            'recipient': '9007199254740993',
+            'created_at': 1700000000123,
+            'msg_type': 'text',
+            'body': 'Chrome offline group message',
+          });
+          expect(await db.query('message_insert_log'), [
+            {'id': _groupMessageId},
+          ]);
           final rows = await db.rawQuery(
             'SELECT role, updated_at FROM group_member WHERE group_id = ? AND user_id = ?',
             ['9007199254740993', '9007199254740995'],
@@ -134,9 +267,16 @@ void main() {
           expect(adapter.paths, [
             OfflineAdapter.offlinePath,
             OfflineAdapter.ackPath,
+            OfflineAdapter.ackPath,
           ]);
-          expect(adapter.ackPayload, containsPair('type', 'S2C'));
-          expect(adapter.ackPayload?['msg_ids'], ['synthetic-offline-role']);
+          expect(adapter.ackPayloads.map((payload) => payload['type']), [
+            'C2G',
+            'S2C',
+          ]);
+          expect(adapter.ackPayloads.first['msg_ids'], [_groupMessageId]);
+          expect(adapter.ackPayloads.last['msg_ids'], [
+            'synthetic-offline-role',
+          ]);
         } finally {
           await sub.cancel();
           service.onDispose();
