@@ -10,6 +10,12 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
     if (!actor.isCurrentSession(generation)) return;
     final uploader = ResumableAttachmentUploader();
 
+    if (context != null &&
+        context.mounted &&
+        _offerSelectedDirectUpload(context, generation)) {
+      return;
+    }
+
     // Show failures from other surfaces as a list with an explicit destination.
     // The current conversation keeps its existing task-specific recovery dialog below.
     if (context != null && context.mounted) {
@@ -21,6 +27,7 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
       }
       if (!actor.isCurrentSession(generation) || !context.mounted) return;
       final otherSurfaces = recoveryRows.where((row) {
+        if (isDirectChatRecovery(row)) return true;
         final raw = row.businessIntent;
         if (raw == null) return true;
         try {
@@ -49,7 +56,11 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
     final seen = <String>{};
     for (final row in await uploader.repo.listBusinessPending(uid)) {
       if (!actor.isCurrentSession(generation)) return;
-      if (row.anchorMsgId == null || !seen.add(row.anchorMsgId!)) continue;
+      if (isDirectChatRecovery(row) ||
+          row.anchorMsgId == null ||
+          !seen.add(row.anchorMsgId!)) {
+        continue;
+      }
       final intent = jsonDecode(row.businessIntent!) as Map<String, dynamic>;
       if (intent['peer_id'] != peerId ||
           intent['chat_type'] != type.toLowerCase()) {
@@ -207,7 +218,11 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
       }
       if (tasks.isNotEmpty) {
         final uploader = _uploader();
-        await uploader.recoverBusinessOutbox(uid, anchorMsgId: message.id);
+        await uploader.recoverBusinessOutbox(
+          uid,
+          anchorMsgId: message.id,
+          explicitDirectChat: true,
+        );
         final refreshed = await uploader.repo.findByAnchor(message.id, uid);
         final ready =
             actor.isCurrentSession(generation) &&

@@ -1,5 +1,16 @@
 part of 'resumable_attachment_uploader.dart';
 
+String? chatRecoveryOrigin(String scope, Map<String, dynamic>? intent) =>
+    scope == 'c2c' && intent?['requires_recovery_confirmation'] == true
+    ? const AttachmentRecoveryOrigin(AttachmentRecoverySurface.directChat)
+          .encode()
+    : null;
+
+bool isDirectChatRecovery(AttachmentUploadTask row) =>
+    row.hasVerifiedLegacyDirectChatIdentity ||
+    AttachmentRecoveryOrigin.decode(row.recoveryOrigin)?.surface ==
+        AttachmentRecoverySurface.directChat;
+
 final _activeBusinessAttachments = <(String, String)>{};
 
 Future<T> _withBusinessAttachments<T>(
@@ -18,6 +29,10 @@ Future<T> _withBusinessAttachments<T>(
     _activeBusinessAttachments.removeAll(keys);
   }
 }
+
+bool _isPreDispatchIntent(Map<String, dynamic> intent) =>
+    intent['state'] == 'outbox_ready' ||
+    intent['state'] == 'dispatch_reserved_v2';
 
 extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
   Future<Map<String, String>?> _loadMaterials(AttachmentUploadTask task) async {
@@ -48,6 +63,140 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     } on Object {
       return null;
     }
+  }
+
+  Future<void> _reconcileLegacyDirectReservation(
+    AttachmentUploadTask task,
+    Map<String, dynamic> intent,
+    String uid,
+    MsgApi? api,
+  ) async {
+    if (!task.hasVerifiedLegacyDirectChatIdentity ||
+        intent[AttachmentUploadTask.legacyDirectSendApproval] == true) {
+      return;
+    }
+    final anchor = task.anchorMsgId!;
+    final committed = await (api ?? MsgApi()).isCommitted(
+      chatType: 'c2c',
+      peerId: intent['peer_id'] as String,
+      messageId: anchor,
+    );
+    _requireSession(uid);
+    if (committed) {
+      await repo.reconcileOutboxCommitted(
+        anchor,
+        uid,
+        isCurrent: () => _isSessionCurrent(uid),
+      );
+    }
+  }
+
+  Future<bool> _allowLegacyDirectDispatch(
+    AttachmentUploadTask task,
+    Map<String, dynamic> intent,
+    String uid,
+    bool explicitDirectChat,
+    MsgApi? resultApi,
+  ) async {
+    if (!task.isLegacyDirectChatIntent) return true;
+    if (!task.hasVerifiedLegacyDirectChatIdentity) return false;
+    if (intent[AttachmentUploadTask.legacyDirectSendApproval] == true) {
+      return true;
+    }
+    if (!explicitDirectChat) return false;
+    if (intent['state'] == 'uploading') {
+      return !await repo.legacyOutboxMayExist(task);
+    }
+    if (!_isPreDispatchIntent(intent)) return false;
+    final anchor = task.anchorMsgId!;
+    final peer = intent['peer_id'] as String;
+    final result = await (resultApi ?? MsgApi()).legacyDirectDispatchResult(
+      peerId: peer,
+      messageId: anchor,
+      requireCurrent: () => _requireSession(uid),
+    );
+    _requireSession(uid);
+    if (result == 'committed') {
+      await repo.reconcileOutboxCommitted(
+        anchor,
+        uid,
+        isCurrent: () => _isSessionCurrent(uid),
+      );
+      return false;
+    }
+    return result == 'unknown' &&
+        await repo.authorizeLegacyDirectOutbox(
+          anchor,
+          uid,
+          peer,
+          isCurrent: () => _isSessionCurrent(uid),
+        );
+  }
+
+  Future<List<AttachmentUploadTask>> _resumableRows(
+    String userId,
+    String? anchor,
+    bool explicitDirectChat,
+  ) async {
+    return (await repo.listResumable(userId)).where((row) {
+      if (anchor != null && row.anchorMsgId != anchor) return false;
+      if (row.recoveryOrigin == null && !row.isLegacyDirectChatIntent) {
+        return true;
+      }
+      return explicitDirectChat && anchor != null && isDirectChatRecovery(row);
+    }).toList();
+  }
+
+  Future<List<String>> resumeSelectedDirectChat(
+    String uid,
+    String anchor,
+  ) async {
+    _requireSession(uid);
+    final group = await repo.findByAnchor(anchor, uid);
+    _requireSession(uid);
+    if (group.isEmpty || group.any((row) => !isDirectChatRecovery(row))) {
+      throw StateError('direct chat upload source changed');
+    }
+    return _withBusinessAttachments(
+      uid,
+      group.map((row) => row.id),
+      () => resumeAll(uid, anchorMsgId: anchor, explicitDirectChat: true),
+    );
+  }
+
+  Future<bool> submitSelectedDirectChat(String uid, String anchor) async {
+    _requireSession(uid);
+    final group = await repo.findByAnchor(anchor, uid);
+    _requireSession(uid);
+    if (group.isEmpty ||
+        group.any(
+          (row) =>
+              !isDirectChatRecovery(row) ||
+              row.stage != AttachmentUploadStage.confirmed,
+        )) {
+      return false;
+    }
+    return _withBusinessAttachments(uid, group.map((row) => row.id), () async {
+      await recoverBusinessOutbox(
+        uid,
+        anchorMsgId: anchor,
+        explicitDirectChat: true,
+      );
+      final current = await repo.findByAnchor(anchor, uid);
+      _requireSession(uid);
+      return current.length == group.length &&
+          current.every((row) {
+            final intent = jsonDecode(row.businessIntent!) as Map;
+            if (intent['state'] == 'committed') return true;
+            return {
+                  'outbox_ready',
+                  'dispatch_reserved_v2',
+                }.contains(intent['state']) &&
+                (!row.isLegacyDirectChatIntent ||
+                    intent[AttachmentUploadTask.legacyDirectSendApproval] ==
+                        true);
+          });
+    });
   }
 
   /// Called only after the target page's explicit recovery action.
@@ -135,6 +284,7 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
         AttachmentRecoverySurface.momentCreate =>
           mime.startsWith('image/') || mime.startsWith('video/'),
         AttachmentRecoverySurface.channelPublish => mime.isNotEmpty,
+        AttachmentRecoverySurface.directChat => false,
       };
 
   Future<Uint8List?> _verifiedRecoveryBytes(

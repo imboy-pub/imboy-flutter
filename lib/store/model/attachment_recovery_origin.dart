@@ -8,9 +8,14 @@ enum AttachmentRecoverySurface {
   channelPublish,
   channelCompose,
   channelEdit,
-  momentCreate;
+  momentCreate,
+  directChat;
 
-  String get scope => this == momentCreate ? 'moment' : 'channel';
+  String get scope => switch (this) {
+    momentCreate => 'moment',
+    directChat => 'c2c',
+    _ => 'channel',
+  };
 }
 
 /// Local resume metadata. It is independent of the messaging outbox intent.

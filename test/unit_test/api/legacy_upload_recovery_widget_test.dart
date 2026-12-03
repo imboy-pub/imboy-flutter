@@ -107,6 +107,42 @@ void main() {
     expect(entry.route, '/chat/2002?type=C2C&msg_id=anchor');
   });
 
+  test('完整旧私聊来源只打开选中附件的发送确认入口', () {
+    final original = task('legacy_reselect');
+    final uid = original.userId;
+    final intent = {
+      'author_id': uid,
+      'peer_id': '2002',
+      'chat_type': 'c2c',
+      'message_id': 'anchor',
+      'state': 'uploading',
+      'conversation_uk3': 'C2C_${uid}_2002',
+    };
+    final row = AttachmentUploadTask.fromMap({
+      ...original.toMap(),
+      'scope': 'c2c',
+      'scope_ref': 'c2c:$uid:2002',
+      'business_intent': jsonEncode(intent),
+    });
+    expect(row.hasVerifiedLegacyDirectChatIdentity, isTrue);
+    final route = Uri.parse(legacyUploadRecoveryEntryFor(row).route!);
+    expect(route.path, '/chat/2002');
+    expect(route.queryParameters['upload_recovery_task'], original.id);
+    expect(route.queryParameters['msg_id'], isNull);
+    for (final field in [
+      'author_id',
+      'peer_id',
+      'message_id',
+      'conversation_uk3',
+    ]) {
+      final corrupt = AttachmentUploadTask.fromMap({
+        ...row.toMap(),
+        'business_intent': jsonEncode({...intent, field: 'different'}),
+      });
+      expect(corrupt.hasVerifiedLegacyDirectChatIdentity, isFalse);
+    }
+  });
+
   test('群聊任务按群会话类型定位原消息', () {
     final original = task('legacy_reselect');
     final row = AttachmentUploadTask.fromMap({

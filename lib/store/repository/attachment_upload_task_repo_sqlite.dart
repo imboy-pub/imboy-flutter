@@ -30,6 +30,8 @@ export 'package:imboy/store/model/attachment_upload_task.dart';
 
 part 'attachment_upload_browser_material.dart';
 part 'attachment_upload_recovery_queries.dart';
+part 'attachment_outbox_reconcile.dart';
+part 'legacy_direct_outbox.dart';
 part 'attachment_upload_task_reselect.dart';
 
 class LegacyOutboxConflict implements Exception {
@@ -442,6 +444,7 @@ class AttachmentUploadTaskRepo {
     required String userId,
     required bool Function() isCurrent,
     Map<String, dynamic>? projectionTemplate,
+    bool explicitDirectChat = false,
   }) async {
     final encrypted = message.e2ee != null && message.e2ee!.isNotEmpty;
     if (message.fromId.toString() != userId ||
@@ -474,6 +477,14 @@ class AttachmentUploadTaskRepo {
                     as Map<String, dynamic>,
           )
           .toList();
+      final approveLegacy =
+          explicitDirectChat &&
+          intents.every((intent) => intent['state'] == 'uploading');
+      if (managed.any(
+        (row) => !_legacyDirectCanDispatch(row, allowApproval: approveLegacy),
+      )) {
+        return false;
+      }
       final existing = await txn.query(
         table,
         columns: ['id'],
@@ -514,6 +525,10 @@ class AttachmentUploadTaskRepo {
             'business_intent': jsonEncode({
               ...intents[index],
               'state': 'outbox_ready',
+              if (approveLegacy &&
+                  AttachmentUploadTask.fromMap(managed[index])
+                      .isLegacyDirectChatIntent)
+                AttachmentUploadTask.legacyDirectSendApproval: true,
               'message': intents[index]['message_template'],
               if (encrypted && projectionTemplate != null)
                 'local_projection_binding': projectionBinding(
@@ -620,6 +635,7 @@ class AttachmentUploadTaskRepo {
         if (!isCurrent()) throw StateError('outbox account changed');
         return true;
       }
+      if (managed.any((row) => !_legacyDirectCanDispatch(row))) return false;
       final intents = managed
           .map(
             (r) =>
@@ -697,6 +713,7 @@ class AttachmentUploadTaskRepo {
         if (!isCurrent()) throw StateError('outbox account changed');
         return true;
       }
+      if (managed.any((row) => !_legacyDirectCanDispatch(row))) return false;
       final intents = managed
           .map(
             (row) =>
@@ -804,133 +821,7 @@ class AttachmentUploadTaskRepo {
     String anchor,
     String userId, {
     required bool Function() isCurrent,
-  }) async {
-    final db = await _boundDb;
-    if (db == null) throw StateError('outbox database unavailable');
-    return db.transaction((tx) async {
-      if (!isCurrent()) throw StateError('outbox account changed');
-      final rows = await tx.query(
-        tableName,
-        where: 'anchor_msg_id = ? AND user_id = ?',
-        whereArgs: [anchor, userId],
-      );
-      if (rows.isEmpty) return false;
-      final managed = rows.where(_isOutboxManaged).toList();
-      if (managed.isEmpty) return false;
-      String? chatType;
-      for (final row in managed) {
-        final intent = jsonDecode(
-          row['business_intent'] as String,
-        ) as Map<String, dynamic>;
-        final type = intent['chat_type']?.toString().toUpperCase();
-        if (row['stage'] != 'confirmed' ||
-            intent['author_id']?.toString() != userId ||
-            !{'C2C', 'C2G'}.contains(type) ||
-            (chatType != null && chatType != type) ||
-            !{
-              'dispatch_intent',
-              'commit_unknown',
-              'committed',
-            }.contains(intent['state'])) {
-          return false;
-        }
-        chatType = type;
-      }
-      final messageTable = MessageRepo.getTableName(chatType!);
-      final messages = await tx.query(
-        messageTable,
-        columns: [
-          'id',
-          'type',
-          'from_id',
-          if (chatType == 'C2G') 'to_id',
-          'is_author',
-          'status',
-          'conversation_uk3',
-        ],
-        where: 'id = ?',
-        whereArgs: [anchor],
-        limit: 1,
-      );
-      if (messages.length != 1) return false;
-      final message = messages.single;
-      if (message['type'] != chatType ||
-          message['from_id'].toString() != userId ||
-          message['is_author'] != 1 ||
-          (message['conversation_uk3']?.toString().isEmpty ?? true) ||
-          (!{
-                IMBoyMessageStatus.sending,
-                IMBoyMessageStatus.pendingRetry,
-                IMBoyMessageStatus.error,
-                IMBoyMessageStatus.sent,
-              }.contains(message['status']) &&
-              !(chatType == 'C2G' &&
-                  message['status'] == IMBoyMessageStatus.outcomeUnknown))) {
-        return false;
-      }
-      for (final row in managed) {
-        final intent = jsonDecode(
-          row['business_intent'] as String,
-        ) as Map<String, dynamic>;
-        await tx.update(
-          tableName,
-          {
-            'business_intent': jsonEncode({...intent, 'state': 'committed'}),
-          },
-          where: 'id = ? AND user_id = ?',
-          whereArgs: [row['id'], userId],
-        );
-      }
-      await tx.update(
-        messageTable,
-        {'status': IMBoyMessageStatus.sent},
-        where: 'id = ? AND from_id = ?',
-        whereArgs: [anchor, userId],
-      );
-      if (chatType == 'C2G' &&
-          message['status'] == IMBoyMessageStatus.outcomeUnknown) {
-        final tables = await tx.rawQuery(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
-          ['conversation'],
-        );
-        if (tables.isNotEmpty) {
-          await tx.update(
-            'conversation',
-            {'last_msg_status': IMBoyMessageStatus.sent},
-            where:
-                'user_id = ? AND peer_id = ? AND type = ? AND last_msg_id = ? '
-                'AND last_msg_status = ?',
-            whereArgs: [
-              userId,
-              message['to_id'],
-              'C2G',
-              anchor,
-              IMBoyMessageStatus.outcomeUnknown,
-            ],
-          );
-        }
-      }
-      final tables = await tx.rawQuery(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
-        ['crypto_outbox'],
-      );
-      if (tables.isNotEmpty) {
-        await tx.rawUpdate(
-          "UPDATE crypto_outbox SET status = 'sent', sent_at = ? WHERE id = ? AND status = 'pending'",
-          [DateTime.now().millisecondsSinceEpoch, anchor],
-        );
-      }
-      await ServerAckReceipts.persistReceipt(
-        tx,
-        userId,
-        anchor,
-        chatType,
-        message['conversation_uk3'] as String,
-      );
-      if (!isCurrent()) throw StateError('outbox account changed');
-      return true;
-    });
-  }
+  }) => _reconcileOutboxCommitted(anchor, userId, isCurrent: isCurrent);
 
   /// An inconclusive result must not roll a concurrent positive result back.
   Future<bool> markOutboxUnknown(

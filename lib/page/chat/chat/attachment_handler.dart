@@ -10,6 +10,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
+
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:wechat_assets_picker/wechat_assets_picker.dart'
@@ -59,6 +61,7 @@ import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart
 
 part 'attachment_handler_multi_image.dart';
 part 'attachment_handler_lifecycle.dart';
+part 'chat_direct_upload_recovery.dart';
 
 /// 附件上传回调
 typedef AttachmentUploadedCallback = Future<bool> Function(Message message);
@@ -162,22 +165,33 @@ class ChatAttachmentHandler {
     requireCurrent?.call();
     final uid = UserRepoLocal.to.currentUid;
     final uploader = _uploader();
-    await uploader.resumeAll(uid, anchorMsgId: anchor);
+    await uploader.resumeAll(
+      uid,
+      anchorMsgId: anchor,
+      explicitDirectChat: true,
+    );
     requireCurrent?.call();
-    await uploader.recoverBusinessOutbox(uid, anchorMsgId: anchor);
+    await uploader.recoverBusinessOutbox(
+      uid,
+      anchorMsgId: anchor,
+      explicitDirectChat: true,
+    );
     requireCurrent?.call();
     final rows = await uploader.repo.findByAnchor(anchor, uid);
     requireCurrent?.call();
     return rows.isNotEmpty &&
-        rows.every(
-          (row) =>
-              row.stage == AttachmentUploadStage.confirmed &&
-              {
-                'committed',
+        rows.every((row) {
+          final intent = jsonDecode(row.businessIntent!) as Map;
+          if (row.stage != AttachmentUploadStage.confirmed) return false;
+          if (intent['state'] == 'committed') return true;
+          return {
                 'outbox_ready',
                 'dispatch_reserved_v2',
-              }.contains((jsonDecode(row.businessIntent!) as Map)['state']),
-        );
+              }.contains(intent['state']) &&
+              (!row.isLegacyDirectChatIntent ||
+                  intent[AttachmentUploadTask.legacyDirectSendApproval] ==
+                      true);
+        });
   }
 
   @visibleForTesting
@@ -276,6 +290,7 @@ class ChatAttachmentHandler {
       'chat_type': type.toLowerCase(),
       'conversation_uk3': conversationUk3,
       'state': 'uploading',
+      if (type == 'C2C') 'requires_recovery_confirmation': true,
       'created_at': DateTime.now().toUtc().millisecondsSinceEpoch,
       'burn': burnEnabled,
       'burn_after_ms': burnAfterMs,

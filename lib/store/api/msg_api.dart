@@ -23,6 +23,23 @@ class MsgApi extends HttpClient {
       ) !=
       null;
 
+  /// The caller must still verify that a local reservation never began I/O.
+  /// An unusable response is distinct from an exact response of `unknown`.
+  Future<String?> legacyDirectDispatchResult({
+    required String peerId,
+    required String messageId,
+    required void Function() requireCurrent,
+  }) async {
+    final result = await _messageResult(
+      chatType: 'c2c',
+      peerId: peerId,
+      messageId: messageId,
+      requireCurrent: requireCurrent,
+    );
+    final state = result?['state'];
+    return state == 'committed' || state == 'unknown' ? state as String : null;
+  }
+
   Future<int?> acceptedC2cSequence({
     required String peerId,
     required String messageId,
@@ -41,6 +58,23 @@ class MsgApi extends HttpClient {
   }
 
   Future<Map<String, dynamic>?> _committedMessage({
+    required String chatType,
+    required String peerId,
+    required String messageId,
+    CancelToken? cancelToken,
+    void Function()? requireCurrent,
+  }) async {
+    final result = await _messageResult(
+      chatType: chatType,
+      peerId: peerId,
+      messageId: messageId,
+      cancelToken: cancelToken,
+      requireCurrent: requireCurrent,
+    );
+    return result?['state'] == 'committed' ? result : null;
+  }
+
+  Future<Map<String, dynamic>?> _messageResult({
     required String chatType,
     required String peerId,
     required String messageId,
@@ -71,8 +105,7 @@ class MsgApi extends HttpClient {
     final payload = IMBoyHttpResponse.payloadAsMap(response.payload);
     if (payload['message_id'] != messageId ||
         payload['chat_type'] != chatType ||
-        payload['peer_id'].toString() != peerId ||
-        payload['state'] != 'committed') {
+        payload['peer_id'].toString() != peerId) {
       return null;
     }
     return payload;

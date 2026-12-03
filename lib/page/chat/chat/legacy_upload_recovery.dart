@@ -87,7 +87,18 @@ LegacyUploadRecoveryEntry legacyUploadRecoveryEntryFor(
         ? task.anchorMsgId!
         : intent?['message_id']?.toString() ?? '';
     final query = <String, String>{'type': chatType.toUpperCase()};
-    if (messageId.isNotEmpty) query['msg_id'] = messageId;
+    final requiresConfirmation =
+        chatType == 'c2c' &&
+        (task.hasVerifiedLegacyDirectChatIdentity ||
+            AttachmentRecoveryOrigin.decode(task.recoveryOrigin)?.surface ==
+                AttachmentRecoverySurface.directChat);
+    if (requiresConfirmation) {
+      if (task.stage != AttachmentUploadStage.abandoned) {
+        query['upload_recovery_task'] = task.id;
+      }
+    } else if (messageId.isNotEmpty) {
+      query['msg_id'] = messageId;
+    }
     final queryString = Uri(queryParameters: query).query;
     return LegacyUploadRecoveryEntry(
       task: task,

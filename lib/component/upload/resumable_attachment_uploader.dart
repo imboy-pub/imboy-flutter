@@ -184,6 +184,7 @@ class ResumableAttachmentUploader {
             .map((b) => b.toRadixString(16).padLeft(2, '0'))
             .join() ??
         '';
+    recoveryOrigin ??= chatRecoveryOrigin(scope, messageIntent);
     final digest = sha256.convert(bytes).toString();
     final rows = await _repo.listResumable(userId);
     final matches = rows
@@ -670,17 +671,23 @@ class ResumableAttachmentUploader {
           continue; // 未证明归属的旧/其他 endpoint 任务保持只读，不发消息。
         }
         _requireSession(uid);
-        if (row.stage != AttachmentUploadStage.confirmed) continue;
+        if (row.stage != AttachmentUploadStage.confirmed ||
+            (row.isLegacyDirectChatIntent &&
+                !row.hasVerifiedLegacyDirectChatIdentity)) {
+          continue;
+        }
         final intent = jsonDecode(row.businessIntent!) as Map<String, dynamic>;
         if (intent['author_id'] != uid || intent['state'] == 'committed') {
           continue;
         }
-        if (intent['state'] == 'outbox_ready' ||
-            intent['state'] == 'dispatch_reserved_v2') {
+        if (_isPreDispatchIntent(intent)) {
+          await _reconcileLegacyDirectReservation(row, intent, uid, api);
           continue;
         }
         if (intent['state'] == 'uploading' &&
-            intent['message_template'] != null) {
+            intent['message_template'] != null &&
+            !(row.isLegacyDirectChatIntent &&
+                await _repo.legacyOutboxMayExist(row))) {
           continue;
         }
         if (intent['message'] == null && intent['message_template'] == null) {
@@ -765,6 +772,8 @@ class ResumableAttachmentUploader {
   Future<void> recoverBusinessOutbox(
     String uid, {
     String? anchorMsgId,
+    bool explicitDirectChat = false,
+    MsgApi? resultApi,
     Future<MessageModel> Function(Map<String, dynamic>, Message)?
     prepareMessage,
     void Function(String, String)? notifyRetry,
@@ -777,6 +786,10 @@ class ResumableAttachmentUploader {
         continue; // 未证明归属的旧/其他 endpoint 任务保持只读，不发消息。
       }
       _requireSession(uid);
+      if (row.isLegacyDirectChatIntent &&
+          !row.hasVerifiedLegacyDirectChatIdentity) {
+        continue;
+      }
       if (row.anchorMsgId == null || !seen.add(row.anchorMsgId!)) continue;
       final intent = jsonDecode(row.businessIntent!) as Map<String, dynamic>;
       if (intent['author_id'] != uid ||
@@ -788,6 +801,20 @@ class ResumableAttachmentUploader {
         continue;
       }
       try {
+        if (!await _allowLegacyDirectDispatch(
+          row,
+          intent,
+          uid,
+          explicitDirectChat,
+          resultApi,
+        )) {
+          continue;
+        }
+        if (intent['state'] == 'uploading' &&
+            isDirectChatRecovery(row) &&
+            (!explicitDirectChat || row.anchorMsgId != anchorMsgId)) {
+          continue;
+        }
         MessageModel? queued;
         Message? localMessage;
         if (intent['state'] == 'uploading') {
@@ -807,6 +834,7 @@ class ResumableAttachmentUploader {
             userId: uid,
             isCurrent: () => _isSessionCurrent(uid),
             projectionTemplate: message.toJson(),
+            explicitDirectChat: explicitDirectChat,
           )) {
             continue;
           }
@@ -816,7 +844,6 @@ class ResumableAttachmentUploader {
         _requireSession(uid);
         try {
           if (queued != null && localMessage != null) {
-            // Reuse the exact restored template that was sealed and committed.
             final echo = MessageModel.fromMessage(localMessage, currentUid: uid)
               ..type = queued.type
               ..toId = queued.toId
@@ -1083,19 +1110,14 @@ class ResumableAttachmentUploader {
     String userId, {
     String? anchorMsgId,
     Future<Uint8List?> Function(AttachmentUploadTask task)? bytesProvider,
+    bool explicitDirectChat = false,
     PresignFn? presignFn,
     PutFn? putFn,
     ConfirmFn? confirmFn,
     UploadSessionFn? sessionFn,
   }) => _runOwned(userId, () async {
     _requireSession(userId);
-    final rows = (await _repo.listResumable(userId))
-        .where(
-          (row) =>
-              row.recoveryOrigin == null &&
-              (anchorMsgId == null || row.anchorMsgId == anchorMsgId),
-        )
-        .toList();
+    final rows = await _resumableRows(userId, anchorMsgId, explicitDirectChat);
     if (_usesBrowserMaterials) {
       if (bytesProvider != null ||
           presignFn != null ||
@@ -1706,7 +1728,8 @@ class ResumableAttachmentUploader {
       directSessionFn: _directSessionFor(task.userId),
       directPutFn: directPutFn,
       directSourcePutFn: directSourcePutFn,
-      allowAutomaticDirectRetries: task.recoveryOrigin == null,
+      allowAutomaticDirectRetries:
+          task.recoveryOrigin == null && !task.isLegacyDirectChatIntent,
       persistTask: false,
       cancelToken: _cancel,
     );

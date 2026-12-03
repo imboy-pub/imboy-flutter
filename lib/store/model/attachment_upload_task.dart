@@ -1,3 +1,8 @@
+import 'dart:convert';
+
+import 'package:imboy/service/e2ee/attachment_conversation_ref.dart';
+import 'package:imboy/utils/conversation_uk3_generator.dart';
+
 /// 附件上传任务的持久化阶段（W5-01 / AC08）。
 ///
 /// 只进不退：presigned → put_done → confirmed；任何非终态可转
@@ -104,6 +109,41 @@ class AttachmentUploadTask {
     createdAt: createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
+
+  /// V40 persisted the sender, conversation and message identity without an origin.
+  bool get isLegacyDirectChatIntent =>
+      recoveryOrigin == null && scope == 'c2c' && businessIntent != null;
+
+  static const legacyDirectSendApproval = 'legacy_direct_send_approved_v1';
+
+  bool get hasVerifiedLegacyDirectChatIdentity {
+    if (!isLegacyDirectChatIntent ||
+        userId.isEmpty ||
+        anchorMsgId == null ||
+        anchorMsgId!.isEmpty) {
+      return false;
+    }
+    try {
+      final intent = jsonDecode(businessIntent!);
+      if (intent is! Map ||
+          intent['author_id'] != userId ||
+          intent['message_id'] != anchorMsgId ||
+          intent['chat_type'] != 'c2c') {
+        return false;
+      }
+      final peer = intent['peer_id'];
+      if (peer is! String || peer.isEmpty) return false;
+      return scopeRef == AttachmentConversationRef.c2cKey(userId, peer) &&
+          intent['conversation_uk3'] ==
+              ConversationUk3Generator.generate(
+                type: 'C2C',
+                currentUserId: userId,
+                peerId: peer,
+              );
+    } on FormatException {
+      return false;
+    }
+  }
 
   Map<String, dynamic> toMap() => {
     'id': id,

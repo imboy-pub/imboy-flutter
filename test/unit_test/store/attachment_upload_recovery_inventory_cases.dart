@@ -52,6 +52,233 @@ void _registerRecoveryInventoryTests(
     expect(keys.store[id], isNotNull);
   });
 
+  for (final legacy in [false, true]) {
+    test(
+      'private chat recovery (legacy=$legacy) waits for explicit send and preserves the journal identity',
+      () async {
+        final repo = repository();
+        final db = (await SqliteService.to.db)!;
+        await _createMessageOutboxTables(db);
+        final f = fakes();
+        final bytes = _testBytes();
+        const anchor = 'explicit-c2c-anchor';
+        const id = 'explicit-c2c-task';
+        final handler = ChatAttachmentHandler(
+          peerId: _uidB,
+          conversationUk3: 'C2C_101_202',
+          type: 'C2C',
+          currentUserOverride: const User(id: _uidA),
+          onMessageCreated: (_) async => true,
+        );
+        final intent = handler.pendingMessageIntent(
+          anchor,
+          'image',
+          size: bytes.length,
+        );
+        if (legacy) intent.remove('requires_recovery_confirmation');
+        final origin = chatRecoveryOrigin('c2c', intent);
+        expect(origin == null, legacy);
+        final uploader = ResumableAttachmentUploader(
+          repo: repo,
+          encrypt: false,
+          sessionGuard: (_) => true,
+          cacheDirectory: _uploadCache,
+          cacheWriter: (write, _) => write(),
+        );
+        await uploader.upload(
+          idempotencyKey: id,
+          userId: _uidA,
+          bytes: bytes,
+          fileName: 'explicit.png',
+          mime: 'image/png',
+          bindingHashHex: '',
+          scope: 'c2c',
+          scopeRef: 'c2c:101:202',
+          anchorMsgId: anchor,
+          messageIntent: intent,
+          recoveryOrigin: origin,
+          prepareOnly: true,
+        );
+        final task = (await repo.listRecoveryRequired(_uidA)).single;
+        expect(task.id, id);
+        expect(task.plainSize, bytes.length);
+        expect(task.plainSha256, sha256.convert(bytes).toString());
+        expect(await repo.listRecoveryRequired(_uidB), isEmpty);
+        expect(
+          await uploader.resumeAll(
+            _uidA,
+            presignFn: f.presign,
+            putFn: f.put,
+            confirmFn: f.confirm,
+          ),
+          isEmpty,
+        );
+        expect(f.presignCalls, isEmpty);
+        expect(
+          await uploader.resumeAll(
+            _uidA,
+            anchorMsgId: anchor,
+            explicitDirectChat: true,
+            presignFn: f.presign,
+            putFn: f.put,
+            confirmFn: f.confirm,
+          ),
+          [f.objectKey],
+        );
+        expect(f.putBodies.single, bytes);
+        expect((await repo.listRecoveryRequired(_uidA)).single.id, id);
+        final prepared = <String>[];
+        Future<MessageModel> prepare(
+          Map<String, dynamic> saved,
+          Message message,
+        ) async {
+          prepared.add(message.id);
+          return MessageModel(
+            message.id,
+            autoId: 0,
+            type: 'C2C',
+            status: IMBoyMessageStatus.sending,
+            fromId: 101,
+            toId: 202,
+            payload: '',
+            e2ee: {'protocol': 'olm', 'meta_version': 3},
+            isAuthor: 1,
+            conversationUk3: 'C2C_101_202',
+            msgType: 'image',
+            createdAt: DateTime.now().millisecondsSinceEpoch,
+          );
+        }
+
+        await uploader.recoverBusinessOutbox(_uidA, prepareMessage: prepare);
+        expect(prepared, isEmpty);
+        expect(await db.rawQuery('SELECT id FROM msg_c2c'), isEmpty);
+        for (var i = 0; i < 2; i++) {
+          await uploader.recoverBusinessOutbox(
+            _uidA,
+            anchorMsgId: anchor,
+            explicitDirectChat: true,
+            prepareMessage: prepare,
+            notifyEcho: (_) {},
+            notifyRetry: (_, _) {},
+          );
+        }
+        expect(prepared, [anchor]);
+        expect(await db.rawQuery('SELECT id FROM msg_c2c'), [
+          {'id': anchor},
+        ]);
+        expect(await repo.listRecoveryRequired(_uidA), isEmpty);
+        if (legacy) {
+          final current = (await repo.find(id))!;
+          final saved =
+              jsonDecode(current.businessIntent!) as Map<String, dynamic>
+                ..remove(AttachmentUploadTask.legacyDirectSendApproval);
+          final generated = <String>[];
+          for (final stage in [
+            'outbox_ready',
+            'dispatch_reserved_v2',
+            'commit_unknown',
+          ]) {
+            await repo.saveBusinessIntent(
+              anchor,
+              _uidA,
+              jsonEncode({...saved, 'state': stage}),
+            );
+            const currentSession = true;
+            await uploader.recoverBusinessOutbox(
+              _uidA,
+              notifyRetry: (id, _) => generated.add(id),
+            );
+            expect(generated, isEmpty);
+            expect(
+              await repo.claimOutboxDispatch(
+                anchor,
+                _uidA,
+                isCurrent: () => currentSession,
+              ),
+              isFalse,
+            );
+            expect(
+              await repo.beginOutboxSend(
+                anchor,
+                _uidA,
+                isCurrent: () => currentSession,
+              ),
+              isFalse,
+            );
+            if (stage == 'commit_unknown') {
+              expect(
+                await repo.authorizeLegacyDirectOutbox(
+                  anchor,
+                  _uidA,
+                  _uidB,
+                  isCurrent: () => currentSession,
+                ),
+                isFalse,
+              );
+            }
+          }
+          await repo.saveBusinessIntent(
+            anchor,
+            _uidA,
+            jsonEncode({...saved, 'state': 'dispatch_reserved_v2'}),
+          );
+          expect(
+            await repo.authorizeLegacyDirectOutbox(
+              anchor,
+              _uidA,
+              '999',
+              isCurrent: () => true,
+            ),
+            isFalse,
+          );
+          final reply = {
+            'state': 'unknown',
+            'chat_type': 'c2c',
+            'peer_id': _uidB,
+            'message_id': anchor,
+          };
+          await uploader.recoverBusinessOutbox(
+            _uidA,
+            anchorMsgId: anchor,
+            explicitDirectChat: true,
+            resultApi: _ResultApi({...reply, 'peer_id': '999'}),
+            notifyRetry: (id, _) => generated.add(id),
+          );
+          expect(generated, isEmpty);
+          final resultApi = _ResultApi(reply);
+          await uploader.recoverBusinessOutbox(
+            _uidA,
+            anchorMsgId: anchor,
+            explicitDirectChat: true,
+            resultApi: resultApi,
+            notifyRetry: (id, _) => generated.add(id),
+          );
+          expect(resultApi.queries.single['message_id'], anchor);
+          expect(generated, [anchor]);
+          expect(
+            await repo.claimOutboxDispatch(
+              anchor,
+              _uidA,
+              isCurrent: () => true,
+            ),
+            isTrue,
+          );
+          expect(
+            await repo.beginOutboxSend(anchor, _uidA, isCurrent: () => true),
+            isTrue,
+          );
+          expect(
+            await repo.beginOutboxSend(anchor, _uidA, isCurrent: () => true),
+            isFalse,
+          );
+          expect(await db.rawQuery('SELECT id FROM msg_c2c'), [
+            {'id': anchor},
+          ]);
+        }
+      },
+    );
+  }
+
   test(
     'business recovery restores only the selected original upload',
     () async {
