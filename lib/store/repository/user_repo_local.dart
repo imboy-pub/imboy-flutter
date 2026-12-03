@@ -861,6 +861,18 @@ class UserRepoLocal extends ChangeNotifier {
           );
           purgeFailed = true;
         }
+        // FL08 回归补漏：通用 SSO attempt（FL02）与 OA attempt 同款登出
+        // 清理——豁免登记的前提是清理责任方真实存在，缺失即残留。
+        try {
+          await StorageSecureService.to.delete(key: ssoLoginAttemptKey);
+        } on Object catch (error, stack) {
+          AppLogger.error(
+            '[user_repo_local] SSO proof cleanup failed',
+            error,
+            stack,
+          );
+          purgeFailed = true;
+        }
         try {
           await E2eeSecretInventory.production(owner: logoutOwner).purgeAll();
           await StorageService.to.remove(Keys.e2eePurgePending);

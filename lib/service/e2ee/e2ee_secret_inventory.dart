@@ -200,6 +200,8 @@ class E2eeSecretInventory {
     'secure_token': 'JWT，SecureTokenStorageService.logout 专责清理',
     'secure_refresh_token': 'JWT refresh，SecureTokenStorageService.logout 专责清理',
     'oa_inbound_login_attempt': 'OA 登录恢复凭据，由 UserRepoLocal.quitLogin 吊销并清理',
+    'sso_inbound_login_attempt':
+        '通用 SSO 登录恢复凭据，由 UserRepoLocal.quitLogin 吊销并清理',
     // 服务端合规公钥 pin：设备级信任锚（pin 的是服务端密钥，不随账号变）
     'compliance_key_pin_v1': '服务端合规密钥 TOFU pin，设备级信任锚，跨账号复用',
     // 上传凭据：per-login 下发，loginAfter → initConfig 每次登录覆盖写；

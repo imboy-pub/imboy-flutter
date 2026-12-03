@@ -52,6 +52,7 @@ void main() {
     '_tokenKey': const {'exempt': 'secure_token'},
     '_refreshTokenKey': const {'exempt': 'secure_refresh_token'},
     'oaLoginAttemptKey': const {'exempt': 'oa_inbound_login_attempt'},
+    'ssoLoginAttemptKey': const {'exempt': 'sso_inbound_login_attempt'},
     '_pinStorageKey': const {'exempt': 'compliance_key_pin_v1'},
     'Keys.publicKey': const {'exempt': 'public_key'},
     'Keys.privateKey': const {'exempt': 'private_key'},
