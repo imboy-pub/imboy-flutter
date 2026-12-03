@@ -124,7 +124,7 @@ class _ConversationItemState extends ConsumerState<ConversationItem> {
         ],
       ),
       timeLabel: formatMessageInboxTime(
-        currentModel.lastTime,
+        currentModel.displayLastTime,
         yesterdayLabel: context.t.common.yesterday,
       ),
       unreadCount: remindCounter,

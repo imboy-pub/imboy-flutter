@@ -27,6 +27,33 @@ class ConversationModel {
   String sign;
   int lastTime;
 
+  // Presentation only. The persisted value still controls inbox pagination.
+  int? acceptedImageAt;
+  static const authoritativeEmptyPreviewHeadKey = 'empty_preview_head_id';
+
+  bool get hasAuthoritativelyEmptyPreview =>
+      type == 'C2C' &&
+      lastMsgId.isNotEmpty &&
+      parseModelJsonMap(
+            payload?['authoritative'],
+          )?[authoritativeEmptyPreviewHeadKey] ==
+          lastMsgId;
+
+  int get displayLastTime => acceptedImageAt ?? lastTime;
+
+  void inheritAcceptedImageTime(ConversationModel previous) {
+    if (type == 'C2C' &&
+        uk3 == previous.uk3 &&
+        lastMsgId.isNotEmpty &&
+        lastMsgId == previous.lastMsgId &&
+        !hasAuthoritativelyEmptyPreview &&
+        subtitle.isNotEmpty &&
+        !IMBoyMessageStatus.isRevokedStatus(lastMsgStatus) &&
+        (msgType == MessageType.image || msgType == MessageType.imageMulti)) {
+      acceptedImageAt ??= previous.acceptedImageAt;
+    }
+  }
+
   /// 最后消息 ID（Xid 字符串，与 MessageModel.id 同契约）。
   /// 空串表示无最后消息；历史 int 值（旧契约）读时归一为 ''。
   String lastMsgId;
@@ -160,6 +187,7 @@ class ConversationModel {
         return t.chat.youWithdrewAMessage;
       }
     }
+    if (hasAuthoritativelyEmptyPreview) return '';
     // 不在日志中输出 title/subtitle（含用户隐私数据）
     final collaboration = groupCollaborationSummary(
       msgType,
@@ -202,7 +230,8 @@ class ConversationModel {
 
     // 处理 last_time（可以是 DateTime、int 或 ISO8601 字符串）
     final rawLastTime = json['last_time'] ?? json[ConversationRepo.lastTime];
-    final lastTime = parseModelDateTime(rawLastTime).millisecondsSinceEpoch;
+    final lastTime =
+        parseModelNullableDateTime(rawLastTime)?.millisecondsSinceEpoch ?? 0;
 
     final avatarRaw = json[ConversationRepo.avatar];
     final avatarValue = parseModelString(avatarRaw);
@@ -323,6 +352,7 @@ class ConversationModel {
     // setConversationRemind → copyWith(unreadNum:) 重建模型，
     // 500ms 后标题就变回「未命名」。
     next.computeTitle = computeTitle;
+    next.inheritAcceptedImageTime(this);
     return next;
   }
 

@@ -8,11 +8,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/config/const.dart';
 import 'package:imboy/page/conversation/conversation_provider.dart';
+import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/api/conversation_api.dart';
 import 'package:imboy/store/model/message_model.dart' show IMBoyMessageStatus;
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
+import 'package:imboy/store/repository/local_message_hide.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart'
     show MessageRepo;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -74,7 +76,7 @@ void main() {
     await StorageService.to.setString(Keys.currentUid, authorityTestUid);
     directory = await Directory.systemTemp.createTemp('conversation_restart_');
     databasePath = '${directory.path}/history.sqlite';
-    db = await openFixtureDatabaseAtVersion(version: 32, path: databasePath);
+    db = await openFixtureDatabaseAtVersion(version: 36, path: databasePath);
     SqliteService.setDbForTest(db);
     SqliteService.to.clearQueryCache(ConversationRepo.tableName);
   });
@@ -108,7 +110,16 @@ void main() {
     return container;
   }
 
-  for (final messageType in ['text', 'image']) {
+  for (final messageType in [
+    'text',
+    'image',
+    'legacy-image',
+    'foreign-image',
+    'hidden-image',
+    'terminal-image',
+    'empty-authority-image',
+    'empty-authority-typed-image',
+  ]) {
     test(
       '$messageType history survives database reopen and an empty server list',
       () async {
@@ -117,35 +128,91 @@ void main() {
           type: 'C2C',
           lastTime: 1750000001000,
         );
+        final isImage = messageType != 'text';
+        final repair = messageType == 'image' || messageType == 'legacy-image';
+        final explicitEmpty = messageType.startsWith('empty-authority-');
+        final initiallyTyped = messageType == 'empty-authority-typed-image';
         final messageId = 'cold-start-$messageType';
         final payload = jsonEncode(
-          messageType == 'image'
-              ? {'uri': '/synthetic/image.png', 'name': 'image.png'}
+          isImage
+              ? {
+                  'uri': '/synthetic/image.png',
+                  'name': 'image.png',
+                  'text': 'image.png',
+                }
               : {'text': 'retained message'},
         );
         await db.insert(MessageRepo.c2cTable, {
           MessageRepo.id: messageId,
           MessageRepo.from: authorityTestUid,
-          MessageRepo.to: conversation.peerId,
+          MessageRepo.to: messageType == 'foreign-image'
+              ? '9999'
+              : conversation.peerId,
           MessageRepo.conversationUk3: conversation.uk3,
           MessageRepo.payload: payload,
-          MessageRepo.createdAt: 1750000001000,
+          MessageRepo.createdAt: 1749990001000,
+          if (isImage && messageType != 'legacy-image')
+            'accepted_at': 1750000001000,
           MessageRepo.status: IMBoyMessageStatus.delivered,
           MessageRepo.isAuthor: 1,
           MessageRepo.type: 'C2C',
-          'msg_type': messageType,
+          'msg_type': isImage ? 'image' : 'text',
           'e2ee': '',
           'topic_id': 0,
           'action': '',
         });
         await ConversationRepo().updateById(conversation.id, {
           ConversationRepo.title: 'Synthetic contact',
-          ConversationRepo.msgType: messageType,
+          ConversationRepo.msgType: initiallyTyped ? 'image' : 'text',
           ConversationRepo.lastMsgId: messageId,
-          ConversationRepo.subtitle: messageType == 'image'
-              ? ''
-              : 'retained message',
+          ConversationRepo.lastTime: isImage ? 1750000901000 : 1750000001000,
+          ConversationRepo.subtitle: repair || explicitEmpty
+              ? 'image.png'
+              : (isImage ? '' : 'retained message'),
+          if (messageType == 'terminal-image')
+            ConversationRepo.payload: jsonEncode({
+              'authoritative': {'terminal_head_id': messageId},
+            }),
         });
+
+        if (messageType == 'hidden-image') {
+          await db.transaction(
+            (txn) => LocalMessageHide.record(
+              txn,
+              AccountLocalTaskOwner.capture(uid: authorityTestUid)
+                  .storageDigest,
+              MessageRepo.c2cTable,
+              messageId,
+              requiresPfv3: false,
+            ),
+          );
+        }
+
+        if (explicitEmpty) {
+          final api = FakeConversationApi()
+            ..entries = [
+              {
+                'conversation_id': conversation.peerId,
+                'conversation_type': 'c2c',
+                'server_ts': 1750000902000,
+                'last_msg_id': messageId,
+                'last_msg': {'msg_type': 'image', 'text': ''},
+              },
+            ];
+          final container = newContainer(api);
+          try {
+            await container
+                .read(conversationProvider.notifier)
+                .syncAuthoritativeConversations();
+            final stored = (await ConversationRepo().findById(
+              conversation.id,
+            ))!;
+            expect(stored.subtitle, isEmpty);
+            expect(stored.hasAuthoritativelyEmptyPreview, isTrue);
+          } finally {
+            container.dispose();
+          }
+        }
 
         // Drop the database handle and provider state between both launches.
         // Retained SQLite history is the only source of this conversation.
@@ -162,9 +229,19 @@ void main() {
             expect(row, isNotNull);
             expect(row!.isShow, 1);
             expect(row.title, 'Synthetic contact');
-            expect(row.msgType, messageType);
+            expect(row.msgType, repair || initiallyTyped ? 'image' : 'text');
             expect(row.lastMsgId, messageId);
-            expect(row.lastTime, 1750000001000);
+            expect(row.lastTime, isImage ? 1750000901000 : 1750000001000);
+            expect(
+              row.displayLastTime,
+              isImage && messageType != 'image' ? 1750000901000 : 1750000001000,
+            );
+            if (repair) expect(row.subtitle, isNot('image.png'));
+            if (isImage && !repair) expect(row.subtitle, isEmpty);
+            if (explicitEmpty) {
+              expect(row.hasAuthoritativelyEmptyPreview, isTrue);
+              expect(row.content, isEmpty);
+            }
             expect(
               row.unreadNum,
               0,
@@ -172,6 +249,8 @@ void main() {
             );
             final stored = await ConversationRepo().findById(conversation.id);
             expect(stored!.isShow, 1);
+            expect(stored.msgType, row.msgType);
+            expect(stored.lastTime, row.lastTime);
             final messages = await db.query(
               MessageRepo.c2cTable,
               where: '${MessageRepo.id} = ?',
@@ -190,6 +269,83 @@ void main() {
       },
     );
   }
+
+  test('legacy image authority and receipt use exact message shapes', () async {
+    final row = await insertConversationFixture(
+      peerId: 9111,
+      type: 'C2C',
+      lastTime: 1750000001000,
+    );
+    await ConversationRepo().updateById(row.id, {
+      ConversationRepo.lastMsgId: 'photo-head',
+      ConversationRepo.msgType: 'image',
+    });
+    final api = FakeConversationApi()
+      ..entries = [
+        {
+          'conversation_id': '9111',
+          'conversation_type': 'c2c',
+          'server_ts': 1750000901000,
+          'last_msg_id': 'photo-head',
+          'last_msg': {'name': 'image.png', 'text': 'image.png'},
+        },
+        {
+          'conversation_id': '9112',
+          'conversation_type': 'c2c',
+          'server_ts': 1750000901000,
+          'last_msg_id': 'receipt',
+          'last_msg': {
+            'msg_type': 'custom',
+            'action': 'message_read',
+            'read_at': 1750000901000,
+          },
+        },
+        for (final peer in ['9113', '9114'])
+          {
+            'conversation_id': peer,
+            'conversation_type': 'c2c',
+            'server_ts': 1750000901000,
+            'last_msg_id': 'provided-head',
+            'last_msg': {
+              'name': 'image.png',
+              'text': 'image.png',
+              if (peer == '9113') ...{
+                'uri': '/synthetic/image.png',
+                'width': 4,
+                'height': 4,
+                'thumbhash': 'synthetic',
+              },
+            },
+          },
+        {
+          'conversation_id': '9115',
+          'conversation_type': 'c2c',
+          'server_ts': 1750000901000,
+          'last_msg_id': 'card',
+          'last_msg': {
+            'msg_type': 'custom',
+            'action': 'message_read',
+            'read_at': 1750000901000,
+            'text': 'visible card',
+          },
+        },
+      ];
+    final container = newContainer(api);
+    addTearDown(container.dispose);
+    await container
+        .read(conversationProvider.notifier)
+        .syncAuthoritativeConversations();
+
+    final repo = ConversationRepo();
+    final image = (await repo.findById(row.id))!;
+    expect(image.lastMsgId, 'photo-head');
+    expect(image.lastTime, 1750000001000);
+    expect(image.subtitle, isNot('image.png'));
+    expect(await repo.findByPeerId('C2C', '9112'), isNull);
+    expect((await repo.findByPeerId('C2C', '9113'))!.msgType, 'image');
+    expect((await repo.findByPeerId('C2C', '9114'))!.subtitle, 'image.png');
+    expect((await repo.findByPeerId('C2C', '9115'))!.subtitle, 'visible card');
+  });
 
   test(
     'a partial response merges returned rows and keeps an omitted peer',
