@@ -1,27 +1,25 @@
 part of 'attachment_upload_task_repo_sqlite.dart';
 
-const _legacyDirectUnsent = {'outbox_ready', 'dispatch_reserved_v2'};
+const _legacyChatUnsent = {'outbox_ready', 'dispatch_reserved_v2'};
 
-bool _legacyDirectCanDispatch(
+bool _legacyChatCanDispatch(
   Map<String, Object?> row, {
   bool allowApproval = false,
 }) {
-  if (row['scope'] != 'c2c' ||
-      row['recovery_origin'] != null ||
-      row['business_intent'] == null) {
-    return true;
-  }
   final task = AttachmentUploadTask.fromMap(row);
-  if (!task.hasVerifiedLegacyDirectChatIdentity) return false;
+  if (!task.isLegacyChatIntent) {
+    return task.scope != 'group' || task.hasVerifiedChatRecoveryIdentity;
+  }
+  if (!task.hasVerifiedChatRecoveryIdentity) return false;
   final intent = jsonDecode(task.businessIntent!) as Map<String, dynamic>;
   return allowApproval ||
       intent[AttachmentUploadTask.legacyDirectSendApproval] == true;
 }
 
-extension LegacyDirectOutboxRecovery on AttachmentUploadTaskRepo {
+extension LegacyChatOutboxRecovery on AttachmentUploadTaskRepo {
   /// Explicit user confirmation of an old reservation that never began I/O.
   /// Previously unknown outcomes cannot use this transition.
-  Future<bool> authorizeLegacyDirectOutbox(
+  Future<bool> authorizeLegacyChatOutbox(
     String anchor,
     String userId,
     String peerId, {
@@ -41,26 +39,33 @@ extension LegacyDirectOutboxRecovery on AttachmentUploadTaskRepo {
       final intents = <Map<String, dynamic>>[];
       for (final row in managed) {
         final task = AttachmentUploadTask.fromMap(row);
-        if (!task.hasVerifiedLegacyDirectChatIdentity ||
+        if (!task.isLegacyChatIntent ||
+            !task.hasVerifiedChatRecoveryIdentity ||
             task.stage != AttachmentUploadStage.confirmed ||
             task.lastError?.startsWith('legacy_migrating:') == true) {
           return false;
         }
         final intent = jsonDecode(task.businessIntent!) as Map<String, dynamic>;
         if (intent['peer_id'] != peerId ||
-            !_legacyDirectUnsent.contains(intent['state']) ||
+            !_legacyChatUnsent.contains(intent['state']) ||
+            intent['dispatch_attempt'] != null ||
             intent['expected_objects'] != managed.length) {
           return false;
         }
         intents.add(intent);
       }
-      if (intents.any((intent) => intent['state'] != intents.first['state'])) {
+      final type = (intents.first['chat_type'] as String).toUpperCase();
+      if (intents.any(
+        (intent) =>
+            intent['state'] != intents.first['state'] ||
+            intent['chat_type'] != type.toLowerCase(),
+      )) {
         return false;
       }
-      final sent = await MessageRepo(tableName: MessageRepo.c2cTable)
+      final sent = await MessageRepo(tableName: MessageRepo.getTableName(type))
           .find(anchor, txn: tx);
       if (sent == null ||
-          sent.type != 'C2C' ||
+          sent.type != type ||
           sent.fromId != userId ||
           sent.toId != peerId ||
           sent.conversationUk3 != intents.first['conversation_uk3'] ||

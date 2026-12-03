@@ -159,6 +159,17 @@ class _WebGroupComposerGateState extends State<WebGroupComposerGate> {
       }),
     );
     _listenAccountMute();
+    _events.add(
+      AppEventBus.on<GroupMemberUpdateEvent>().listen((event) {
+        if (_active &&
+            event.groupId == widget.groupId &&
+            (event.changeType == 'dissolve' ||
+                (event.userId == _owner.uid &&
+                    {'leave', 'kick'}.contains(event.changeType)))) {
+          _revokeMembership();
+        }
+      }),
+    );
     _events.add(AppEventBus.on<ChatExtendEvent>().listen(_onMembership));
   }
 
@@ -202,18 +213,22 @@ class _WebGroupComposerGateState extends State<WebGroupComposerGate> {
       return;
     }
     if (event.type == 'leave_group') {
-      _request++;
-      _permissionRevision++;
-      setState(() {
-        _left = true;
-        _loading = false;
-        _failed = false;
-        _member = null;
-      });
+      _revokeMembership();
     } else if (event.type == 'join_group') {
       setState(() => _left = false);
       unawaited(_refresh());
     }
+  }
+
+  void _revokeMembership() {
+    _request++;
+    _permissionRevision++;
+    setState(() {
+      _left = true;
+      _loading = false;
+      _failed = false;
+      _member = null;
+    });
   }
 
   Future<void> _refresh() async {

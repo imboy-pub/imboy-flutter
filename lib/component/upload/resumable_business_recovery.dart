@@ -1,15 +1,17 @@
 part of 'resumable_attachment_uploader.dart';
 
-String? chatRecoveryOrigin(String scope, Map<String, dynamic>? intent) =>
-    scope == 'c2c' && intent?['requires_recovery_confirmation'] == true
-    ? const AttachmentRecoveryOrigin(AttachmentRecoverySurface.directChat)
-          .encode()
-    : null;
+String? chatRecoveryOrigin(String scope, Map<String, dynamic>? intent) {
+  if (intent?['requires_recovery_confirmation'] != true) return null;
+  final surface = switch (scope) {
+    'c2c' => AttachmentRecoverySurface.directChat,
+    'group' => AttachmentRecoverySurface.groupChat,
+    _ => null,
+  };
+  return surface == null ? null : AttachmentRecoveryOrigin(surface).encode();
+}
 
-bool isDirectChatRecovery(AttachmentUploadTask row) =>
-    row.hasVerifiedLegacyDirectChatIdentity ||
-    AttachmentRecoveryOrigin.decode(row.recoveryOrigin)?.surface ==
-        AttachmentRecoverySurface.directChat;
+bool isExplicitChatRecovery(AttachmentUploadTask row) =>
+    row.hasVerifiedChatRecoveryIdentity;
 
 String? profileRecoveryCheckpoint(String? encodedOrigin) =>
     AttachmentRecoveryOrigin.decode(encodedOrigin)?.surface.profileField == null
@@ -39,7 +41,143 @@ bool _isPreDispatchIntent(Map<String, dynamic> intent) =>
     intent['state'] == 'outbox_ready' ||
     intent['state'] == 'dispatch_reserved_v2';
 
+enum RecoveredChatSendOutcome {
+  blocked,
+  permissionDenied,
+  scheduled,
+  committed;
+
+  bool get canPresent => this == scheduled || this == committed;
+}
+
 extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
+  Future<RecoveredChatSendOutcome> recoverBusinessOutbox(
+    String uid, {
+    String? anchorMsgId,
+    bool explicitChat = false,
+    MsgApi? resultApi,
+    Future<bool> Function()? verifyGroupSend,
+    Future<MessageModel> Function(Map<String, dynamic>, Message)?
+    prepareMessage,
+    void Function(String, String)? notifyRetry,
+    void Function(Message)? notifyEcho,
+  }) => _runOwned(uid, () async {
+    var outcome = RecoveredChatSendOutcome.blocked;
+    final verify = verifyGroupSend == null
+        ? null
+        : () async {
+            try {
+              final allowed = await verifyGroupSend();
+              if (!allowed) outcome = RecoveredChatSendOutcome.permissionDenied;
+              return allowed;
+            } on Object {
+              outcome = RecoveredChatSendOutcome.permissionDenied;
+              rethrow;
+            }
+          };
+    final seen = <String>{};
+    for (final row in await _repo.listBusinessPending(uid)) {
+      if (anchorMsgId != null && row.anchorMsgId != anchorMsgId) continue;
+      if (_usesBrowserMaterials && !await _browserOwnsBusinessRow(row, uid)) {
+        continue; // 未证明归属的旧/其他 endpoint 任务保持只读，不发消息。
+      }
+      _requireSession(uid);
+      if (row.hasUnverifiedChatRecoveryIdentity) {
+        continue;
+      }
+      if (row.anchorMsgId == null || !seen.add(row.anchorMsgId!)) continue;
+      final intent = jsonDecode(row.businessIntent!) as Map<String, dynamic>;
+      if (intent['author_id'] != uid ||
+          !{
+            'uploading',
+            'outbox_ready',
+            'dispatch_reserved_v2',
+          }.contains(intent['state'])) {
+        continue;
+      }
+      try {
+        if (verify != null && !await verify()) continue;
+        if (!await _allowLegacyChatDispatch(
+          row,
+          intent,
+          uid,
+          explicitChat && anchorMsgId == row.anchorMsgId,
+          resultApi,
+          verify,
+        )) {
+          continue;
+        }
+        if (intent['state'] == 'uploading' &&
+            isExplicitChatRecovery(row) &&
+            (!explicitChat || row.anchorMsgId != anchorMsgId)) {
+          continue;
+        }
+        MessageModel? queued;
+        Message? localMessage;
+        if (intent['state'] == 'uploading') {
+          final message =
+              ResumableAttachmentUploader.messageFromPendingTemplate(
+                await restoreMessageTemplate(row),
+              );
+          _requireSession(uid);
+          final model =
+              await (prepareMessage?.call(intent, message) ??
+                  const ChatNetworkService().prepareAttachmentOutboxMessage(
+                    type: intent['chat_type'].toString().toUpperCase(),
+                    conversationUk3: intent['conversation_uk3'].toString(),
+                    message: message,
+                    requireCurrent: () => _requireSession(uid),
+                    verifyDispatch: verify,
+                  ));
+          _requireSession(uid);
+          if (prepareMessage != null && verify != null && !await verify()) {
+            continue;
+          }
+          if (!await _repo.enqueueBusinessOutbox(
+            model,
+            userId: uid,
+            isCurrent: () => _isSessionCurrent(uid),
+            projectionTemplate: message.toJson(),
+            explicitChat: explicitChat,
+          )) {
+            continue;
+          }
+          queued = model;
+          localMessage = message;
+        }
+        _requireSession(uid);
+        try {
+          if (queued != null && localMessage != null) {
+            final echo = MessageModel.fromMessage(localMessage, currentUid: uid)
+              ..type = queued.type
+              ..toId = queued.toId
+              ..conversationUk3 = queued.conversationUk3
+              ..status = queued.status
+              ..e2ee = null;
+            final projected = await echo.toTypeMessage();
+            _requireSession(uid);
+            (notifyEcho ?? (m) => AppEventBus.fireData(m, 'Message'))(
+              projected,
+            );
+          }
+        } on Object {
+          debugPrint('[attachment_upload] local echo unavailable');
+        }
+        _requireSession(uid);
+        (notifyRetry ?? MessageRetry.instance.addToRetryQueue)(
+          row.anchorMsgId!,
+          intent['chat_type'].toString(),
+        );
+        outcome = RecoveredChatSendOutcome.scheduled;
+      } on Object {
+        debugPrint(
+          '[attachment_upload] business outbox blocked; original template retained',
+        );
+      }
+    }
+    return outcome;
+  });
+
   Future<Map<String, String>?> _loadMaterials(AttachmentUploadTask task) async {
     if (task.cipher == null) return null;
     final material = await _keys.read(task.keyRef ?? task.id);
@@ -70,19 +208,20 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     }
   }
 
-  Future<void> _reconcileLegacyDirectReservation(
+  Future<void> _reconcileLegacyChatReservation(
     AttachmentUploadTask task,
     Map<String, dynamic> intent,
     String uid,
     MsgApi? api,
   ) async {
-    if (!task.hasVerifiedLegacyDirectChatIdentity ||
+    if (!task.isLegacyChatIntent ||
+        !task.hasVerifiedChatRecoveryIdentity ||
         intent[AttachmentUploadTask.legacyDirectSendApproval] == true) {
       return;
     }
     final anchor = task.anchorMsgId!;
     final committed = await (api ?? MsgApi()).isCommitted(
-      chatType: 'c2c',
+      chatType: intent['chat_type'] as String,
       peerId: intent['peer_id'] as String,
       messageId: anchor,
     );
@@ -96,26 +235,28 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     }
   }
 
-  Future<bool> _allowLegacyDirectDispatch(
+  Future<bool> _allowLegacyChatDispatch(
     AttachmentUploadTask task,
     Map<String, dynamic> intent,
     String uid,
-    bool explicitDirectChat,
+    bool explicitChat,
     MsgApi? resultApi,
+    Future<bool> Function()? verifyGroupSend,
   ) async {
-    if (!task.isLegacyDirectChatIntent) return true;
-    if (!task.hasVerifiedLegacyDirectChatIdentity) return false;
+    if (!task.isLegacyChatIntent) return true;
+    if (!task.hasVerifiedChatRecoveryIdentity) return false;
     if (intent[AttachmentUploadTask.legacyDirectSendApproval] == true) {
       return true;
     }
-    if (!explicitDirectChat) return false;
+    if (!explicitChat) return false;
     if (intent['state'] == 'uploading') {
       return !await repo.legacyOutboxMayExist(task);
     }
     if (!_isPreDispatchIntent(intent)) return false;
     final anchor = task.anchorMsgId!;
     final peer = intent['peer_id'] as String;
-    final result = await (resultApi ?? MsgApi()).legacyDirectDispatchResult(
+    final result = await (resultApi ?? MsgApi()).legacyAttachmentDispatchResult(
+      chatType: intent['chat_type'] as String,
       peerId: peer,
       messageId: anchor,
       requireCurrent: () => _requireSession(uid),
@@ -130,7 +271,8 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
       return false;
     }
     return result == 'unknown' &&
-        await repo.authorizeLegacyDirectOutbox(
+        (verifyGroupSend == null || await verifyGroupSend()) &&
+        await repo.authorizeLegacyChatOutbox(
           anchor,
           uid,
           peer,
@@ -141,66 +283,85 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
   Future<List<AttachmentUploadTask>> _resumableRows(
     String userId,
     String? anchor,
-    bool explicitDirectChat,
+    bool explicitChat,
   ) async {
     return (await repo.listResumable(userId)).where((row) {
       if (anchor != null && row.anchorMsgId != anchor) return false;
-      if (row.recoveryOrigin == null && !row.isLegacyDirectChatIntent) {
+      if (row.recoveryOrigin == null && !row.isLegacyChatIntent) {
         return true;
       }
-      return explicitDirectChat && anchor != null && isDirectChatRecovery(row);
+      return explicitChat && anchor != null && isExplicitChatRecovery(row);
     }).toList();
   }
 
-  Future<List<String>> resumeSelectedDirectChat(
+  Future<List<AttachmentUploadTask>> _selectedChatRows(
     String uid,
     String anchor,
+    String conversationUk3,
   ) async {
     _requireSession(uid);
-    final group = await repo.findByAnchor(anchor, uid);
+    final rows = await repo.findByAnchor(anchor, uid);
     _requireSession(uid);
-    if (group.isEmpty || group.any((row) => !isDirectChatRecovery(row))) {
-      throw StateError('direct chat upload source changed');
+    if (rows.isEmpty ||
+        rows.any(
+          (row) =>
+              !isExplicitChatRecovery(row) ||
+              (jsonDecode(row.businessIntent!) as Map)['conversation_uk3'] !=
+                  conversationUk3,
+        )) {
+      throw StateError('chat upload source changed');
     }
+    return rows;
+  }
+
+  Future<List<String>> resumeSelectedChatAttachment(
+    String uid,
+    String anchor,
+    String conversationUk3,
+  ) async {
+    final group = await _selectedChatRows(uid, anchor, conversationUk3);
     return _withBusinessAttachments(
       uid,
       group.map((row) => row.id),
-      () => resumeAll(uid, anchorMsgId: anchor, explicitDirectChat: true),
+      () => resumeAll(uid, anchorMsgId: anchor, explicitChat: true),
     );
   }
 
-  Future<bool> submitSelectedDirectChat(String uid, String anchor) async {
-    _requireSession(uid);
-    final group = await repo.findByAnchor(anchor, uid);
-    _requireSession(uid);
-    if (group.isEmpty ||
-        group.any(
-          (row) =>
-              !isDirectChatRecovery(row) ||
-              row.stage != AttachmentUploadStage.confirmed,
-        )) {
-      return false;
+  Future<RecoveredChatSendOutcome> submitSelectedChatAttachment(
+    String uid,
+    String anchor,
+    String conversationUk3, {
+    Future<bool> Function()? verifyGroupSend,
+    void Function(String, String)? notifyRetry,
+  }) async {
+    final group = await _selectedChatRows(uid, anchor, conversationUk3);
+    if (group.any((row) => row.stage != AttachmentUploadStage.confirmed)) {
+      return RecoveredChatSendOutcome.blocked;
     }
     return _withBusinessAttachments(uid, group.map((row) => row.id), () async {
-      await recoverBusinessOutbox(
+      if (group.first.scope == 'group' && verifyGroupSend == null) {
+        return RecoveredChatSendOutcome.permissionDenied;
+      }
+      final outcome = await recoverBusinessOutbox(
         uid,
         anchorMsgId: anchor,
-        explicitDirectChat: true,
+        explicitChat: true,
+        verifyGroupSend: verifyGroupSend,
+        notifyRetry: notifyRetry,
       );
-      final current = await repo.findByAnchor(anchor, uid);
-      _requireSession(uid);
-      return current.length == group.length &&
-          current.every((row) {
-            final intent = jsonDecode(row.businessIntent!) as Map;
-            if (intent['state'] == 'committed') return true;
-            return {
-                  'outbox_ready',
-                  'dispatch_reserved_v2',
-                }.contains(intent['state']) &&
-                (!row.isLegacyDirectChatIntent ||
-                    intent[AttachmentUploadTask.legacyDirectSendApproval] ==
-                        true);
-          });
+      final current = await _selectedChatRows(uid, anchor, conversationUk3);
+      final selectedIds = group.map((row) => row.id).toSet();
+      if (current.length != selectedIds.length ||
+          current.any((row) => !selectedIds.contains(row.id))) {
+        return RecoveredChatSendOutcome.blocked;
+      }
+      if (current.every(
+        (row) =>
+            (jsonDecode(row.businessIntent!) as Map)['state'] == 'committed',
+      )) {
+        return RecoveredChatSendOutcome.committed;
+      }
+      return outcome;
     });
   }
 
@@ -293,7 +454,8 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
         AttachmentRecoverySurface.momentCreate =>
           mime.startsWith('image/') || mime.startsWith('video/'),
         AttachmentRecoverySurface.channelPublish => mime.isNotEmpty,
-        AttachmentRecoverySurface.directChat => false,
+        AttachmentRecoverySurface.directChat ||
+        AttachmentRecoverySurface.groupChat => false,
       };
 
   Future<Uint8List?> _verifiedRecoveryBytes(

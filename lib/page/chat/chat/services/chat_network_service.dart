@@ -511,13 +511,24 @@ class ChatNetworkService {
     required String type,
     required String conversationUk3,
     required Message message,
+    void Function()? requireCurrent,
+    Future<bool> Function()? verifyDispatch,
   }) async {
     final owner = UserRepoLocal.to;
     final uid = owner.currentUid;
     final generation = owner.sessionGeneration;
+    requireCurrent?.call();
     if (message.authorId != uid) {
       throw const E2eeSecurityException('outbound_session_changed');
     }
+    Future<void> verifySend() async {
+      if (verifyDispatch != null && !await verifyDispatch()) {
+        throw StateError('group attachment send permission denied');
+      }
+      _requireOutboundSession(uid, generation);
+      requireCurrent?.call();
+    }
+
     final obj = getMsgFromTMsg(type, conversationUk3, message);
     final required = await _shouldEncryptOutbound(
       chatType: type,
@@ -526,6 +537,7 @@ class ChatNetworkService {
       interactiveConfirm: false,
     );
     _requireOutboundSession(uid, generation);
+    requireCurrent?.call();
     if (!required) {
       // 终检用 bundle 感知谓词（A4FIX F3）：chat_history_bundle 的
       // descriptor 嵌在 entries[].payload 内，顶层检测不可见。
@@ -535,13 +547,16 @@ class ChatNetworkService {
       )) {
         throw const E2eeSecurityException('encryption_required_not_applied');
       }
+      if (verifyDispatch != null) await verifySend();
       return obj;
     }
     final db = await SqliteService.to.db;
+    requireCurrent?.call();
     if (db == null) throw StateError('outbox database unavailable');
     final store = CryptoStore(db);
     await store.ensureSchema();
     final cached = await store.getOutboxEntry(obj.id);
+    requireCurrent?.call();
     if (cached != null && cached['status'] != 'pending') {
       throw StateError('outbox already acknowledged');
     }
@@ -558,6 +573,7 @@ class ChatNetworkService {
           : jsonDecode(cached['payload'] as String) as Map<String, dynamic>,
     );
     _requireOutboundSession(uid, generation);
+    requireCurrent?.call();
     final metadata = Map<String, dynamic>.from(encrypted['e2ee'] as Map);
     if (metadata.isEmpty ||
         metadata['meta_version'] != 3 ||
@@ -570,10 +586,12 @@ class ChatNetworkService {
       throw const E2eeSecurityException('encryption_required_not_applied');
     }
     _validateAttachmentOutboxIdentity(obj, metadata, uid);
+    if (verifyDispatch != null) await verifySend();
     if (cached == null) {
       await store.insertOutbox(id: obj.id, payload: jsonEncode(encrypted));
     }
     _requireOutboundSession(uid, generation);
+    requireCurrent?.call();
     obj.payload = encrypted['payload'];
     obj.e2ee = metadata;
     obj.senderDid = deviceId;

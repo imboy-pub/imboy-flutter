@@ -3,7 +3,7 @@
 /// 负责处理所有附件相关的上传、选择和消息创建逻辑
 library;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show StreamSubscription, unawaited;
 import 'dart:convert' show jsonDecode;
 import 'dart:io';
 import 'dart:typed_data';
@@ -39,6 +39,7 @@ import 'package:imboy/service/e2ee_service.dart';
 import 'package:imboy/service/group_session_service.dart';
 import 'package:imboy/store/api/attachment_api.dart';
 import 'package:imboy/store/api/msg_api.dart';
+import 'package:imboy/store/api/group_api.dart';
 import 'package:imboy/component/upload/resumable_attachment_uploader.dart';
 import 'package:imboy/store/repository/attachment_upload_task_repo_sqlite.dart';
 import 'package:imboy/store/model/entity_image.dart';
@@ -49,6 +50,9 @@ import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/config/env.dart';
 import 'package:imboy/config/init.dart' show currentEnv;
 import 'package:imboy/service/account_local_task_registry.dart';
+import 'package:imboy/service/event_bus.dart';
+import 'package:imboy/service/events/common_events.dart'
+    show GroupMemberUpdateEvent;
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/model/user_collect_model.dart';
@@ -101,6 +105,7 @@ class ChatAttachmentHandler {
     this.currentUserOverride,
     this.ownerGeneration,
     this.isMutedCheck,
+    this.checkRecoveredGroupSend,
     this.sealRollout = kAttachmentSealRolloutEnabled,
     this.browserMaterialStore,
     this.cancelToken,
@@ -129,6 +134,7 @@ class ChatAttachmentHandler {
 
   /// 禁言检查回调 (C13)
   final bool Function()? isMutedCheck;
+  final Future<bool> Function()? checkRecoveredGroupSend;
 
   /// 是否启用阅后即焚
   final bool burnEnabled;
@@ -153,28 +159,36 @@ class ChatAttachmentHandler {
   final void Function(String)? onUploadAnchor;
   final bool showProgress;
 
-  ResumableAttachmentUploader _uploader() => ResumableAttachmentUploader(
+  ResumableAttachmentUploader _uploader({
+    void Function()? checkTarget,
+    bool requireSendPermission = false,
+  }) => ResumableAttachmentUploader(
     repo: browserMaterialStore?.repo,
     browserMaterialStore: browserMaterialStore,
     cancelToken: cancelToken,
-    requireCurrent: requireCurrent,
+    requireCurrent: () {
+      requireCurrent?.call();
+      checkTarget?.call();
+      if (requireSendPermission && !_canSendRecoveredUpload) {
+        throw StateError('chat attachment send permission changed');
+      }
+    },
   );
+
+  bool get _canSendRecoveredUpload => isMutedCheck?.call() != true;
 
   /// Reconcile the original upload identity; retry never creates a new UUID.
   Future<bool> recoverUpload(String anchor) async {
+    if (type != 'C2C') return false;
     requireCurrent?.call();
     final uid = UserRepoLocal.to.currentUid;
     final uploader = _uploader();
-    await uploader.resumeAll(
-      uid,
-      anchorMsgId: anchor,
-      explicitDirectChat: true,
-    );
+    await uploader.resumeAll(uid, anchorMsgId: anchor, explicitChat: true);
     requireCurrent?.call();
     await uploader.recoverBusinessOutbox(
       uid,
       anchorMsgId: anchor,
-      explicitDirectChat: true,
+      explicitChat: true,
     );
     requireCurrent?.call();
     final rows = await uploader.repo.findByAnchor(anchor, uid);
@@ -290,7 +304,8 @@ class ChatAttachmentHandler {
       'chat_type': type.toLowerCase(),
       'conversation_uk3': conversationUk3,
       'state': 'uploading',
-      if (type == 'C2C') 'requires_recovery_confirmation': true,
+      if (type == 'C2C' || type == 'C2G')
+        'requires_recovery_confirmation': true,
       'created_at': DateTime.now().toUtc().millisecondsSinceEpoch,
       'burn': burnEnabled,
       'burn_after_ms': burnAfterMs,

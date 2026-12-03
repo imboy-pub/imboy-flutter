@@ -10,6 +10,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show MethodChannel;
+import 'package:imboy/component/http/http_client.dart' as app_http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/web_shell/web_attachment_input.dart';
@@ -56,6 +58,7 @@ import 'package:imboy/store/repository/attachment_upload_task_repo_sqlite.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+part 'attachment_chat_recovery_cases.dart';
 part 'attachment_upload_cleanup_test_cases.dart';
 part 'attachment_browser_material_test_cases.dart';
 part 'attachment_upload_recovery_inventory_cases.dart';
@@ -181,15 +184,18 @@ Future<Database> _openDb([String path = inMemoryDatabasePath]) async {
   return db;
 }
 
-Future<void> _createMessageOutboxTables(Database db) async {
+Future<void> _createMessageOutboxTables(
+  Database db, {
+  String table = 'msg_c2c',
+}) async {
   await db.execute(
-    'CREATE TABLE msg_c2c (auto_id INTEGER PRIMARY KEY AUTOINCREMENT,'
+    'CREATE TABLE $table (auto_id INTEGER PRIMARY KEY AUTOINCREMENT,'
     'id TEXT UNIQUE, type TEXT, from_id INTEGER, to_id INTEGER, payload TEXT,'
     'created_at INTEGER, is_author INTEGER, status INTEGER, conversation_uk3 TEXT,'
     'topic_id INTEGER, msg_type TEXT, action TEXT, e2ee TEXT, sender_did TEXT)',
   );
   await db.execute(
-    'CREATE TABLE msg_c2c_fts (id TEXT, conversation_uk3 TEXT, text_content TEXT)',
+    'CREATE TABLE ${table}_fts (id TEXT, conversation_uk3 TEXT, text_content TEXT)',
   );
 }
 

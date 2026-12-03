@@ -444,7 +444,7 @@ class AttachmentUploadTaskRepo {
     required String userId,
     required bool Function() isCurrent,
     Map<String, dynamic>? projectionTemplate,
-    bool explicitDirectChat = false,
+    bool explicitChat = false,
   }) async {
     final encrypted = message.e2ee != null && message.e2ee!.isNotEmpty;
     if (message.fromId.toString() != userId ||
@@ -478,11 +478,16 @@ class AttachmentUploadTaskRepo {
           )
           .toList();
       final approveLegacy =
-          explicitDirectChat &&
+          explicitChat &&
           intents.every((intent) => intent['state'] == 'uploading');
       if (managed.any(
-        (row) => !_legacyDirectCanDispatch(row, allowApproval: approveLegacy),
+        (row) => !_legacyChatCanDispatch(row, allowApproval: approveLegacy),
       )) {
+        return false;
+      }
+      if (!explicitChat &&
+          managed.any((row) => row['scope'] == 'group') &&
+          intents.any((intent) => intent['state'] == 'uploading')) {
         return false;
       }
       final existing = await txn.query(
@@ -512,7 +517,11 @@ class AttachmentUploadTaskRepo {
             (i) =>
                 i['author_id'] != userId ||
                 i['peer_id'].toString() != message.toId.toString() ||
-                i['chat_type'].toString().toUpperCase() != message.type,
+                i['chat_type'].toString().toUpperCase() != message.type ||
+                (message.type == 'C2G' &&
+                    (i['message_id'] != message.id ||
+                        i['conversation_uk3'] != message.conversationUk3 ||
+                        i['expected_objects'] != managed.length)),
           )) {
         throw StateError('outbox upload group identity mismatch');
       }
@@ -527,7 +536,7 @@ class AttachmentUploadTaskRepo {
               'state': 'outbox_ready',
               if (approveLegacy &&
                   AttachmentUploadTask.fromMap(managed[index])
-                      .isLegacyDirectChatIntent)
+                      .isLegacyChatIntent)
                 AttachmentUploadTask.legacyDirectSendApproval: true,
               'message': intents[index]['message_template'],
               if (encrypted && projectionTemplate != null)
@@ -635,7 +644,7 @@ class AttachmentUploadTaskRepo {
         if (!isCurrent()) throw StateError('outbox account changed');
         return true;
       }
-      if (managed.any((row) => !_legacyDirectCanDispatch(row))) return false;
+      if (managed.any((row) => !_legacyChatCanDispatch(row))) return false;
       final intents = managed
           .map(
             (r) =>
@@ -713,7 +722,7 @@ class AttachmentUploadTaskRepo {
         if (!isCurrent()) throw StateError('outbox account changed');
         return true;
       }
-      if (managed.any((row) => !_legacyDirectCanDispatch(row))) return false;
+      if (managed.any((row) => !_legacyChatCanDispatch(row))) return false;
       final intents = managed
           .map(
             (row) =>

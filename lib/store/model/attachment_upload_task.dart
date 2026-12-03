@@ -1,7 +1,10 @@
 import 'dart:convert';
 
 import 'package:imboy/service/e2ee/attachment_conversation_ref.dart';
+import 'package:imboy/store/model/channel_decimal_id.dart';
 import 'package:imboy/utils/conversation_uk3_generator.dart';
+
+import 'attachment_recovery_origin.dart';
 
 /// 附件上传任务的持久化阶段（W5-01 / AC08）。
 ///
@@ -110,17 +113,40 @@ class AttachmentUploadTask {
     updatedAt: updatedAt ?? this.updatedAt,
   );
 
-  /// V40 persisted the sender, conversation and message identity without an origin.
   bool get isLegacyDirectChatIntent =>
       recoveryOrigin == null && scope == 'c2c' && businessIntent != null;
 
+  bool get isLegacyChatIntent =>
+      isLegacyDirectChatIntent ||
+      (recoveryOrigin == null && scope == 'group' && businessIntent != null);
+
   static const legacyDirectSendApproval = 'legacy_direct_send_approved_v1';
 
-  bool get hasVerifiedLegacyDirectChatIdentity {
-    if (!isLegacyDirectChatIntent ||
+  bool get hasVerifiedLegacyDirectChatIdentity =>
+      isLegacyDirectChatIntent && hasVerifiedChatRecoveryIdentity;
+
+  bool get hasUnverifiedChatRecoveryIdentity =>
+      (isLegacyChatIntent || (scope == 'group' && businessIntent != null)) &&
+      !hasVerifiedChatRecoveryIdentity;
+
+  bool get hasVerifiedChatRecoveryIdentity {
+    final chatType = switch (scope) {
+      'c2c' => 'c2c',
+      'group' => 'c2g',
+      _ => null,
+    };
+    if (chatType == null ||
         userId.isEmpty ||
-        anchorMsgId == null ||
-        anchorMsgId!.isEmpty) {
+        anchorMsgId?.isNotEmpty != true ||
+        businessIntent == null) {
+      return false;
+    }
+    final expectedSurface = scope == 'group'
+        ? AttachmentRecoverySurface.groupChat
+        : AttachmentRecoverySurface.directChat;
+    if (recoveryOrigin != null &&
+        AttachmentRecoveryOrigin.decode(recoveryOrigin)?.surface !=
+            expectedSurface) {
       return false;
     }
     try {
@@ -128,15 +154,22 @@ class AttachmentUploadTask {
       if (intent is! Map ||
           intent['author_id'] != userId ||
           intent['message_id'] != anchorMsgId ||
-          intent['chat_type'] != 'c2c') {
+          intent['chat_type'] != chatType) {
         return false;
       }
       final peer = intent['peer_id'];
-      if (peer is! String || peer.isEmpty) return false;
-      return scopeRef == AttachmentConversationRef.c2cKey(userId, peer) &&
+      if (peer is! String ||
+          peer.isEmpty ||
+          (scope == 'group' && channelDecimalId(peer) != peer)) {
+        return false;
+      }
+      final ref = scope == 'group'
+          ? peer
+          : AttachmentConversationRef.c2cKey(userId, peer);
+      return scopeRef == ref &&
           intent['conversation_uk3'] ==
-              ConversationUk3Generator.generate(
-                type: 'C2C',
+              ConversationUk3Generator.generateSmart(
+                type: chatType.toUpperCase(),
                 currentUserId: userId,
                 peerId: peer,
               );

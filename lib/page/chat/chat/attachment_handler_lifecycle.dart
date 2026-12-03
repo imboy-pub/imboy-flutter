@@ -5,14 +5,15 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
   Future<void> _recoverPendingMessages({BuildContext? context}) async {
     final actor = UserRepoLocal.to;
     final uid = actor.currentUid;
-    final generation = actor.sessionGeneration;
+    final generation = ownerGeneration ?? actor.sessionGeneration;
+    if (!actor.isCurrentSession(generation)) return;
     await ResumableAttachmentUploader.recoverCurrentSession();
     if (!actor.isCurrentSession(generation)) return;
     final uploader = ResumableAttachmentUploader();
 
     if (context != null &&
         context.mounted &&
-        _offerSelectedDirectUpload(context, generation)) {
+        _offerSelectedChatUpload(context, generation)) {
       return;
     }
 
@@ -27,7 +28,7 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
       }
       if (!actor.isCurrentSession(generation) || !context.mounted) return;
       final otherSurfaces = recoveryRows.where((row) {
-        if (isDirectChatRecovery(row)) return true;
+        if (isExplicitChatRecovery(row)) return true;
         final raw = row.businessIntent;
         if (raw == null) return true;
         try {
@@ -56,7 +57,7 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
     final seen = <String>{};
     for (final row in await uploader.repo.listBusinessPending(uid)) {
       if (!actor.isCurrentSession(generation)) return;
-      if (isDirectChatRecovery(row) ||
+      if (isExplicitChatRecovery(row) ||
           row.anchorMsgId == null ||
           !seen.add(row.anchorMsgId!)) {
         continue;
@@ -217,11 +218,11 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
         return _presentPersisted(message, uid, generation);
       }
       if (tasks.isNotEmpty) {
-        final uploader = _uploader();
+        final uploader = _uploader(requireSendPermission: true);
         await uploader.recoverBusinessOutbox(
           uid,
           anchorMsgId: message.id,
-          explicitDirectChat: true,
+          explicitChat: true,
         );
         final refreshed = await uploader.repo.findByAnchor(message.id, uid);
         final ready =

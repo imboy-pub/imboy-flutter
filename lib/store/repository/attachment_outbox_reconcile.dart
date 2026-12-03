@@ -29,7 +29,9 @@ extension _AttachmentOutboxReconcile on AttachmentUploadTaskRepo {
         ) as Map<String, dynamic>;
         final type = intent['chat_type']?.toString().toUpperCase();
         final task = AttachmentUploadTask.fromMap(row);
-        if (task.hasVerifiedLegacyDirectChatIdentity) {
+        final legacy = task.isLegacyChatIntent;
+        if (legacy && !task.hasVerifiedChatRecoveryIdentity) return false;
+        if (legacy) {
           final peer = intent['peer_id'] as String;
           final uk3 = intent['conversation_uk3'] as String;
           if (legacyPeer != null && (legacyPeer != peer || legacyUk3 != uk3)) {
@@ -46,10 +48,7 @@ extension _AttachmentOutboxReconcile on AttachmentUploadTaskRepo {
               'dispatch_intent',
               'commit_unknown',
               'committed',
-              if (task.hasVerifiedLegacyDirectChatIdentity) ...{
-                'outbox_ready',
-                'dispatch_reserved_v2',
-              },
+              if (legacy) ...{'outbox_ready', 'dispatch_reserved_v2'},
             }.contains(intent['state'])) {
           return false;
         }

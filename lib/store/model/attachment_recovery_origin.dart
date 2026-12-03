@@ -10,12 +10,14 @@ enum AttachmentRecoverySurface {
   channelEdit,
   momentCreate,
   directChat,
+  groupChat,
   profileAvatar,
   profileBackground;
 
   String get scope => switch (this) {
     momentCreate => 'moment',
     directChat => 'c2c',
+    groupChat => 'group',
     profileAvatar || profileBackground => 'public',
     _ => 'channel',
   };

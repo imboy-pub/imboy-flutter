@@ -25,13 +25,14 @@ class MsgApi extends HttpClient {
 
   /// The caller must still verify that a local reservation never began I/O.
   /// An unusable response is distinct from an exact response of `unknown`.
-  Future<String?> legacyDirectDispatchResult({
+  Future<String?> legacyAttachmentDispatchResult({
+    required String chatType,
     required String peerId,
     required String messageId,
     required void Function() requireCurrent,
   }) async {
     final result = await _messageResult(
-      chatType: 'c2c',
+      chatType: chatType,
       peerId: peerId,
       messageId: messageId,
       requireCurrent: requireCurrent,

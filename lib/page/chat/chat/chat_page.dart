@@ -590,6 +590,7 @@ class ChatPageState extends ConsumerState<ChatPage>
         onMessageCreated: _addMessage,
         onMessagePersisted: _presentPersistedAttachment,
         isMutedCheck: () => _isMuted,
+        checkRecoveredGroupSend: _canSendRecoveredGroupAttachment,
       );
 
       if (!context.mounted) return;
@@ -611,6 +612,20 @@ class ChatPageState extends ConsumerState<ChatPage>
     } catch (e) {
       iPrint('[chat_page] block error: $e');
     }
+  }
+
+  Future<bool> _canSendRecoveredGroupAttachment() async {
+    if (!_locationIsCurrent || _isMuted) return false;
+    final uid = _locationSession.uid;
+    final gid = widget.peerId;
+    final member = await GroupMemberRepo().findByUserId(gid, uid);
+    if (!_locationIsCurrent || widget.peerId != gid || _isMuted) return false;
+    return member == null ||
+        (member.groupId == gid &&
+            member.userId == uid &&
+            member.status == 1 &&
+            member.muteUntilMs != 0 &&
+            !member.isMuted());
   }
 
   /// 防截屏（FLAG_SECURE）只有 Android 侧有原生实现（MainActivity.kt），

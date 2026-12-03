@@ -88,11 +88,7 @@ LegacyUploadRecoveryEntry legacyUploadRecoveryEntryFor(
         ? task.anchorMsgId!
         : intent?['message_id']?.toString() ?? '';
     final query = <String, String>{'type': chatType.toUpperCase()};
-    final requiresConfirmation =
-        chatType == 'c2c' &&
-        (task.hasVerifiedLegacyDirectChatIdentity ||
-            AttachmentRecoveryOrigin.decode(task.recoveryOrigin)?.surface ==
-                AttachmentRecoverySurface.directChat);
+    final requiresConfirmation = task.hasVerifiedChatRecoveryIdentity;
     if (requiresConfirmation) {
       if (task.stage != AttachmentUploadStage.abandoned) {
         query['upload_recovery_task'] = task.id;
@@ -396,3 +392,27 @@ Future<void> showLegacyUploadRecovery(
     if (context.mounted) AppLoading.showError(t.common.uploadFailed);
   }
 }
+
+Future<bool> confirmChatAttachmentAction(
+  BuildContext context,
+  String label,
+  String name,
+) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(label),
+        content: Text(name),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(context.t.common.buttonCancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(label),
+          ),
+        ],
+      ),
+    ) ??
+    false;
