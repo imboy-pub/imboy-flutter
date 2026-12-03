@@ -3998,6 +3998,14 @@ void main() {
             ? AttachmentUploadStage.abandoned
             : AttachmentUploadStage.putDone,
       );
+      if (failure == 'terminal') {
+        expect(blocked.lastError, 'upload session rejected; new task required');
+        final recovery = await repo.listRecoveryRequired(_uidA);
+        final retained = recovery.singleWhere((row) => row.id == blocked.id);
+        expect(retained.stage, AttachmentUploadStage.abandoned);
+        expect(retained.objectKey, f.objectKey);
+        expect(await repo.listRecoveryRequired(_uidB), isEmpty);
+      }
       seen.clear();
       await restarted().resumeAll(
         _uidA,

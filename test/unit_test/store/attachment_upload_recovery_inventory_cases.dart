@@ -76,6 +76,12 @@ void _registerRecoveryInventoryTests(
           objectKey: '',
         )).copyWith(lastError: 'upload cache lost; new task and key required'),
         (await _seedRow(
+          'recover-rejected-session',
+          uid: _uidA,
+          stage: AttachmentUploadStage.abandoned,
+          objectKey: 'rejected-session-object',
+        )).copyWith(lastError: 'upload session rejected; new task required'),
+        (await _seedRow(
           'recover-done',
           uid: _uidA,
           stage: AttachmentUploadStage.confirmed,
@@ -93,7 +99,12 @@ void _registerRecoveryInventoryTests(
       }
       expect(
         (await repo.listRecoveryRequired(_uidA)).map((row) => row.id).toSet(),
-        {'recover-channel', 'recover-chat', 'recover-abandoned'},
+        {
+          'recover-channel',
+          'recover-chat',
+          'recover-abandoned',
+          'recover-rejected-session',
+        },
       );
     },
   );

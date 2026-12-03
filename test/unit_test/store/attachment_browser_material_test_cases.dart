@@ -283,6 +283,44 @@ void _registerBrowserMaterialTests(
     );
   });
 
+  test(
+    'browser terminal session remains in the owning recovery inbox',
+    () async {
+      final events = <String>[];
+      await expectLater(
+        prepare(
+          uploader(session: session(events, killGrant: true)),
+          only: false,
+        ),
+        throwsA(isA<_KillSignal>()),
+      );
+      final repo = repository();
+      final original = (await repo.find(id))!;
+      expect(original.objectKey, objectKey);
+      events.clear();
+      final restarted = uploader(
+        session: (path, {body}) async {
+          events.add(path.split('/').last);
+          expect(body?['object_key'], objectKey);
+          return IMBoyHttpResponse.success({
+            'state': 'DELETED',
+            'object_key': objectKey,
+          });
+        },
+      );
+      expect(await restarted.resumeAll(_uidA), isEmpty);
+      expect(events, ['status']);
+      final retained = (await repo.listRecoveryRequired(_uidA)).single;
+      expect(retained.id, original.id);
+      expect(retained.objectKey, original.objectKey);
+      expect(retained.stage, AttachmentUploadStage.abandoned);
+      expect(retained.lastError, 'upload session rejected; new task required');
+      expect(await repo.listRecoveryRequired(_uidB), isEmpty);
+      expect(await restarted.resumeAll(_uidA), isEmpty);
+      expect(events, ['status']);
+    },
+  );
+
   test('unknown or foreign owner is not queried or mutated during Browser recovery', () async {
     final owner = List.filled(64, 'b').join();
     final row = (await _seedRow(

@@ -570,6 +570,51 @@ void main() {
     timeout: const Timeout(Duration(seconds: 90)),
   );
 
+  testWidgets(
+    'terminal browser upload remains visible after reopening SQLite',
+    (tester) async {
+      await tester.runAsync(() async {
+        final f = await _open();
+        try {
+          await expectLater(
+            f.start(f.uploader(bound: f.store())),
+            throwsA(isA<_BeforePut>()),
+          );
+          final original = (await f.repo.find(_id))!;
+          f.events.clear();
+          final restarted = f.uploader(
+            bound: f.store(),
+            control: (path, {body}) async {
+              f.events.add(path.split('/').last);
+              expect(body?['object_key'], original.objectKey);
+              return IMBoyHttpResponse.success({
+                'state': 'DELETED',
+                'object_key': original.objectKey,
+              });
+            },
+          );
+          expect(await restarted.resumeAll(f.uid), isEmpty);
+          expect(f.events, ['status']);
+          await SqliteService.to.close();
+          await f.store().ensureDurable();
+          final retained = (await f.repo.listRecoveryRequired(f.uid)).single;
+          expect(retained.id, original.id);
+          expect(retained.objectKey, original.objectKey);
+          expect(retained.stage, AttachmentUploadStage.abandoned);
+          expect(
+            retained.lastError,
+            'upload session rejected; new task required',
+          );
+          expect(await f.uploader(bound: f.store()).resumeAll(f.uid), isEmpty);
+          expect(f.events, ['status']);
+        } finally {
+          await _close(f);
+        }
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+
   testWidgets('real bridge bound Web materials and direct/outbox gates', (
     tester,
   ) async {
