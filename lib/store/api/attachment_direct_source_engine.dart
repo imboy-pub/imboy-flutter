@@ -17,6 +17,7 @@ Future<DirectUploadResult> _uploadDirectSource(
   DirectSessionFn? sessionFn,
   CancelToken? cancelToken,
   DirectSourcePutFn? putFn,
+  bool allowAutomaticRetries = true,
   void Function(int sent, int total)? onProgress,
   Future<void> Function(DirectCheckpoint event)? checkpoint,
 }) async {
@@ -107,7 +108,10 @@ Future<DirectUploadResult> _uploadDirectSource(
 
   // 3..N grant → 流式 PUT → finalize；失败/隔离只能 renew 新 attempt。
   int attemptId = 0;
-  for (int round = 1; round <= DirectAttachmentApi.maxAttempts; round++) {
+  // Recoverable business drafts keep the remaining server attempts for
+  // explicit retries after the user can restore network connectivity.
+  final attempts = allowAutomaticRetries ? DirectAttachmentApi.maxAttempts : 1;
+  for (int round = 1; round <= attempts; round++) {
     final IMBoyHttpResponse grantResp = round == 1
         ? await session(
             'grant',
@@ -182,7 +186,7 @@ Future<DirectUploadResult> _uploadDirectSource(
       // 普通 PUT 失败（网络/5xx）：该 attempt 已 dispatch、无 closed 证据，
       // 不得 finalize 它；URL 是单次授权，重放同一 URL 无意义（I05）——
       // 直接 renew 新 attempt。预算由服务端 23514 硬门兜底。
-      putFailed = round != DirectAttachmentApi.maxAttempts;
+      putFailed = round != attempts;
       if (!putFailed) rethrow;
     }
     if (cancelled) {
@@ -234,7 +238,7 @@ Future<DirectUploadResult> _uploadDirectSource(
     // 非确认信封：rejected（可重试新 attempt）或预算耗尽（40904 上抛）。
     final int code = fin.code;
     final bool retryable = code == 409; // 409 attempt_rejected/illegal_state
-    if (!retryable || round == DirectAttachmentApi.maxAttempts) {
+    if (!retryable || round == attempts) {
       throw Exception('direct finalize 失败: code=$code msg=${fin.msg}');
     }
   }
@@ -308,13 +312,16 @@ Future<DirectUploadResult> _resumeDirectSource({
   }
   final int used = DirectAttachmentApi.attemptCount(st.payload);
   if (used >= DirectAttachmentApi.maxAttempts) {
-    throw StateError('direct attempt budget exhausted (remote)');
+    throw DirectAttemptBudgetExhausted();
   }
   final IMBoyHttpResponse renew = await session(
     'renew',
     body: <String, dynamic>{'object_key': objectKey, 'sha256': sha256Hex},
   );
   if (!renew.ok) {
+    if (renew.msg == 'attempt_budget_exhausted') {
+      throw DirectAttemptBudgetExhausted();
+    }
     throw Exception('direct renew 失败: code=${renew.code} msg=${renew.msg}');
   }
   final confirmed = await _finishIfConfirmedDirect(

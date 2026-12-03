@@ -5180,6 +5180,18 @@ class Translations$common$zh_CN {
 
 	/// zh-CN: '文本超过64 KiB，请修改后重试'
 	String get textTooLarge => '文本超过64 KiB，请修改后重试';
+
+	/// zh-CN: '无法恢复原附件，原任务已保留。'
+	String get attachmentRecoveryUnavailable => '无法恢复原附件，原任务已保留。';
+
+	/// zh-CN: '恢复所选附件'
+	String get attachmentRecoveryContinue => '恢复所选附件';
+
+	/// zh-CN: '提交结果待确认，请返回原页面核对。'
+	String get attachmentRecoveryCheckSubmission => '提交结果待确认，请返回原页面核对。';
+
+	/// zh-CN: '请返回原页面重新选择文件，发起新上传。'
+	String get attachmentRecoveryReselect => '请返回原页面重新选择文件，发起新上传。';
 }
 
 // Path: complaint
@@ -12944,6 +12956,10 @@ extension on Translations {
 			'common.webReadOnlySettingsHint' => 'Web 端仅供查看，请在 App 中修改。',
 			'common.legacyUploadCheckLocal' => '检查本地发送状态',
 			'common.textTooLarge' => '文本超过64 KiB，请修改后重试',
+			'common.attachmentRecoveryUnavailable' => '无法恢复原附件，原任务已保留。',
+			'common.attachmentRecoveryContinue' => '恢复所选附件',
+			'common.attachmentRecoveryCheckSubmission' => '提交结果待确认，请返回原页面核对。',
+			'common.attachmentRecoveryReselect' => '请返回原页面重新选择文件，发起新上传。',
 			'complaint.complaint' => '投诉',
 			'complaint.e2eeConsentTitle' => '提交加密消息证据',
 			'complaint.e2eeConsentBody' => '该消息为端到端加密消息，服务器无法查看其内容。提交内容摘录会将你选择的消息明文随工单披露给审核员用于核实举报。是否同意提交？',
@@ -13293,12 +13309,12 @@ extension on Translations {
 			'group.groupMembers' => '群成员',
 			'group.groupName' => '群聊名称',
 			'group.mutualGroupsWithHer' => '我和他的共同群聊',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupOwner' => '群主',
 			'group.groupAdmin' => '管理员',
 			'group.groupGuest' => '嘉宾',
 			'group.groupInfo' => '群聊信息',
-			_ => null,
-		} ?? switch (path) {
 			'group.groupMemberRoleLabel' => '成员',
 			'group.noMemberWithRole' => ({required Object roleName}) => '暂无${roleName}',
 			'group.moreActions' => '更多操作',
@@ -13807,12 +13823,12 @@ extension on Translations {
 			'organization.departments.memberUidLine' => ({required Object userId}) => '成员 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '无权查看该部门（仅限本企业在职成员）',
 			'organization.departments.viewForbidden' => '无权查看（仅限本企业在职成员）',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '加载部门失败：${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '加载部门失败：${err}',
 			'organization.departments.createSubHere' => '在其下新建子部门',
 			'organization.departments.movePickParent' => '移动（选择新父部门）',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.addMemberByUid' => '添加成员（按 UID）',
 			'organization.departments.archiveDept' => '归档部门',
 			'organization.departments.createRootDept' => '新建根部门',
@@ -14321,12 +14337,12 @@ extension on Translations {
 			'talkRecord.shareCardSendFailed' => '发送失败，可重试',
 			'talkRecord.shareCardSenderUnavailable' => '暂时无法打开会话选择器，请返回后重试。',
 			'talkRecord.shareRevokeConfirmTitle' => ({required Object name}) => '撤销 ${name} 的访问权限？',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.shareRevokeConfirmBody' => '将无法继续访问原记录。已导出或保存的副本无法收回。',
 			'talkRecord.shareRevokeConfirmAction' => '撤销',
 			'talkRecord.shareRevokeFailedTitle' => '未能撤销',
 			'talkRecord.shareRevokeFailedBody' => '撤销失败，请稍后重试。',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditTitle' => '编辑权限',
 			'talkRecord.grantEditTitleNew' => '添加授权',
 			'talkRecord.grantEditCandidateSection' => '选择要授权的人',

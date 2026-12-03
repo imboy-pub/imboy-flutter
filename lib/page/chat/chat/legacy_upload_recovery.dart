@@ -10,6 +10,7 @@ import 'package:imboy/component/ui/app_loading.dart';
 import 'package:imboy/component/ui/flat_list_tile.dart';
 import 'package:imboy/config/routes.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
 import 'package:imboy/store/repository/attachment_upload_task_repo_sqlite.dart';
 import 'package:imboy/store/repository/channel_repo_sqlite.dart';
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
@@ -65,7 +66,7 @@ class LegacyUploadRecoveryEntry {
 /// Resolve a durable task to the business surface that owns it.
 ///
 /// Chat rows already carry peer/type/message identity in business_intent.
-/// Non-chat channel/moment rows carry their existing resource scope fields.
+/// Non-chat rows need a verified source; shared scope fields are ambiguous.
 LegacyUploadRecoveryEntry legacyUploadRecoveryEntryFor(
   AttachmentUploadTask task,
 ) {
@@ -100,21 +101,46 @@ LegacyUploadRecoveryEntry legacyUploadRecoveryEntryFor(
     );
   }
 
-  if (task.scope == 'channel' && (task.scopeRef?.isNotEmpty ?? false)) {
+  if (task.scope == 'channel' || task.scope == 'moment') {
+    final channel = task.scope == 'channel';
+    final origin = AttachmentRecoveryOrigin.decode(task.recoveryOrigin);
+    final scopeRef = task.scopeRef;
+    final valid =
+        origin?.surface.scope == task.scope &&
+        (channel ? scopeRef?.isNotEmpty == true : scopeRef == null);
+    final canResume =
+        task.stage != AttachmentUploadStage.abandoned &&
+        !isAttachmentRecoveryDispatching(task.lastError);
+    final base = channel
+        ? '/channel/${Uri.encodeComponent(scopeRef ?? '')}'
+        : AppRoutes.momentCreate;
+    final suffix = switch (origin?.surface) {
+      AttachmentRecoverySurface.channelCompose => '/compose',
+      AttachmentRecoverySurface.channelEdit => '/edit',
+      _ => '',
+    };
     return LegacyUploadRecoveryEntry(
       task: task,
-      kind: LegacyUploadRecoveryKind.channel,
-      title: t.channel.title,
-      route: '/channel/${Uri.encodeComponent(task.scopeRef!)}',
-    );
-  }
-
-  if (task.scope == 'moment') {
-    return LegacyUploadRecoveryEntry(
-      task: task,
-      kind: LegacyUploadRecoveryKind.moment,
-      title: t.discovery.moments,
-      route: AppRoutes.momentCreate,
+      kind: channel
+          ? LegacyUploadRecoveryKind.channel
+          : LegacyUploadRecoveryKind.moment,
+      title: switch (origin?.surface) {
+        AttachmentRecoverySurface.channelCompose => t.channel.writeArticle,
+        AttachmentRecoverySurface.channelEdit => t.channel.editChannel,
+        AttachmentRecoverySurface.channelPublish => t.channel.publish,
+        _ => channel ? t.channel.title : t.discovery.moments,
+      },
+      route: !valid
+          ? null
+          : canResume
+          ? '$base$suffix?${Uri(queryParameters: {'upload_recovery_task': task.id}).query}'
+          : isAttachmentRecoveryDispatching(task.lastError)
+          ? switch (origin?.surface) {
+              AttachmentRecoverySurface.momentCreate => AppRoutes.momentFeed,
+              AttachmentRecoverySurface.channelCompose => base,
+              _ => '$base$suffix',
+            }
+          : '$base$suffix',
     );
   }
 
@@ -229,9 +255,25 @@ Future<bool> showLegacyUploadRecoveryInbox(
                     '${updated.day.toString().padLeft(2, '0')} '
                     '${updated.hour.toString().padLeft(2, '0')}:'
                     '${updated.minute.toString().padLeft(2, '0')}';
+                final status = switch (entry) {
+                  _ when entry.route == null =>
+                    t.common.attachmentRecoveryUnavailable,
+                  _
+                      when isAttachmentRecoveryDispatching(
+                        entry.task.lastError,
+                      ) =>
+                    t.common.attachmentRecoveryCheckSubmission,
+                  _
+                      when entry.task.stage ==
+                              AttachmentUploadStage.abandoned &&
+                          (entry.kind == LegacyUploadRecoveryKind.channel ||
+                              entry.kind == LegacyUploadRecoveryKind.moment) =>
+                    t.common.attachmentRecoveryReselect,
+                  _ => stamp,
+                };
                 return FlatListTile(
                   title: Text(entry.title),
-                  subtitle: Text('${entry.task.fileName} · $stamp'),
+                  subtitle: Text('${entry.task.fileName} · $status'),
                   onTap: entry.route == null
                       ? null
                       : () => Navigator.of(sheetContext).pop(entry),

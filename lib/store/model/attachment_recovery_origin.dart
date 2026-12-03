@@ -1,0 +1,88 @@
+import 'dart:convert';
+
+const attachmentRecoveryDraft = 'business_attachment_recovery_draft';
+const attachmentRecoveryDispatching =
+    'business_attachment_recovery_dispatching';
+
+enum AttachmentRecoverySurface {
+  channelPublish,
+  channelCompose,
+  channelEdit,
+  momentCreate;
+
+  String get scope => this == momentCreate ? 'moment' : 'channel';
+}
+
+/// Local resume metadata. It is independent of the messaging outbox intent.
+class AttachmentRecoveryOrigin {
+  const AttachmentRecoveryOrigin(
+    this.surface, {
+    this.name,
+    this.width,
+    this.height,
+    this.durationMs,
+    this.videoPair,
+  });
+
+  final AttachmentRecoverySurface surface;
+  final String? name;
+  final int? width;
+  final int? height;
+  final int? durationMs;
+  final String? videoPair;
+
+  AttachmentRecoveryOrigin forVideo(String pair, int w, int h, int duration) =>
+      AttachmentRecoveryOrigin(
+        surface,
+        name: name,
+        width: w,
+        height: h,
+        durationMs: duration,
+        videoPair: pair,
+      );
+
+  String encode() => jsonEncode({
+    'surface': surface.name,
+    'name': ?name,
+    'width': ?width,
+    'height': ?height,
+    'duration_ms': ?durationMs,
+    'video_pair': ?videoPair,
+  });
+
+  static AttachmentRecoveryOrigin? decode(String? encoded) {
+    if (encoded == null) return null;
+    try {
+      final fields = jsonDecode(encoded) as Map<String, dynamic>;
+      return AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.values.byName(fields['surface'] as String),
+        name: fields['name'] as String?,
+        width: fields['width'] as int?,
+        height: fields['height'] as int?,
+        durationMs: fields['duration_ms'] as int?,
+        videoPair: fields['video_pair'] as String?,
+      );
+    } on Object {
+      return null;
+    }
+  }
+}
+
+const attachmentRecoveryDispatchPrefix = '$attachmentRecoveryDispatching:';
+
+/// Completes a single dispatch reservation after a positive response, or
+/// returns it to the draft inbox when the request was definitively never
+/// started.
+typedef SettleAttachmentRecoveryDispatch = Future<void> Function({
+  required bool submitted,
+});
+
+typedef ReserveAttachmentRecoveryDispatch =
+    Future<SettleAttachmentRecoveryDispatch> Function(
+      bool Function() isTargetCurrent,
+      String requestId,
+    );
+
+bool isAttachmentRecoveryDispatching(String? reason) =>
+    reason == attachmentRecoveryDispatching ||
+    (reason?.startsWith(attachmentRecoveryDispatchPrefix) ?? false);

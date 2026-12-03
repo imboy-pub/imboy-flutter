@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
+import 'package:imboy/component/upload/business_attachment_recovery_button.dart';
 import 'package:imboy/component/ui/cell_pressable.dart';
 import 'package:imboy/theme/default/app_spacing.dart';
 import 'package:imboy/theme/default/app_radius.dart';
@@ -7,6 +9,7 @@ import 'package:imboy/theme/default/font_types.dart';
 import 'package:imboy/theme/default/app_sizes.dart';
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -43,6 +46,8 @@ import 'moment_album_picker.dart';
 import 'moment_desktop_picker.dart';
 import 'moment_utils.dart';
 
+part 'moment_create_media_widgets.dart';
+
 /// 朋友圈发布页：文字、媒体与可见范围沿同一内容列编辑。
 class MomentCreatePage extends StatefulWidget {
   const MomentCreatePage({super.key, this.initialText = ''});
@@ -76,6 +81,7 @@ class _MomentCreatePageState extends State<MomentCreatePage> {
   int _visibility = momentVisibilityFriends;
   bool _allowComment = true;
   bool _isSubmitting = false;
+  final _recoveredMediaPreviews = <String, Uint8List?>{};
 
   /// 所在位置（E1 形状 `{name,lng,lat,address?}`）；null = 不显示位置。
   Map<String, dynamic>? _location;
@@ -222,7 +228,7 @@ class _MomentCreatePageState extends State<MomentCreatePage> {
     if (key.isEmpty) return;
     final mediaUrls = _uploads.results
         .map((m) => parseModelString(m['url']))
-        .where((u) => u.isNotEmpty)
+        .where((u) => u.isNotEmpty && !_recoveredMediaPreviews.containsKey(u))
         .toList(growable: false);
     final map = buildMomentDraft(
       content: content,
@@ -310,6 +316,9 @@ class _MomentCreatePageState extends State<MomentCreatePage> {
       // 后端 create_post 成功后按 object_key 回填 scope_ref=momentId。
       // 此前默认 private 导致除作者外查看动态图片/视频全 403 碎图。
       scope: 'moment',
+      recoveryOrigin: const AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.momentCreate,
+      ),
     );
     return completer.future;
   }
@@ -422,6 +431,9 @@ class _MomentCreatePageState extends State<MomentCreatePage> {
       width: info.width ?? 0,
       height: info.height ?? 0,
       scope: 'moment',
+      recoveryOrigin: const AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.momentCreate,
+      ),
     );
     if (result == null || !_uploads.acceptsUploads) return null;
     return <String, dynamic>{
@@ -432,7 +444,12 @@ class _MomentCreatePageState extends State<MomentCreatePage> {
     };
   }
 
-  void _removeMedia(int index) => _uploads.removeAt(index);
+  void _removeMedia(int index) {
+    final items = _uploads.items;
+    if (index < 0 || index >= items.length) return;
+    _recoveredMediaPreviews.remove(items[index].result?['url']);
+    _uploads.removeAt(index);
+  }
 
   /// 复用失败项的 AssetEntity 单独重传，不影响其余成功项。
   void _retryUpload(int index) => unawaited(_uploads.retry(index));
@@ -467,6 +484,34 @@ class _MomentCreatePageState extends State<MomentCreatePage> {
     setState(() {
       _isSubmitting = true;
     });
+    final recovered = [
+      for (final item in media)
+        if (_recoveredMediaPreviews.containsKey(item['url'])) ...[
+          item['url'] as String,
+          if (item['cover_url'] is String) item['cover_url'] as String,
+        ],
+    ];
+    SettleAttachmentRecoveryDispatch? settle;
+    if (recovered.isNotEmpty) {
+      try {
+        settle = await reserveRecoveredAttachmentDispatch(
+          surface: AttachmentRecoverySurface.momentCreate,
+          scopeRef: null,
+          keys: recovered,
+          isCurrent: () => mounted && _uploads.acceptsUploads,
+        );
+      } on Object {
+        if (mounted) {
+          setState(() => _isSubmitting = false);
+          AppLoading.showError(context.t.common.attachmentRecoveryUnavailable);
+        }
+        return;
+      }
+      if (!mounted || !_uploads.acceptsUploads) {
+        await settle(submitted: false);
+        return;
+      }
+    }
     final created = await _api.createPost(
       content: content,
       media: media,
@@ -482,6 +527,7 @@ class _MomentCreatePageState extends State<MomentCreatePage> {
       location: _location,
       atUids: _atUids,
     );
+    if (created != null) await settleRecoveredAttachmentSubmission(settle);
 
     if (!mounted) return;
     setState(() {
@@ -820,6 +866,25 @@ class _MomentCreatePageState extends State<MomentCreatePage> {
               hintText: t.discovery.momentContentPlaceholder,
             ),
             AppSpacing.verticalLarge,
+            BusinessAttachmentRecoveryButton(
+              surface: AttachmentRecoverySurface.momentCreate,
+              enabled:
+                  !_isSubmitting &&
+                  !_busy &&
+                  _uploads.length < momentMaxImageCount,
+              onRecovered: (value) {
+                _recoveredMediaPreviews[value.objectKey] = value.previewBytes;
+                _uploads.adoptUploaded([
+                  {
+                    'type': value.thumbnail == null ? 'image' : 'video',
+                    'url': value.objectKey,
+                    if (value.thumbnail != null) 'cover_url': value.thumbnail,
+                    if (value.thumbnail != null)
+                      'duration_ms': value.origin.durationMs ?? 0,
+                  },
+                ]);
+              },
+            ),
             _buildMediaGrid(t),
             AppSpacing.verticalLarge,
             _buildToolbar(t),
@@ -855,6 +920,11 @@ class _MomentCreatePageState extends State<MomentCreatePage> {
                   return _MediaThumb(
                     size: layout.cellSize,
                     item: item,
+                    recoveryPreview:
+                        _recoveredMediaPreviews[item.result?['url']],
+                    recovered: _recoveredMediaPreviews.containsKey(
+                      item.result?['url'],
+                    ),
                     onRemove: () => _removeMedia(index),
                     onRetry: item.canRetry ? () => _retryUpload(index) : null,
                   );
@@ -920,192 +990,3 @@ class _MomentCreatePageState extends State<MomentCreatePage> {
 /// - done：本地缩略图（视频叠播放角标；录像文件回退网络封面）
 /// - uploading/pending：本地缩略图 + 转圈遮罩
 /// - failed：本地缩略图 + 「重试」角标（点击复用 AssetEntity/File 重传）
-class _MediaThumb extends StatelessWidget {
-  final double size;
-  final UploadItem<Map<String, dynamic>> item;
-  final VoidCallback onRemove;
-  final VoidCallback? onRetry;
-
-  const _MediaThumb({
-    required this.size,
-    required this.item,
-    required this.onRemove,
-    this.onRetry,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final result = item.result;
-    final previewUrl = result == null ? '' : pickMediaPreviewUrl(result);
-    final isVideo =
-        result != null && parseModelString(result['type']) == 'video';
-    return Stack(
-      children: [
-        Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.borderRadiusMedium,
-            color: Theme.of(context).brightness == Brightness.dark
-                ? AppColors.darkSurfaceContainer
-                : AppColors.lightSurfaceContainer,
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: _buildImage(context, previewUrl),
-        ),
-        if (isVideo && item.isDone)
-          const Positioned.fill(
-            child: Center(
-              child: Icon(
-                CupertinoIcons.play_circle_fill,
-                color: AppColors.onPrimary,
-                size: 26,
-              ),
-            ),
-          ),
-        if (item.isUploading || item.isPending)
-          const Positioned.fill(
-            child: _ThumbOverlay(
-              child: CupertinoActivityIndicator(color: AppColors.onPrimary),
-            ),
-          ),
-        if (item.isFailed)
-          Positioned.fill(
-            child: CellPressable(
-              onTap: onRetry,
-              child: _ThumbOverlay(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      CupertinoIcons.arrow_clockwise,
-                      size: 22,
-                      color: AppColors.onPrimary,
-                    ),
-                    Text(
-                      context.t.common.buttonRetry,
-                      style: context.textStyle(
-                        FontSizeType.footnote,
-                        color: AppColors.onPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        Positioned(
-          right: 0,
-          top: 0,
-          // 视觉仍是右上角那颗小 x，但命中区撑到 44×44（DESIGN.md §13.2 硬规则）。
-          // 原先 padding:2 + icon:14 只有 ~18×18，缩略图挨得又近，很容易误删旁边一张。
-          child: CellPressable(
-            onTap: onRemove,
-            child: Semantics(
-              label: context.t.common.delete,
-              child: SizedBox(
-                width: 44,
-                height: 44,
-                child: Align(
-                  alignment: Alignment.topRight,
-                  child: Container(
-                    padding: const EdgeInsets.all(AppSpacing.tiny),
-                    decoration: BoxDecoration(
-                      color: AppColors.darkBackground.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.only(
-                        bottomLeft: Radius.circular(AppRadius.tiny),
-                      ),
-                    ),
-                    child: const Icon(
-                      CupertinoIcons.xmark,
-                      size: 14,
-                      color: AppColors.onPrimary,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// 本地源优先：相册项用 AssetEntity 缩略图、相机照片用 Image.file——
-  /// 全程即时可见且 done 后免网络重载；仅无本地图的场景（录像文件无法
-  /// Image.file 预览）才回退网络封面/图标占位。
-  Widget _buildImage(BuildContext context, String previewUrl) {
-    final asset = item.asset;
-    if (asset != null) {
-      return Image(
-        image: AssetEntityImageProvider(asset, isOriginal: false),
-        fit: BoxFit.cover,
-      );
-    }
-    final file = item.file;
-    if (file != null && !item.isVideoFile) {
-      // cacheWidth 按 cell 物理像素解码，避免相机原图全尺寸驻留内存。
-      return Image.file(
-        file,
-        fit: BoxFit.cover,
-        cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
-      );
-    }
-    if (previewUrl.isNotEmpty) {
-      return Image(image: cachedImageProvider(previewUrl), fit: BoxFit.cover);
-    }
-    if (item.isVideoFile) {
-      // 录像上传中/失败：无本地缩略图，用视频图标占位。
-      return const Center(
-        child: Icon(
-          CupertinoIcons.videocam_fill,
-          size: 30,
-          color: AppColors.iosGray,
-        ),
-      );
-    }
-    return const Icon(CupertinoIcons.photo);
-  }
-}
-
-/// 缩略图上的半透明深色遮罩，居中承载转圈或重试角标。
-class _ThumbOverlay extends StatelessWidget {
-  final Widget child;
-  const _ThumbOverlay({required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return ColoredBox(
-      color: AppColors.darkBackground.withValues(alpha: 0.45),
-      child: Center(child: child),
-    );
-  }
-}
-
-class _MediaAddButton extends StatelessWidget {
-  final double size;
-  final VoidCallback onTap;
-  const _MediaAddButton({required this.size, required this.onTap});
-  @override
-  Widget build(BuildContext context) {
-    return CellPressable(
-      onTap: onTap,
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          borderRadius: AppRadius.borderRadiusMedium,
-          color: AppColors.iosGray.withValues(alpha: 0.12),
-        ),
-        child: Center(
-          child: Icon(
-            CupertinoIcons.add,
-            size: 30,
-            color: AppColors.iosGray,
-            semanticLabel: t.common.buttonAdd,
-          ),
-        ),
-      ),
-    );
-  }
-}

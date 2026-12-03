@@ -1837,6 +1837,10 @@ class _Translations$common$fr_FR extends Translations$common$zh_CN {
 	@override String get e2eeBackupSetupTitle => 'Protégez votre historique chiffré';
 	@override String get e2eeBackupSetupUploading => 'Téléversement en cours…';
 	@override String get e2eeBackupSetupWeakHint => 'Phrase courte ; 12 caractères ou plus sont recommandés, ou touchez « Générer une clé de récupération » ci-dessous pour utiliser une clé aléatoire';
+	@override String get attachmentRecoveryUnavailable => 'Impossible de récupérer la pièce jointe d’origine. La tâche est conservée.';
+	@override String get attachmentRecoveryContinue => 'Récupérer la pièce jointe sélectionnée';
+	@override String get attachmentRecoveryCheckSubmission => 'Vérifiez sur la page d’origine si les modifications ont été envoyées.';
+	@override String get attachmentRecoveryReselect => 'Sélectionnez à nouveau le fichier sur la page d’origine.';
 }
 
 // Path: complaint
@@ -5860,6 +5864,10 @@ extension on TranslationsFrFr {
 			'common.e2eeBackupSetupTitle' => 'Protégez votre historique chiffré',
 			'common.e2eeBackupSetupUploading' => 'Téléversement en cours…',
 			'common.e2eeBackupSetupWeakHint' => 'Phrase courte ; 12 caractères ou plus sont recommandés, ou touchez « Générer une clé de récupération » ci-dessous pour utiliser une clé aléatoire',
+			'common.attachmentRecoveryUnavailable' => 'Impossible de récupérer la pièce jointe d’origine. La tâche est conservée.',
+			'common.attachmentRecoveryContinue' => 'Récupérer la pièce jointe sélectionnée',
+			'common.attachmentRecoveryCheckSubmission' => 'Vérifiez sur la page d’origine si les modifications ont été envoyées.',
+			'common.attachmentRecoveryReselect' => 'Sélectionnez à nouveau le fichier sur la page d’origine.',
 			'complaint.complaint' => 'Plainte',
 			'complaint.e2eeConsentTitle' => 'Soumettre des preuves chiffrées',
 			'complaint.e2eeConsentBody' => 'Ce message est chiffré de bout en bout ; le serveur ne peut pas en voir le contenu. Soumettre un extrait divulguera le texte clair sélectionné aux modérateurs pour examen. Êtes-vous d\'accord ?',
@@ -6209,12 +6217,12 @@ extension on TranslationsFrFr {
 			'group.groupMembers' => 'Membres du groupe',
 			'group.groupName' => 'Nom du groupe',
 			'group.mutualGroupsWithHer' => 'Groupes communs avec lui/elle',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => 'Invité d\'honneur',
 			'group.setAdmin' => 'Définir comme administrateur',
-			_ => null,
-		} ?? switch (path) {
 			'group.selectGroup' => 'Sélectionner un groupe.',
 			'group.sureToDissolveGroup' => 'Confirmer la dissolution du groupe ?',
 			'group.sureToLeaveGroup' => 'Confirmer le départ du groupe ?',
@@ -6723,12 +6731,12 @@ extension on TranslationsFrFr {
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Membre ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'Accès à ce département refusé (membres actifs de cette organisation uniquement)',
 			'organization.departments.viewForbidden' => 'Accès refusé (membres actifs de cette organisation uniquement)',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => 'Échec du chargement du département : ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => 'Échec du chargement du département : ${err}',
 			'organization.departments.createSubHere' => 'Créer un sous-département ici',
 			'organization.departments.movePickParent' => 'Déplacer (choisir un nouveau parent)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.addMemberByUid' => 'Ajouter un membre (par UID)',
 			'organization.departments.archiveDept' => 'Archiver le département',
 			'organization.departments.createRootDept' => 'Créer un département racine',
@@ -7237,12 +7245,12 @@ extension on TranslationsFrFr {
 			'talkRecord.grantEditConflict' => 'Les autorisations ont été modifiées par d\'autres ; revenez, actualisez la liste puis réessayez. Vos réglages sont conservés.',
 			'talkRecord.grantEditExpiresHint' => 'Facultatif ; après échéance, la personne perd automatiquement l\'accès.',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'Expire le ${date}',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditExpiresSectionTitle' => 'Date d\'expiration',
 			'talkRecord.grantEditExportBlockedOrg' => 'L\'export est désactivé par la politique d\'entreprise et ne peut être activé dans l\'autorisation.',
 			'talkRecord.grantEditExportBlockedUnknown' => 'La politique d\'export actuelle n\'a pas pu être confirmée ; export impossible à activer pour l\'instant.',
 			'talkRecord.grantEditExportSectionTitle' => 'Autoriser l\'export',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditGranteeLabel' => 'Bénéficiaire',
 			'talkRecord.grantEditRoleEditorHint' => 'Peut relire le texte et les orateurs, modifier les notes partagées ; ne peut ni gérer le partage ni supprimer.',
 			'talkRecord.grantEditRoleSectionTitle' => 'Rôle',

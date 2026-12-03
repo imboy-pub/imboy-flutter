@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/store/api/attachment_api.dart';
@@ -28,6 +29,9 @@ final channelEditAvatarUploadProvider =
           process: true,
           scope: 'channel',
           scopeRef: actualId,
+          recoveryOrigin: const AttachmentRecoveryOrigin(
+            AttachmentRecoverySurface.channelEdit,
+          ),
         );
         return uploaded;
       },

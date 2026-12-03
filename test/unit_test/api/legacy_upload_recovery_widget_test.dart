@@ -5,7 +5,9 @@ import 'package:crypto/crypto.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
 import 'package:imboy/component/ui/app_loading.dart';
+import 'package:imboy/component/upload/business_attachment_recovery_button.dart';
 import 'package:imboy/config/routes.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/chat/chat/chat_header_actions.dart';
@@ -142,20 +144,82 @@ void main() {
     }
   });
 
-  test('频道与朋友圈任务定位到各自业务页面', () {
-    final original = task('legacy_return_page');
-    final channel = AttachmentUploadTask.fromMap({
-      ...original.toMap(),
-      'scope': 'channel',
-      'scope_ref': 'channel-77',
-    });
-    final moment = AttachmentUploadTask.fromMap({
-      ...original.toMap(),
+  test('旧频道和朋友圈记录保留但不猜测来源', () {
+    for (final scope in ['channel', 'moment']) {
+      final row = AttachmentUploadTask.fromMap({
+        ...task('legacy_return_page').toMap(),
+        'scope': scope,
+        'scope_ref': scope == 'channel' ? '77' : null,
+      });
+      expect(legacyUploadRecoveryEntryFor(row).route, isNull);
+    }
+  });
+
+  test('按持久化来源将所选任务交给正确业务页面', () {
+    const destinations = {
+      AttachmentRecoverySurface.channelCompose: '/channel/77/compose',
+      AttachmentRecoverySurface.channelEdit: '/channel/77/edit',
+      AttachmentRecoverySurface.channelPublish: '/channel/77',
+      AttachmentRecoverySurface.momentCreate: AppRoutes.momentCreate,
+    };
+    for (final item in destinations.entries) {
+      final row = AttachmentUploadTask.fromMap({
+        ...task('legacy_return_page').toMap(),
+        'scope': item.key.scope,
+        'scope_ref': item.key.scope == 'channel' ? '77' : null,
+        'recovery_origin': AttachmentRecoveryOrigin(item.key).encode(),
+      });
+      final route = Uri.parse(legacyUploadRecoveryEntryFor(row).route!);
+      expect(route.path, item.value);
+      expect(route.queryParameters['upload_recovery_task'], row.id);
+    }
+  });
+
+  testWidgets('从清单返回可信来源重选，已有提交则进入业务页面核对', (tester) async {
+    final row = AttachmentUploadTask.fromMap({
+      ...task('attachment intent rejected').toMap(),
       'scope': 'moment',
-      'scope_ref': null,
+      'stage': AttachmentUploadStage.abandoned.value,
+      'recovery_origin': const AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.momentCreate,
+      ).encode(),
     });
-    expect(legacyUploadRecoveryEntryFor(channel).route, '/channel/channel-77');
-    expect(legacyUploadRecoveryEntryFor(moment).route, AppRoutes.momentCreate);
+    final submitting = AttachmentUploadTask.fromMap({
+      ...row.toMap(),
+      'stage': AttachmentUploadStage.confirmed.value,
+      'last_error': attachmentRecoveryDispatching,
+    });
+    expect(
+      legacyUploadRecoveryEntryFor(submitting).route,
+      AppRoutes.momentFeed,
+    );
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => Scaffold(
+            body: TextButton(
+              onPressed: () => showLegacyUploadRecoveryInbox(context, [
+                row,
+              ], onlyUnseen: false),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.momentCreate,
+          builder: (context, state) =>
+              Scaffold(body: Text(state.uri.toString())),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining(t.common.attachmentRecoveryReselect));
+    await tester.pumpAndSettle();
+    expect(find.text(AppRoutes.momentCreate), findsOneWidget);
   });
 
   test('缺少来源身份的 private 上传不伪造定位目标', () {
@@ -232,6 +296,60 @@ void main() {
     await tester.tap(find.text(t.common.details));
     await tester.pumpAndSettle();
     expect(find.text('2002|anchor'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    router.dispose();
+  });
+
+  testWidgets('朋友圈失败清单打开原创建入口，不自动续传或发布', (tester) async {
+    final row = AttachmentUploadTask.fromMap({
+      ...task('legacy_return_page').toMap(),
+      'id': 'moment-recovery-handoff',
+      'scope': 'moment',
+      'scope_ref': null,
+      'recovery_origin': const AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.momentCreate,
+      ).encode(),
+    });
+    String? openedTask;
+    var applied = false;
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => Scaffold(
+            body: TextButton(
+              onPressed: () => showLegacyUploadRecoveryInbox(context, [
+                row,
+              ], onlyUnseen: false),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.momentCreate,
+          builder: (context, state) {
+            openedTask = state.uri.queryParameters['upload_recovery_task'];
+            return Scaffold(
+              body: BusinessAttachmentRecoveryButton(
+                surface: AttachmentRecoverySurface.momentCreate,
+                onRecovered: (_) => applied = true,
+              ),
+            );
+          },
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      TranslationProvider(child: MaterialApp.router(routerConfig: router)),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t.common.details));
+    await tester.pumpAndSettle();
+    expect(openedTask, row.id);
+    expect(find.text(t.common.attachmentRecoveryContinue), findsOneWidget);
+    expect(applied, isFalse);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
   });

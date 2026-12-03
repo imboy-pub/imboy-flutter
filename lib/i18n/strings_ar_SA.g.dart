@@ -1846,6 +1846,10 @@ class _Translations$common$ar_SA extends Translations$common$zh_CN {
 	@override String get e2eeBackupSetupTitle => 'احمِ سجلّك المشفّر';
 	@override String get e2eeBackupSetupUploading => 'جارٍ الرفع…';
 	@override String get e2eeBackupSetupWeakHint => 'العبارة قصيرة، ويُنصح بـ 12 خانة فأكثر، أو انقر «توليد مفتاح استرداد» أدناه لاستخدام مفتاح عشوائي';
+	@override String get attachmentRecoveryUnavailable => 'تعذرت استعادة المرفق الأصلي. تم الاحتفاظ بالمهمة.';
+	@override String get attachmentRecoveryContinue => 'استعادة المرفق المحدد';
+	@override String get attachmentRecoveryCheckSubmission => 'تحقق مما إذا كان قد تم الإرسال في الصفحة الأصلية.';
+	@override String get attachmentRecoveryReselect => 'اختر الملف مجددًا في الصفحة الأصلية.';
 }
 
 // Path: complaint
@@ -5869,6 +5873,10 @@ extension on TranslationsArSa {
 			'common.e2eeBackupSetupTitle' => 'احمِ سجلّك المشفّر',
 			'common.e2eeBackupSetupUploading' => 'جارٍ الرفع…',
 			'common.e2eeBackupSetupWeakHint' => 'العبارة قصيرة، ويُنصح بـ 12 خانة فأكثر، أو انقر «توليد مفتاح استرداد» أدناه لاستخدام مفتاح عشوائي',
+			'common.attachmentRecoveryUnavailable' => 'تعذرت استعادة المرفق الأصلي. تم الاحتفاظ بالمهمة.',
+			'common.attachmentRecoveryContinue' => 'استعادة المرفق المحدد',
+			'common.attachmentRecoveryCheckSubmission' => 'تحقق مما إذا كان قد تم الإرسال في الصفحة الأصلية.',
+			'common.attachmentRecoveryReselect' => 'اختر الملف مجددًا في الصفحة الأصلية.',
 			'complaint.complaint' => 'شكوى',
 			'complaint.e2eeConsentTitle' => 'تقديم دليل مشفّر',
 			'complaint.e2eeConsentBody' => 'هذه الرسالة مشفّرة من الطرف إلى الطرف ولا يمكن للخادم الاطلاع على محتواها. سيكشف تقديم مقتطف النص محتوى الرسالة المحدد للمشرفين لمراجعة البلاغ. هل توافق؟',
@@ -6218,12 +6226,12 @@ extension on TranslationsArSa {
 			'group.groupMembers' => 'أعضاء الدردشة الجماعية',
 			'group.groupName' => 'اسم الدردشة الجماعية',
 			'group.mutualGroupsWithHer' => 'المجموعات المشتركة بيني وبينه',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => 'ضيف',
 			'group.setAdmin' => 'تعيين مشرفًا',
-			_ => null,
-		} ?? switch (path) {
 			'group.selectGroup' => 'اختيار مجموعة',
 			'group.sureToDissolveGroup' => 'هل أنت متأكد من حل هذه المجموعة؟',
 			'group.sureToLeaveGroup' => 'هل أنت متأكد من مغادرة هذه المجموعة؟',
@@ -6732,12 +6740,12 @@ extension on TranslationsArSa {
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'العضو ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'لا تملك صلاحية عرض هذا القسم (للأعضاء العاملين في هذه المنظمة فقط)',
 			'organization.departments.viewForbidden' => 'لا تملك صلاحية العرض (للأعضاء العاملين في هذه المنظمة فقط)',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => 'فشل تحميل القسم: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => 'فشل تحميل القسم: ${err}',
 			'organization.departments.createSubHere' => 'إنشاء قسم فرعي هنا',
 			'organization.departments.movePickParent' => 'نقل (اختيار قسم أب جديد)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.addMemberByUid' => 'إضافة عضو (بمعرّف UID)',
 			'organization.departments.archiveDept' => 'أرشفة القسم',
 			'organization.departments.createRootDept' => 'إنشاء قسم جذري',
@@ -7246,12 +7254,12 @@ extension on TranslationsArSa {
 			'talkRecord.grantEditConflict' => 'حدّث المستخدمون الآخرون التخويل؛ فعُد وحدّث القائمة ثم أعد المحاولة، وقد حُفظت إعداداتك.',
 			'talkRecord.grantEditExpiresHint' => 'اختياري؛ عند التعيين يفقد الشخص الوصول تلقائيًا عند الانتهاء.',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'ينتهي في ${date}',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditExpiresSectionTitle' => 'وقت الانتهاء',
 			'talkRecord.grantEditExportBlockedOrg' => 'عطّلت سياسة المؤسسة التصدير، فلا يمكن تمكينه في التخويل.',
 			'talkRecord.grantEditExportBlockedUnknown' => 'تعذّر تأكيد سياسة التصدير الحالية، فلا يمكن تمكين التصدير حاليًا.',
 			'talkRecord.grantEditExportSectionTitle' => 'السماح بالتصدير',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditGranteeLabel' => 'الشخص المخوَّل',
 			'talkRecord.grantEditRoleEditorHint' => 'يدقق النص الأصلي والمتحدثين ويحرر الملاحظات المشتركة؛ ولا يدير المشاركة أو يحذف.',
 			'talkRecord.grantEditRoleSectionTitle' => 'الدور',

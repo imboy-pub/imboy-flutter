@@ -1834,6 +1834,10 @@ class _Translations$common$ja_JP extends Translations$common$zh_CN {
 	@override String get e2eeBackupSetupTitle => '暗号化履歴を保護';
 	@override String get e2eeBackupSetupUploading => 'アップロード中…';
 	@override String get e2eeBackupSetupWeakHint => 'パスフレーズが短いです。12文字以上を推奨します。または下の「復元キーを生成」でランダムキーをご利用ください';
+	@override String get attachmentRecoveryUnavailable => '元の添付ファイルを復元できませんでした。タスクは保持されます。';
+	@override String get attachmentRecoveryContinue => '選択した添付ファイルを復元';
+	@override String get attachmentRecoveryCheckSubmission => '元の画面で送信結果を確認してください。';
+	@override String get attachmentRecoveryReselect => '元の画面でファイルを選び直してください。';
 }
 
 // Path: complaint
@@ -5857,6 +5861,10 @@ extension on TranslationsJaJp {
 			'common.e2eeBackupSetupTitle' => '暗号化履歴を保護',
 			'common.e2eeBackupSetupUploading' => 'アップロード中…',
 			'common.e2eeBackupSetupWeakHint' => 'パスフレーズが短いです。12文字以上を推奨します。または下の「復元キーを生成」でランダムキーをご利用ください',
+			'common.attachmentRecoveryUnavailable' => '元の添付ファイルを復元できませんでした。タスクは保持されます。',
+			'common.attachmentRecoveryContinue' => '選択した添付ファイルを復元',
+			'common.attachmentRecoveryCheckSubmission' => '元の画面で送信結果を確認してください。',
+			'common.attachmentRecoveryReselect' => '元の画面でファイルを選び直してください。',
 			'complaint.complaint' => '通報',
 			'complaint.e2eeConsentTitle' => '暗号化メッセージの証拠を提出',
 			'complaint.e2eeConsentBody' => 'このメッセージはエンドツーエンド暗号化されており、サーバーは内容を確認できません。抜粋を提出すると、選択した平文が審査員に開示されます。同意しますか？',
@@ -6206,12 +6214,12 @@ extension on TranslationsJaJp {
 			'group.groupMembers' => 'グループメンバー',
 			'group.groupName' => 'グループ名',
 			'group.mutualGroupsWithHer' => '相手との共通グループチャット',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => 'ゲスト',
 			'group.setAdmin' => '管理者に設定',
-			_ => null,
-		} ?? switch (path) {
 			'group.selectGroup' => 'グループチャットを選択',
 			'group.sureToDissolveGroup' => 'このグループを解散してもよろしいですか？',
 			'group.sureToLeaveGroup' => 'このグループを退出してもよろしいですか？',
@@ -6720,12 +6728,12 @@ extension on TranslationsJaJp {
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'メンバー ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'この部門を閲覧する権限がありません（本企業の在籍メンバーのみ）',
 			'organization.departments.viewForbidden' => '閲覧権限がありません（本企業の在籍メンバーのみ）',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '部門の読み込みに失敗：${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '部門の読み込みに失敗：${err}',
 			'organization.departments.createSubHere' => 'この下に子部門を作成',
 			'organization.departments.movePickParent' => '移動（新しい親部門を選択）',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.addMemberByUid' => 'メンバーを追加（UID 指定）',
 			'organization.departments.archiveDept' => '部門をアーカイブ',
 			'organization.departments.createRootDept' => 'ルート部門を作成',
@@ -7234,12 +7242,12 @@ extension on TranslationsJaJp {
 			'talkRecord.grantEditConflict' => '許可が他の人によって更新されました。戻って名簿を更新してから再試行してください。設定は保持されています。',
 			'talkRecord.grantEditExpiresHint' => '任意。設定すると相手は期限後に自動的にアクセスを失います。',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} に期限切れ',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditExpiresSectionTitle' => '有効期限',
 			'talkRecord.grantEditExportBlockedOrg' => '書き出しは企業ポリシーで無効化されているため、許可で有効にできません。',
 			'talkRecord.grantEditExportBlockedUnknown' => '現在の書き出しポリシーを確認できないため、書き出しを有効にできません。',
 			'talkRecord.grantEditExportSectionTitle' => '書き出しを許可',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditGranteeLabel' => '被許可者',
 			'talkRecord.grantEditRoleEditorHint' => '原文と発言者の校正、共有メモの編集が可能。共有管理や削除はできません。',
 			'talkRecord.grantEditRoleSectionTitle' => '役割',

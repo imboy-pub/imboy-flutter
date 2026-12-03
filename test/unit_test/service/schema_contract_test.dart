@@ -13,6 +13,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:imboy/service/migrations/upgrade_edges_v38_fts.dart';
+import 'package:imboy/service/migrations/upgrade_edges_v41.dart';
 import 'package:imboy/service/schema_contract.dart';
 import 'package:imboy/service/schema_fingerprint.dart';
 
@@ -20,7 +21,7 @@ import '../../fixtures/sqlite_migration/sqlite_migration_fixtures.dart';
 
 const _updateGoldens = bool.fromEnvironment('UPDATE_SCHEMA_GOLDENS');
 const _goldenDir = 'test/fixtures/sqlite_migration/schema';
-const _goldenVersions = [9, 16, 25, 30, 31, 32, 33, 34, 35, 36, 40];
+const _goldenVersions = [9, 16, 25, 30, 31, 32, 33, 34, 35, 36, 40, 41];
 
 void main() {
   setUpAll(() {
@@ -82,6 +83,35 @@ void main() {
       });
     });
   }
+
+  test(
+    'v41 preserves existing upload rows without guessing their source',
+    () async {
+      final db = await openFixtureDatabaseAtVersion(version: 40);
+      addTearDown(db.close);
+      await db.insert('attachment_upload_task', {
+        'id': 'old-upload',
+        'user_id': 'test-owner',
+        'scope': 'channel',
+        'scope_ref': '77',
+        'file_name': 'old.png',
+        'mime': 'image/png',
+        'plain_size': 3,
+        'plain_sha256': 'fixture-hash',
+        'stage': 'pending',
+        'created_at': 1,
+        'updated_at': 1,
+      });
+      for (final sql in kUpgradeEdgesV41.single.sqlStatements) {
+        await db.execute(sql);
+      }
+      final row = (await db.query('attachment_upload_task')).single;
+      expect(row['id'], 'old-upload');
+      expect(row['scope_ref'], '77');
+      expect(row['recovery_origin'], isNull);
+      expect(await db.getVersion(), 41);
+    },
+  );
 
   group('WP4 关键 invariant 反向验证 / invariants actually bite', () {
     test('篡改列后 invariant 失败（v31 channel 三字段）', () async {

@@ -979,3 +979,7 @@ e2eeBackupSetupTimeoutToast: "Upload timed out. Check the network and try again,
 e2eeBackupSetupTitle: "Protect your encrypted history" # machine-candidate 2026-11-16
 e2eeBackupSetupUploading: "Uploading…" # machine-candidate 2026-11-16
 e2eeBackupSetupWeakHint: "This passphrase is short; 12 characters or more is recommended, or use a random key via “Generate recovery key” below" # machine-candidate 2026-11-16
+attachmentRecoveryUnavailable: "The original attachment could not be recovered. The task was kept."
+attachmentRecoveryContinue: "Recover selected attachment"
+attachmentRecoveryCheckSubmission: "Check the original page to confirm whether your changes were submitted."
+attachmentRecoveryReselect: "Select the file again on the original page to start a new upload."

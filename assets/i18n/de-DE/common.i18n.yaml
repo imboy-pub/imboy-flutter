@@ -979,3 +979,7 @@ e2eeBackupSetupTimeoutToast: "Upload-Zeitlimit überschritten. Bitte Netzwerk pr
 e2eeBackupSetupTitle: "Verschlüsselten Verlauf schützen" # machine-candidate 2026-11-16
 e2eeBackupSetupUploading: "Wird hochgeladen…" # machine-candidate 2026-11-16
 e2eeBackupSetupWeakHint: "Das Passwort ist kurz. Empfohlen sind mindestens 12 Stellen, oder erzeugen Sie unten per „Wiederherstellungsschlüssel erzeugen“ einen zufälligen Schlüssel" # machine-candidate 2026-11-16
+attachmentRecoveryUnavailable: "Der ursprüngliche Anhang konnte nicht wiederhergestellt werden. Die Aufgabe bleibt erhalten."
+attachmentRecoveryContinue: "Ausgewählten Anhang wiederherstellen"
+attachmentRecoveryCheckSubmission: "Prüfe auf der ursprünglichen Seite, ob der Beitrag gesendet wurde."
+attachmentRecoveryReselect: "Wähle die Datei auf der ursprünglichen Seite erneut aus."

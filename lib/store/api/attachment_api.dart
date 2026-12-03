@@ -31,10 +31,12 @@ import 'package:imboy/service/e2ee/attachment_seal_policy.dart';
 import 'package:imboy/service/e2ee/policy_gate.dart';
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/store/model/entity_image.dart';
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
 import 'package:imboy/store/model/entity_video.dart';
 import 'package:imboy/i18n/strings.g.dart';
 
 part 'attachment_direct_pipeline.dart';
+part 'attachment_upload_progress.dart';
 
 /// 服务端已明确拒绝原上传身份；恢复队列必须隔离，不能换 key 重试。
 class UploadSessionRejected extends StateError {
@@ -47,72 +49,6 @@ class LegacyUploadConflict extends UploadSessionRejected {
     : super('upload registration conflicts with stored session');
 }
 
-@visibleForTesting
-class UploadProgressSession {
-  UploadProgressSession(
-    this.actor,
-    this.generation,
-    this.environment,
-    this.requireSession,
-  ) {
-    if (_current) {
-      owner = AppLoading.beginProgress();
-      actor.addAuthListener(_onAuthChange);
-    }
-  }
-
-  final UserRepoLocal actor;
-  final int generation;
-  final String environment;
-  final void Function()? requireSession;
-  Object? owner;
-
-  bool get _current {
-    if (!actor.isCurrentSession(generation) ||
-        actor.isAuthTransitioning ||
-        currentEnv != environment) {
-      return false;
-    }
-    try {
-      requireSession?.call();
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  void _onAuthChange() {
-    final token = owner;
-    if (token != null && !_current) {
-      unawaited(AppLoading.dismissOwnedProgress(token));
-    }
-  }
-
-  void update(int sent, int total) {
-    final token = owner;
-    if (token == null) return;
-    if (!_current) {
-      unawaited(AppLoading.dismissOwnedProgress(token));
-    } else if (total > 0) {
-      unawaited(
-        AppLoading.showOwnedProgress(
-          token,
-          sent / total,
-          status: t.common.uploading,
-        ),
-      );
-    }
-  }
-
-  Future<void> dispose() {
-    final token = owner;
-    if (token == null) return Future.value();
-    actor.removeAuthListener(_onAuthChange);
-    return AppLoading.dismissOwnedProgress(token);
-  }
-}
-
-/// presign 请求注入 seam（默认走 [HttpClient]，测试可注入 fake）。
 typedef UploadSessionFn = Future<IMBoyHttpResponse> Function(
   Map<String, dynamic> query,
 );
@@ -371,6 +307,7 @@ class AttachmentApi {
     /// 非 group scope 服务端忽略该字段；缺省 null 保持既有调用方零改动。
     String? anchorMsgId,
     Map<String, dynamic>? messageIntent,
+    AttachmentRecoveryOrigin? recoveryOrigin,
     // 以下三个为 @visibleForTesting 注入 seam：默认 null 走真实实现，
     // 调用方零改动；测试注入 fake 以脱离 HttpClient/Dio/网络验证编排逻辑。
     PresignFn? presignFn,
@@ -394,6 +331,7 @@ class AttachmentApi {
     DirectSessionFn? directSessionFn,
     DirectFilePutFn? directPutFn,
     DirectSourcePutFn? directSourcePutFn,
+    bool allowAutomaticDirectRetries = true,
     void Function()? requireSession,
     CancelToken? cancelToken,
     BrowserAttachmentMaterialStore? browserMaterialStore,
@@ -435,6 +373,7 @@ class AttachmentApi {
         scopeRef: scopeRef,
         anchorMsgId: anchorMsgId,
         messageIntent: messageIntent,
+        recoveryOrigin: recoveryOrigin?.encode(),
         clientUploadId: clientUploadId,
         checkpoint: onUploadCheckpoint,
       );
@@ -459,6 +398,7 @@ class AttachmentApi {
         sessionFn: directSessionFn,
         putFn: directPutFn,
         sourcePutFn: directSourcePutFn,
+        allowAutomaticRetries: allowAutomaticDirectRetries,
         requireSession: requireSession,
         cancelToken: cancelToken,
       );
@@ -702,6 +642,7 @@ class AttachmentApi {
     bool process = true,
     String scope = 'private',
     String? scopeRef,
+    AttachmentRecoveryOrigin? recoveryOrigin,
   }) => _withUploadOwner((task, check) async {
     try {
       final String path = file is PlatformFile
@@ -726,6 +667,7 @@ class AttachmentApi {
         process: process,
         scope: scope,
         scopeRef: scopeRef,
+        recoveryOrigin: recoveryOrigin,
       );
       check();
       await callback(
@@ -820,6 +762,7 @@ class AttachmentApi {
     String? scopeRef,
     String? anchorMsgId,
     Map<String, dynamic>? messageIntent,
+    AttachmentRecoveryOrigin? recoveryOrigin,
     AttachmentSealRequest? seal,
     // 与 [uploadViaPresign] 同一组注入 seam：默认 null 走真实实现。
     // 这里透传是为了让「meta 里的 file_hash256 与服务端同值」这条不变量
@@ -841,6 +784,7 @@ class AttachmentApi {
       scopeRef: scopeRef,
       anchorMsgId: anchorMsgId,
       messageIntent: messageIntent,
+      recoveryOrigin: recoveryOrigin,
       seal: seal,
       presignFn: presignFn,
       putFn: putFn,
@@ -1114,10 +1058,14 @@ class AttachmentApi {
     String? scopeRef,
     String? anchorMsgId,
     Map<String, dynamic>? messageIntent,
+    AttachmentRecoveryOrigin? recoveryOrigin,
     AttachmentSealRequest? thumbSeal,
     AttachmentSealRequest? videoSeal,
   }) async {
-    if (messageIntent == null || anchorMsgId == null) return;
+    if (recoveryOrigin == null &&
+        (messageIntent == null || anchorMsgId == null)) {
+      return;
+    }
     final uid = UserRepoLocal.to.currentUid;
     await ResumableAttachmentUploader(
       sealRequest: thumbSeal,
@@ -1132,6 +1080,7 @@ class AttachmentApi {
       scopeRef: scopeRef,
       anchorMsgId: anchorMsgId,
       messageIntent: messageIntent,
+      recoveryOrigin: recoveryOrigin?.encode(),
       prepareOnly: true,
     );
     await ResumableAttachmentUploader(
@@ -1146,6 +1095,7 @@ class AttachmentApi {
       scopeRef: scopeRef,
       anchorMsgId: anchorMsgId,
       messageIntent: messageIntent,
+      recoveryOrigin: recoveryOrigin?.encode(),
       prepareOnly: true,
     );
   }
@@ -1177,6 +1127,7 @@ class AttachmentApi {
     String? scopeRef,
     String? anchorMsgId,
     Map<String, dynamic>? messageIntent,
+    AttachmentRecoveryOrigin? recoveryOrigin,
     AttachmentSealRequest? videoSeal,
     AttachmentSealRequest? thumbSeal,
   }) async {
@@ -1230,6 +1181,12 @@ class AttachmentApi {
           final Uint8List videoBytes = await videoFile.readAsBytes();
           check();
           final String videoName = '${Xid().toString()}.mp4';
+          final origin = recoveryOrigin?.forVideo(
+            videoName,
+            width,
+            height,
+            durationMs,
+          );
           check();
           await _prepareVideoPair(
             thumbBytes: thumbBytes,
@@ -1240,6 +1197,7 @@ class AttachmentApi {
             scopeRef: scopeRef,
             anchorMsgId: anchorMsgId,
             messageIntent: messageIntent,
+            recoveryOrigin: origin,
             thumbSeal: thumbSeal,
             videoSeal: videoSeal,
           );
@@ -1253,6 +1211,7 @@ class AttachmentApi {
             scopeRef: scopeRef,
             anchorMsgId: anchorMsgId,
             messageIntent: messageIntent,
+            recoveryOrigin: origin,
             seal: thumbSeal,
           );
           // 缩略图先封装完，它的 descriptor 才能挂进视频的 descriptor
@@ -1268,6 +1227,7 @@ class AttachmentApi {
             scopeRef: scopeRef,
             anchorMsgId: anchorMsgId,
             messageIntent: messageIntent,
+            recoveryOrigin: origin,
             seal: videoSeal,
           );
 

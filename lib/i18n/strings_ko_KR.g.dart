@@ -1834,6 +1834,10 @@ class _Translations$common$ko_KR extends Translations$common$zh_CN {
 	@override String get e2eeBackupSetupTitle => '암호화 기록 보호';
 	@override String get e2eeBackupSetupUploading => '업로드 중…';
 	@override String get e2eeBackupSetupWeakHint => '암호가 짧습니다. 12자 이상을 권장합니다. 또는 아래 「복구 키 생성」으로 무작위 키를 사용하세요';
+	@override String get attachmentRecoveryUnavailable => '원본 첨부 파일을 복구할 수 없습니다. 작업은 유지됩니다.';
+	@override String get attachmentRecoveryContinue => '선택한 첨부 파일 복구';
+	@override String get attachmentRecoveryCheckSubmission => '원래 화면에서 전송 결과를 확인하세요.';
+	@override String get attachmentRecoveryReselect => '원래 화면에서 파일을 다시 선택하세요.';
 }
 
 // Path: complaint
@@ -5857,6 +5861,10 @@ extension on TranslationsKoKr {
 			'common.e2eeBackupSetupTitle' => '암호화 기록 보호',
 			'common.e2eeBackupSetupUploading' => '업로드 중…',
 			'common.e2eeBackupSetupWeakHint' => '암호가 짧습니다. 12자 이상을 권장합니다. 또는 아래 「복구 키 생성」으로 무작위 키를 사용하세요',
+			'common.attachmentRecoveryUnavailable' => '원본 첨부 파일을 복구할 수 없습니다. 작업은 유지됩니다.',
+			'common.attachmentRecoveryContinue' => '선택한 첨부 파일 복구',
+			'common.attachmentRecoveryCheckSubmission' => '원래 화면에서 전송 결과를 확인하세요.',
+			'common.attachmentRecoveryReselect' => '원래 화면에서 파일을 다시 선택하세요.',
 			'complaint.complaint' => '신고',
 			'complaint.e2eeConsentTitle' => '암호화 메시지 증거 제출',
 			'complaint.e2eeConsentBody' => '이 메시지는 종단 간 암호화되어 있어 서버가 내용을 볼 수 없습니다. 발췌를 제출하면 선택한 평문이 검토자에게 공개됩니다. 동의하시겠습니까?',
@@ -6206,12 +6214,12 @@ extension on TranslationsKoKr {
 			'group.groupMembers' => '그룹 구성원',
 			'group.groupName' => '그룹 채팅 이름',
 			'group.mutualGroupsWithHer' => '해당 사용자와의 공통 그룹 채팅',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => '게스트',
 			'group.setAdmin' => '관리자로 설정',
-			_ => null,
-		} ?? switch (path) {
 			'group.selectGroup' => '그룹 채팅 선택',
 			'group.sureToDissolveGroup' => '이 그룹을 해체하시겠습니까?',
 			'group.sureToLeaveGroup' => '이 그룹을 나가시겠습니까?',
@@ -6720,12 +6728,12 @@ extension on TranslationsKoKr {
 			'organization.departments.memberUidLine' => ({required Object userId}) => '멤버 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '이 부서를 볼 권한이 없습니다(이 기업의 재직 멤버만 가능)',
 			'organization.departments.viewForbidden' => '볼 권한이 없습니다(이 기업의 재직 멤버만 가능)',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '부서 불러오기 실패: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '부서 불러오기 실패: ${err}',
 			'organization.departments.createSubHere' => '이 아래에 하위 부서 만들기',
 			'organization.departments.movePickParent' => '이동(새 상위 부서 선택)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.addMemberByUid' => '멤버 추가(UID로)',
 			'organization.departments.archiveDept' => '부서 보관',
 			'organization.departments.createRootDept' => '루트 부서 만들기',
@@ -7234,12 +7242,12 @@ extension on TranslationsKoKr {
 			'talkRecord.grantEditConflict' => '승인이 다른 사람에 의해 업데이트되었습니다. 돌아가서 명단을 새로고침한 후 재시도해 주세요. 설정은 유지됩니다.',
 			'talkRecord.grantEditExpiresHint' => '선택 사항. 설정하면 상대가 만료 시 자동으로 접근 권한을 잃습니다.',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} 만료',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditExpiresSectionTitle' => '만료 시간',
 			'talkRecord.grantEditExportBlockedOrg' => '내보내기가 기업 정책으로 비활성화되어 승인에서 켤 수 없습니다.',
 			'talkRecord.grantEditExportBlockedUnknown' => '현재 내보내기 정책을 확인할 수 없어 내보내기를 켤 수 없습니다.',
 			'talkRecord.grantEditExportSectionTitle' => '내보내기 허용',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditGranteeLabel' => '피승인자',
 			'talkRecord.grantEditRoleEditorHint' => '원문과 발언자 교정, 공유 메모 편집 가능. 공유 관리나 삭제는 불가합니다.',
 			'talkRecord.grantEditRoleSectionTitle' => '역할',

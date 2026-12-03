@@ -12,6 +12,8 @@ import 'package:imboy/config/const.dart';
 import 'package:imboy/config/init.dart' show serviceContainer;
 import 'package:imboy/page/channel/channel_edit_avatar.dart';
 import 'package:imboy/service/migrations/upgrade_edges_v33.dart';
+import 'package:imboy/service/migrations/upgrade_edges_v41.dart';
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -64,8 +66,13 @@ void main() {
     );
     sqfliteFfiInit();
     final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
-    for (final sql in kUpgradeEdgesV33.single.sql.split(';')) {
-      if (sql.trim().isNotEmpty) await db.execute(sql);
+    for (final migration in [
+      kUpgradeEdgesV33.single,
+      kUpgradeEdgesV41.single,
+    ]) {
+      for (final sql in migration.sqlStatements) {
+        await db.execute(sql);
+      }
     }
     SqliteService.setDbForTest(db);
     final previousPaths = PathProviderPlatform.instance;
@@ -99,5 +106,12 @@ void main() {
     expect(client.bodies.single['scope'], 'channel');
     expect(client.bodies.single['scope_ref'], '9007199254740993');
     expect(client.bodies.single['purpose'], 'attachment');
+    final rows = await db.query('attachment_upload_task');
+    expect(rows.single['business_intent'], isNull);
+    expect(
+      AttachmentRecoveryOrigin.decode(rows.single['recovery_origin'] as String?)
+          ?.surface,
+      AttachmentRecoverySurface.channelEdit,
+    );
   });
 }

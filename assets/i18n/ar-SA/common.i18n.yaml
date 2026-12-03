@@ -988,3 +988,7 @@ e2eeBackupSetupTimeoutToast: "انتهت مهلة الرفع، فتحقق من �
 e2eeBackupSetupTitle: "احمِ سجلّك المشفّر" # machine-candidate 2026-11-16
 e2eeBackupSetupUploading: "جارٍ الرفع…" # machine-candidate 2026-11-16
 e2eeBackupSetupWeakHint: "العبارة قصيرة، ويُنصح بـ 12 خانة فأكثر، أو انقر «توليد مفتاح استرداد» أدناه لاستخدام مفتاح عشوائي" # machine-candidate 2026-11-16
+attachmentRecoveryUnavailable: "تعذرت استعادة المرفق الأصلي. تم الاحتفاظ بالمهمة."
+attachmentRecoveryContinue: "استعادة المرفق المحدد"
+attachmentRecoveryCheckSubmission: "تحقق مما إذا كان قد تم الإرسال في الصفحة الأصلية."
+attachmentRecoveryReselect: "اختر الملف مجددًا في الصفحة الأصلية."

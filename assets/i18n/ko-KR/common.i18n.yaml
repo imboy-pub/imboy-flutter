@@ -976,3 +976,7 @@ e2eeBackupSetupTimeoutToast: "업로드 시간이 초과되었습니다. 네트�
 e2eeBackupSetupTitle: "암호화 기록 보호" # machine-candidate 2026-11-16
 e2eeBackupSetupUploading: "업로드 중…" # machine-candidate 2026-11-16
 e2eeBackupSetupWeakHint: "암호가 짧습니다. 12자 이상을 권장합니다. 또는 아래 「복구 키 생성」으로 무작위 키를 사용하세요" # machine-candidate 2026-11-16
+attachmentRecoveryUnavailable: "원본 첨부 파일을 복구할 수 없습니다. 작업은 유지됩니다."
+attachmentRecoveryContinue: "선택한 첨부 파일 복구"
+attachmentRecoveryCheckSubmission: "원래 화면에서 전송 결과를 확인하세요."
+attachmentRecoveryReselect: "원래 화면에서 파일을 다시 선택하세요."

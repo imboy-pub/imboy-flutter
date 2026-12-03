@@ -979,3 +979,7 @@ e2eeBackupSetupTimeoutToast: "Timeout del caricamento; controlla la rete e ripro
 e2eeBackupSetupTitle: "Proteggi la tua cronologia cifrata" # machine-candidate 2026-11-16
 e2eeBackupSetupUploading: "Caricamento in corso…" # machine-candidate 2026-11-16
 e2eeBackupSetupWeakHint: "Frase breve; sono consigliati almeno 12 caratteri, oppure tocca «Genera chiave di recupero» qui sotto per usare una chiave casuale" # machine-candidate 2026-11-16
+attachmentRecoveryUnavailable: "Impossibile recuperare l’allegato originale. L’attività è stata conservata."
+attachmentRecoveryContinue: "Recupera l’allegato selezionato"
+attachmentRecoveryCheckSubmission: "Controlla nella pagina originale se le modifiche sono state inviate."
+attachmentRecoveryReselect: "Seleziona nuovamente il file nella pagina originale."

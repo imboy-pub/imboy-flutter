@@ -111,6 +111,10 @@ class DirectRegistrationConflict implements Exception {
 }
 
 /// 本地取消（用户中止）：中止流/不调 finalize，服务端会话由 sweep 收敛。
+class DirectAttemptBudgetExhausted extends StateError {
+  DirectAttemptBudgetExhausted() : super('direct attempt budget exhausted');
+}
+
 class DirectUploadCancelled implements Exception {
   final String objectKey;
   const DirectUploadCancelled(this.objectKey);
@@ -294,6 +298,7 @@ class DirectAttachmentApi {
     DirectSessionFn? sessionFn,
     CancelToken? cancelToken,
     DirectSourcePutFn? putFn,
+    bool allowAutomaticRetries = true,
     void Function(int sent, int total)? onProgress,
     Future<void> Function(DirectCheckpoint event)? checkpoint,
   }) => _uploadDirectSource(
@@ -312,6 +317,7 @@ class DirectAttachmentApi {
     onProgress: onProgress,
     checkpoint: checkpoint,
     putFn: putFn,
+    allowAutomaticRetries: allowAutomaticRetries,
   );
 
   /// 查询会话当前状态（恢复第一跳；RESERVED/DECLARED/GRANTED/FINALIZING/

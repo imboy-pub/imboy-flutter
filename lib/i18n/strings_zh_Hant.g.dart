@@ -1834,6 +1834,10 @@ class Translations$common$zh_Hant extends Translations$common$zh_CN {
 	@override String get e2eeBackupSetupTitle => '保護你的加密歷史';
 	@override String get e2eeBackupSetupUploading => '正在上傳…';
 	@override String get e2eeBackupSetupWeakHint => '密語偏短，建議 12 位以上，或點選下方「產生復原金鑰」改用隨機金鑰';
+	@override String get attachmentRecoveryUnavailable => '無法恢復原附件，原任務已保留。';
+	@override String get attachmentRecoveryContinue => '恢復所選附件';
+	@override String get attachmentRecoveryCheckSubmission => '提交結果待確認，請返回原頁面核對。';
+	@override String get attachmentRecoveryReselect => '請返回原頁面重新選擇檔案，發起新上傳。';
 }
 
 // Path: complaint
@@ -5857,6 +5861,10 @@ extension on TranslationsZhHant {
 			'common.e2eeBackupSetupTitle' => '保護你的加密歷史',
 			'common.e2eeBackupSetupUploading' => '正在上傳…',
 			'common.e2eeBackupSetupWeakHint' => '密語偏短，建議 12 位以上，或點選下方「產生復原金鑰」改用隨機金鑰',
+			'common.attachmentRecoveryUnavailable' => '無法恢復原附件，原任務已保留。',
+			'common.attachmentRecoveryContinue' => '恢復所選附件',
+			'common.attachmentRecoveryCheckSubmission' => '提交結果待確認，請返回原頁面核對。',
+			'common.attachmentRecoveryReselect' => '請返回原頁面重新選擇檔案，發起新上傳。',
 			'complaint.complaint' => '投訴',
 			'complaint.e2eeConsentTitle' => '提交加密訊息證據',
 			'complaint.e2eeConsentBody' => '該訊息為端對端加密訊息，伺服器無法查看其內容。提交內容摘錄會將你選擇的訊息明文隨工單披露給審核員用於核實舉報。是否同意提交？',
@@ -6206,12 +6214,12 @@ extension on TranslationsZhHant {
 			'group.groupMembers' => '群組成員',
 			'group.groupName' => '群組名稱',
 			'group.mutualGroupsWithHer' => '我和他的共同群組',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => '嘉賓',
 			'group.groupInfo' => '群組資訊',
-			_ => null,
-		} ?? switch (path) {
 			'group.groupMemberRoleLabel' => '成員',
 			'group.noMemberWithRole' => ({required Object roleName}) => '暫無${roleName}',
 			'group.moreActions' => '更多選項',
@@ -6720,12 +6728,12 @@ extension on TranslationsZhHant {
 			'organization.departments.memberUidLine' => ({required Object userId}) => '成員 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '無權查看該部門（僅限本企業在職成員）',
 			'organization.departments.viewForbidden' => '無權查看（僅限本企業在職成員）',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '載入部門失敗：${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '載入部門失敗：${err}',
 			'organization.departments.createSubHere' => '在其下新增子部門',
 			'organization.departments.movePickParent' => '移動（選擇新父部門）',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.addMemberByUid' => '新增成員（按 UID）',
 			'organization.departments.archiveDept' => '封存部門',
 			'organization.departments.createRootDept' => '建立根部門',
@@ -7234,12 +7242,12 @@ extension on TranslationsZhHant {
 			'talkRecord.grantEditConflict' => '授權已被他人更新，請返回重新整理名單後重試；你的設定已保留。',
 			'talkRecord.grantEditExpiresHint' => '可選；設定後對方到期自動失去存取權。',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} 到期',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditExpiresSectionTitle' => '到期時間',
 			'talkRecord.grantEditExportBlockedOrg' => '匯出已被企業策略停用，不能在授權中開啟。',
 			'talkRecord.grantEditExportBlockedUnknown' => '未能確認目前匯出策略，暫不能開啟匯出。',
 			'talkRecord.grantEditExportSectionTitle' => '允許匯出',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditGranteeLabel' => '被授權人',
 			'talkRecord.grantEditRoleEditorHint' => '可校對原文與發言人、編輯共享筆記；不能管理分享或刪除。',
 			'talkRecord.grantEditRoleSectionTitle' => '角色',

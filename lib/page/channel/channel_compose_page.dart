@@ -9,7 +9,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
+import 'package:imboy/component/upload/business_attachment_recovery_button.dart';
 import 'package:imboy/component/ui/app_loading.dart';
+import 'package:imboy/component/helper/func.dart' show cachedImageProvider;
 import 'package:imboy/component/ui/app_back_scope.dart';
 import 'package:imboy/component/ui/common_bar.dart';
 import 'package:imboy/component/ui/cupertino_modal_surface.dart';
@@ -31,6 +34,8 @@ import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 import 'channel_provider.dart';
 import 'channel_detail_rules.dart';
 
+part 'channel_compose_preview.dart';
+
 /// 单张图片上传结果：object_key + 原始宽高（供 feed 九宫格布局使用）。
 typedef _ImageUpload = ({String uri, int w, int h});
 
@@ -44,17 +49,21 @@ typedef PickAssetsFn = Future<List<AssetEntity>?> Function(
 /// 已选图片的统一抽象：photo_manager 的 [AssetEntity]（非 Android 路径）或
 /// 本地文件（Android 绕行路径，file_picker 无 AssetEntity）。预览与上传两用。
 class _PickedImage {
-  _PickedImage.asset(AssetEntity a) : asset = a, file = null;
-  _PickedImage.file(File f) : asset = null, file = f;
+  _PickedImage.asset(AssetEntity a) : asset = a, file = null, recovered = null;
+  _PickedImage.file(File f) : asset = null, file = f, recovered = null;
+  _PickedImage.recovered(this.recovered) : asset = null, file = null;
 
   final AssetEntity? asset;
   final File? file;
+  final _ImageUpload? recovered;
 
   bool get isAsset => asset != null;
 
   /// 预览图：photo_manager 路径用缩略图 provider（防大图 OOM）；文件路径用
   /// ResizeImage 限制解码尺寸（等同缩略图效果）。
-  ImageProvider get provider => isAsset
+  ImageProvider get provider => recovered != null
+      ? cachedImageProvider(recovered!.uri, w: 480)
+      : isAsset
       ? AssetEntityImageProvider(asset!, isOriginal: false)
       : ResizeImage(FileImage(file!), width: 480);
 
@@ -360,6 +369,9 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
       // 订阅者渲染时 view_url 授权失败（"无权访问该附件"）。
       scope: 'channel',
       scopeRef: scopeRef,
+      recoveryOrigin: const AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.channelCompose,
+      ),
     );
     return (await completer.future) ? uploadedUrl : null;
   }
@@ -402,14 +414,36 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
       'cover': ?coverUri,
     };
 
-    final ok = await ref
-        .read(channelDetailProvider.notifier)
-        .publishMessage(
-          expectedChannelId: widget.channelId,
-          content: _contentController.text.trim(),
-          msgType: ChannelMessageType.imageText,
-          payload: payload,
-        );
+    final recovered = _images
+        .map((image) => image.recovered?.uri)
+        .whereType<String>();
+    final notifier = ref.read(channelDetailProvider.notifier);
+    final content = _contentController.text.trim();
+    final ok = recovered.isEmpty
+        ? await notifier.publishMessage(
+            expectedChannelId: widget.channelId,
+            content: content,
+            msgType: ChannelMessageType.imageText,
+            payload: payload,
+          )
+        : await notifier.publishRecoveredMessage(
+            expectedChannelId: widget.channelId,
+            content: content,
+            msgType: ChannelMessageType.imageText,
+            payload: payload,
+            reserve: (isTargetCurrent, requestId) =>
+                reserveRecoveredAttachmentDispatch(
+                  surface: AttachmentRecoverySurface.channelCompose,
+                  requestId: requestId,
+                  scopeRef: channelTargetId(
+                    ref.read(channelDetailProvider).channel,
+                    widget.channelId,
+                  ),
+                  keys: recovered,
+                  isCurrent: () =>
+                      mounted && _sessionCurrent && isTargetCurrent(),
+                ),
+          );
     if (!mounted || !_sessionCurrent) return;
     if (ok) {
       _published = true;
@@ -433,7 +467,7 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
     final files = <File>[];
     try {
       for (final image in _images) {
-        files.add(await image.fileOf());
+        if (image.recovered == null) files.add(await image.fileOf());
       }
     } catch (e) {
       debugPrint('[channel_compose] resolve image file error: $e');
@@ -482,10 +516,19 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
       return null;
     }
     // results 按加入顺序返回，与 _images 顺序一致。
+    var next = 0;
+    final results = controller.results;
     return [
-      for (final r in controller.results) {'uri': r.uri, 'w': r.w, 'h': r.h},
+      for (final image in _images)
+        _imagePayload(image.recovered ?? results[next++]),
     ];
   }
+
+  static Map<String, dynamic> _imagePayload(_ImageUpload value) => {
+    'uri': value.uri,
+    'w': value.w,
+    'h': value.h,
+  };
 
   void _showImageUploadRetry(
     BatchUploadController<_ImageUpload> controller,
@@ -675,6 +718,29 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
                     AppSpacing.verticalSmall,
                     _buildContentField(t),
                     AppSpacing.verticalRegular,
+                    BusinessAttachmentRecoveryButton(
+                      surface: AttachmentRecoverySurface.channelCompose,
+                      scopeRef: channelTargetId(
+                        ref.watch(channelDetailProvider).channel,
+                        widget.channelId,
+                      ),
+                      enabled:
+                          !_isPublishing &&
+                          _sessionCurrent &&
+                          _images.length < _maxImages,
+                      onRecovered: (value) {
+                        _discardPendingImageUpload();
+                        setState(
+                          () => _images.add(
+                            _PickedImage.recovered((
+                              uri: value.objectKey,
+                              w: value.origin.width ?? 0,
+                              h: value.origin.height ?? 0,
+                            )),
+                          ),
+                        );
+                      },
+                    ),
                     _buildImageGrid(),
                   ],
                 ),
@@ -886,236 +952,3 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
 /// 无升级路径（设计约束，非延期）：预览这一刻按定义发生在上传之前，此时只有
 /// 本地 AssetEntity、没有 object_key，cachedImageProvider 无从取 URL。把预览
 /// 挪到上传之后才能复用远程链路，但那与"发布前预览"的语义矛盾。
-class _ComposePreviewSheet extends StatelessWidget {
-  final String title;
-  final String content;
-  final List<_PickedImage> images;
-
-  /// 生效封面（用户标记或默认第一张）；有封面时预览用大图卡样式。
-  final _PickedImage? cover;
-  final VoidCallback? onPublish;
-
-  const _ComposePreviewSheet({
-    required this.title,
-    required this.content,
-    required this.images,
-    required this.cover,
-    this.onPublish,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final textColor = AppColors.getTextColor(Theme.of(context).brightness);
-    return DraggableScrollableSheet(
-      initialChildSize: 0.7,
-      minChildSize: 0.4,
-      maxChildSize: 0.95,
-      expand: false,
-      builder: (context, scrollController) => ListView(
-        controller: scrollController,
-        padding: AppSpacing.allRegular,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const SizedBox(width: 48), // Spacer to balance close button
-              Text(
-                context.t.channel.preview,
-                style: context.textStyle(
-                  FontSizeType.subheadline,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              IconButton(
-                icon: const Icon(CupertinoIcons.xmark_circle_fill, size: 20),
-                onPressed: () => Navigator.pop(context),
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-              ),
-            ],
-          ),
-          AppSpacing.verticalRegular,
-          if (title.isNotEmpty) ...[
-            Text(
-              title,
-              style: context.textStyle(
-                FontSizeType.title,
-                color: textColor,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            AppSpacing.verticalSmall,
-          ],
-          // 有封面 → 顶部封面大图（对齐阅读页/大图卡）；否则九宫格。
-          if (cover != null) _buildCover(context),
-          if (cover != null && content.isNotEmpty) AppSpacing.verticalRegular,
-          if (content.isNotEmpty) channelMarkdownBody(context, content),
-          if (cover == null && images.isNotEmpty) ...[
-            AppSpacing.verticalRegular,
-            _buildPreviewGrid(context),
-          ],
-          AppSpacing.verticalLarge,
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              Expanded(
-                child: CupertinoButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(context.t.channel.continueEditing),
-                ),
-              ),
-              if (onPublish != null) ...[
-                AppSpacing.horizontalMedium,
-                Expanded(
-                  child: CupertinoButton.filled(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      onPublish!();
-                    },
-                    child: Text(context.t.channel.publish),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCover(BuildContext context) {
-    return ClipRRect(
-      borderRadius: AppRadius.borderRadiusSmall,
-      child: AspectRatio(
-        aspectRatio: 16 / 9,
-        child: Image(image: cover!.provider, fit: BoxFit.cover),
-      ),
-    );
-  }
-
-  Widget _buildPreviewGrid(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const spacing = AppSpacing.small;
-        final layout = momentGridLayout(
-          count: images.length,
-          maxWidth: constraints.maxWidth,
-          spacing: spacing,
-        );
-        final cell = layout.cellSize;
-        return Wrap(
-          spacing: spacing,
-          runSpacing: spacing,
-          children: [
-            for (final image in images)
-              ClipRRect(
-                borderRadius: AppRadius.borderRadiusSmall,
-                child: Image(
-                  image: image.provider,
-                  width: cell,
-                  height: cell,
-                  fit: BoxFit.cover,
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// 正文「格式工具条」：一排 markdown 语法快捷按钮（加粗/斜体/删除线/标题/
-/// 列表/引用/链接）。每个按钮读 controller 的 text+selection，走 [markdown_format]
-/// 的纯函数插入语法后写回，并回焦正文（键盘不收起）。只插入文本，不改 payload。
-class _MarkdownToolbar extends StatelessWidget {
-  const _MarkdownToolbar({required this.controller, required this.focusNode});
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-
-  void _apply(MarkdownEdit Function(String, TextSelection) edit) {
-    final v = controller.value;
-    final r = edit(v.text, v.selection);
-    controller.value = TextEditingValue(text: r.text, selection: r.selection);
-    // 回焦：工具条按钮点击后保持正文获焦，避免键盘收起 / 工具条闪隐。
-    focusNode.requestFocus();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.t;
-    final brightness = Theme.of(context).brightness;
-    final iconColor = AppColors.getTextColor(brightness);
-    // (图标, 无障碍标签, 动作)。标题直接插 h2（## ），列表/引用同理走行级前缀。
-    // ponytail: 标题不做 h1→h2→h3 循环，直接 h2；需要多级再加。
-    final buttons = <(IconData, String, VoidCallback)>[
-      (
-        CupertinoIcons.bold,
-        t.channel.formatBold,
-        () => _apply((x, s) => applyInlineWrap(x, s, '**')),
-      ),
-      (
-        CupertinoIcons.italic,
-        t.channel.formatItalic,
-        () => _apply((x, s) => applyInlineWrap(x, s, '*')),
-      ),
-      (
-        CupertinoIcons.strikethrough,
-        t.channel.formatStrikethrough,
-        () => _apply((x, s) => applyInlineWrap(x, s, '~~')),
-      ),
-      (
-        CupertinoIcons.textformat,
-        t.channel.formatHeading,
-        () => _apply((x, s) => applyLinePrefix(x, s, '## ')),
-      ),
-      (
-        CupertinoIcons.list_bullet,
-        t.channel.formatList,
-        () => _apply((x, s) => applyLinePrefix(x, s, '- ')),
-      ),
-      (
-        CupertinoIcons.text_quote,
-        t.channel.formatQuote,
-        () => _apply((x, s) => applyLinePrefix(x, s, '> ')),
-      ),
-      (
-        CupertinoIcons.link,
-        t.channel.formatLink,
-        () => _apply(
-          (x, s) => applyLink(
-            x,
-            s,
-            linkTextPlaceholder: t.channel.linkTextPlaceholder,
-          ),
-        ),
-      ),
-    ];
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.getSurfaceColor(brightness),
-        border: Border(
-          top: BorderSide(color: AppColors.getIosSeparator(brightness)),
-        ),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: AppSpacing.symmetricSmall,
-        child: Row(
-          children: [
-            for (final (icon, label, onTap) in buttons)
-              IconButton(
-                onPressed: onTap,
-                icon: Icon(icon, size: 22, color: iconColor),
-                tooltip: label,
-                // ≥44×44 命中区（DESIGN.md 最小触达）。
-                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}

@@ -15,6 +15,7 @@ Future<String> _uploadDirect(
   DirectSessionFn? sessionFn,
   DirectFilePutFn? putFn,
   DirectSourcePutFn? sourcePutFn,
+  required bool allowAutomaticRetries,
   void Function()? requireSession,
   CancelToken? cancelToken,
 }) async {
@@ -201,6 +202,7 @@ Future<String> _uploadDirect(
         anchorMsgId: anchor,
         sessionFn: guardedSession,
         putFn: transport,
+        allowAutomaticRetries: allowAutomaticRetries,
         cancelToken: requestCancel,
         onProgress: (sent, total) {
           progress?.update(sent, total);

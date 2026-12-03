@@ -20,6 +20,7 @@ import 'package:imboy/service/migrations/upgrade_edges_v36.dart';
 import 'package:imboy/service/migrations/upgrade_edges_v37.dart';
 import 'package:imboy/service/migrations/upgrade_edges_v39.dart';
 import 'package:imboy/service/migrations/upgrade_edges_v40.dart';
+import 'package:imboy/service/migrations/upgrade_edges_v41.dart';
 
 /// 全局唯一迁移清单实例（唯一真源）。
 ///
@@ -39,6 +40,7 @@ final MigrationManifest kMigrationManifest = MigrationManifest([
   ...kUpgradeEdgesV37,
   ...kUpgradeEdgesV39,
   ...kUpgradeEdgesV40,
+  ...kUpgradeEdgesV41,
   ...kDowngradeEdgesV40,
   ...kDowngradeEdgesV39,
   ...kDowngradeEdgesAll,

@@ -31,6 +31,7 @@ import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart
 import 'package:imboy/service/e2ee/attachment_descriptor.dart';
 import 'package:imboy/service/e2ee/attachment_encryptor.dart';
 import 'package:imboy/store/api/attachment_api.dart';
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
 import 'package:imboy/store/api/attachment_direct_api.dart';
 import 'package:imboy/store/repository/attachment_upload_task_repo_sqlite.dart';
 import 'package:imboy/component/upload/attachment_template_restore.dart';
@@ -40,6 +41,7 @@ export 'upload_key_store.dart' show SecureUploadKeyStore, UploadKeyStore;
 
 part 'resumable_attachment_migration_material.dart';
 part 'resumable_browser_materials.dart';
+part 'resumable_business_recovery.dart';
 
 Uint8List _hexDecode(String hex) => Uint8List.fromList(
   List<int>.generate(
@@ -172,6 +174,7 @@ class ResumableAttachmentUploader {
     String? anchorMsgId,
     String? clientUploadId,
     Map<String, dynamic>? messageIntent,
+    String? recoveryOrigin,
     bool prepareOnly = false,
     Future<void> Function(UploadCheckpoint event)? checkpoint,
   }) => _runOwned(userId, () async {
@@ -189,6 +192,7 @@ class ResumableAttachmentUploader {
               r.scope == scope &&
               r.scopeRef == scopeRef &&
               r.anchorMsgId == anchorMsgId &&
+              r.recoveryOrigin == recoveryOrigin &&
               r.fileName == fileName &&
               r.mime == mime &&
               r.plainSha256 == digest &&
@@ -200,7 +204,7 @@ class ResumableAttachmentUploader {
     }
     final id =
         clientUploadId ?? (matches.isNotEmpty ? matches.single.id : _newUuid());
-    return upload(
+    Future<String> run() => upload(
       idempotencyKey: id,
       userId: userId,
       bytes: bytes,
@@ -211,9 +215,13 @@ class ResumableAttachmentUploader {
       scopeRef: scopeRef,
       anchorMsgId: anchorMsgId,
       messageIntent: messageIntent,
+      recoveryOrigin: recoveryOrigin,
       prepareOnly: prepareOnly,
       checkpoint: checkpoint,
     );
+    return recoveryOrigin == null
+        ? run()
+        : _withBusinessAttachments(userId, [id], run);
   });
 
   static String _newUuid() {
@@ -879,6 +887,7 @@ class ResumableAttachmentUploader {
     String? scopeRef,
     String? anchorMsgId,
     Map<String, dynamic>? messageIntent,
+    String? recoveryOrigin,
     bool prepareOnly = false,
     String? attachmentId,
     int chunkSize = AttachmentEncryptor.defaultChunkSize,
@@ -914,6 +923,7 @@ class ResumableAttachmentUploader {
       }
       if (existing.scope != scope ||
           existing.scopeRef != scopeRef ||
+          existing.recoveryOrigin != recoveryOrigin ||
           existing.fileName != fileName ||
           existing.mime != mime ||
           existing.anchorMsgId != anchorMsgId ||
@@ -1002,6 +1012,7 @@ class ResumableAttachmentUploader {
       ciphertextSha256: null,
       anchorMsgId: anchorMsgId,
       businessIntent: messageIntent == null ? null : jsonEncode(messageIntent),
+      recoveryOrigin: recoveryOrigin,
       lastError: null,
       createdAt: now,
       updatedAt: now,
@@ -1079,7 +1090,11 @@ class ResumableAttachmentUploader {
   }) => _runOwned(userId, () async {
     _requireSession(userId);
     final rows = (await _repo.listResumable(userId))
-        .where((row) => anchorMsgId == null || row.anchorMsgId == anchorMsgId)
+        .where(
+          (row) =>
+              row.recoveryOrigin == null &&
+              (anchorMsgId == null || row.anchorMsgId == anchorMsgId),
+        )
         .toList();
     if (_usesBrowserMaterials) {
       if (bytesProvider != null ||
@@ -1479,36 +1494,6 @@ class ResumableAttachmentUploader {
     return _migrateLegacy(task);
   }
 
-  Future<Map<String, String>?> _loadMaterials(AttachmentUploadTask task) async {
-    if (task.cipher == null) return null;
-    final material = await _keys.read(task.keyRef ?? task.id);
-    if (material != null) return material;
-    final marker = task.lastError;
-    if (marker == null || !marker.startsWith('legacy_migrated:')) return null;
-    try {
-      final encoded = marker.substring('legacy_migrated:'.length);
-      final decoded = jsonDecode(utf8.decode(base64Url.decode(encoded)));
-      if (decoded is! Map ||
-          decoded['key_ref'] is! String ||
-          decoded['id'] is! String) {
-        return null;
-      }
-      final old = await _keys.read(decoded['key_ref'] as String);
-      if (old == null || old['content_key'] == null) return null;
-      final effective = task.mime.startsWith('video/')
-          ? {...old, 'thumb': await _videoThumbDescriptor(task)}
-          : old;
-      return _derivedMigrationMaterial(
-        task,
-        task.id,
-        effective,
-        finalObjectKey: task.objectKey,
-      );
-    } on Object {
-      return null;
-    }
-  }
-
   Future<String> _run(
     AttachmentUploadTask task,
     Uint8List bytes, {
@@ -1721,6 +1706,7 @@ class ResumableAttachmentUploader {
       directSessionFn: _directSessionFor(task.userId),
       directPutFn: directPutFn,
       directSourcePutFn: directSourcePutFn,
+      allowAutomaticDirectRetries: task.recoveryOrigin == null,
       persistTask: false,
       cancelToken: _cancel,
     );

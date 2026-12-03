@@ -985,3 +985,7 @@ e2eeBackupSetupTimeoutToast: "アップロードがタイムアウトしまし�
 e2eeBackupSetupTitle: "暗号化履歴を保護" # machine-candidate 2026-11-16
 e2eeBackupSetupUploading: "アップロード中…" # machine-candidate 2026-11-16
 e2eeBackupSetupWeakHint: "パスフレーズが短いです。12文字以上を推奨します。または下の「復元キーを生成」でランダムキーをご利用ください" # machine-candidate 2026-11-16
+attachmentRecoveryUnavailable: "元の添付ファイルを復元できませんでした。タスクは保持されます。"
+attachmentRecoveryContinue: "選択した添付ファイルを復元"
+attachmentRecoveryCheckSubmission: "元の画面で送信結果を確認してください。"
+attachmentRecoveryReselect: "元の画面でファイルを選び直してください。"

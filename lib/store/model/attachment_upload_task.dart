@@ -36,6 +36,7 @@ class AttachmentUploadTask {
   final String? objectKey;
   final String? uploadPath;
   final String? businessIntent;
+  final String? recoveryOrigin;
   final AttachmentUploadStage stage;
   final String? cipher;
   final String? bindingHash;
@@ -58,6 +59,7 @@ class AttachmentUploadTask {
     required this.objectKey,
     this.uploadPath,
     this.businessIntent,
+    this.recoveryOrigin,
     required this.stage,
     required this.cipher,
     required this.bindingHash,
@@ -91,6 +93,7 @@ class AttachmentUploadTask {
     objectKey: objectKey ?? this.objectKey,
     uploadPath: uploadPath ?? this.uploadPath,
     businessIntent: businessIntent,
+    recoveryOrigin: recoveryOrigin,
     stage: stage ?? this.stage,
     cipher: cipher ?? this.cipher,
     bindingHash: bindingHash ?? this.bindingHash,
@@ -114,6 +117,7 @@ class AttachmentUploadTask {
     'object_key': objectKey,
     'upload_path': uploadPath,
     'business_intent': businessIntent,
+    if (recoveryOrigin != null) 'recovery_origin': recoveryOrigin,
     'stage': stage.value,
     'cipher': cipher,
     'binding_hash': bindingHash,
@@ -138,6 +142,7 @@ class AttachmentUploadTask {
         objectKey: m['object_key'] as String?,
         uploadPath: m['upload_path'] as String?,
         businessIntent: m['business_intent'] as String?,
+        recoveryOrigin: m['recovery_origin'] as String?,
         stage: AttachmentUploadStage.fromValue(m['stage'] as String),
         cipher: m['cipher'] as String?,
         bindingHash: m['binding_hash'] as String?,

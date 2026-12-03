@@ -46,6 +46,7 @@ import 'package:imboy/service/e2ee/attachment_descriptor.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/migrations/downgrade_edges_all.dart';
 import 'package:imboy/store/api/attachment_api.dart';
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
 import 'package:imboy/store/api/attachment_direct_api.dart';
 import 'package:imboy/store/api/msg_api.dart';
 import 'package:dio/dio.dart';
@@ -162,6 +163,7 @@ Future<Database> _openDb([String path = inMemoryDatabasePath]) async {
         "object_key" TEXT,
         "upload_path" TEXT,
         "business_intent" TEXT,
+        "recovery_origin" TEXT,
         "stage" TEXT NOT NULL,
         "cipher" TEXT,
         "binding_hash" TEXT,

@@ -10,7 +10,7 @@ import 'package:crypto/crypto.dart' as material_crypto;
 import 'package:crypto/crypto.dart';
 
 import 'package:sqflite_sqlcipher/sqflite.dart'
-    show Database, DatabaseExecutor, ConflictAlgorithm;
+    show Database, DatabaseExecutor, ConflictAlgorithm, Transaction;
 
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/account_local_task_registry.dart';
@@ -20,6 +20,7 @@ import 'package:imboy/config/init.dart' show currentEnv;
 import 'package:imboy/config/env.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/store/model/message_model.dart';
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
 import 'package:imboy/store/model/attachment_upload_task.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/service/e2ee/attachment_seal_policy.dart';

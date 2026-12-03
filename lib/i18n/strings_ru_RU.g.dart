@@ -1843,6 +1843,10 @@ class _Translations$common$ru_RU extends Translations$common$zh_CN {
 	@override String get e2eeBackupSetupTitle => 'Защитите свою шифрованную историю';
 	@override String get e2eeBackupSetupUploading => 'Загрузка…';
 	@override String get e2eeBackupSetupWeakHint => 'Фраза короткая; рекомендуем 12+ символов или случайный ключ кнопкой «Сгенерировать ключ» ниже';
+	@override String get attachmentRecoveryUnavailable => 'Не удалось восстановить исходное вложение. Задача сохранена.';
+	@override String get attachmentRecoveryContinue => 'Восстановить выбранное вложение';
+	@override String get attachmentRecoveryCheckSubmission => 'Проверьте на исходной странице, отправлены ли изменения.';
+	@override String get attachmentRecoveryReselect => 'Выберите файл заново на исходной странице.';
 }
 
 // Path: complaint
@@ -5866,6 +5870,10 @@ extension on TranslationsRuRu {
 			'common.e2eeBackupSetupTitle' => 'Защитите свою шифрованную историю',
 			'common.e2eeBackupSetupUploading' => 'Загрузка…',
 			'common.e2eeBackupSetupWeakHint' => 'Фраза короткая; рекомендуем 12+ символов или случайный ключ кнопкой «Сгенерировать ключ» ниже',
+			'common.attachmentRecoveryUnavailable' => 'Не удалось восстановить исходное вложение. Задача сохранена.',
+			'common.attachmentRecoveryContinue' => 'Восстановить выбранное вложение',
+			'common.attachmentRecoveryCheckSubmission' => 'Проверьте на исходной странице, отправлены ли изменения.',
+			'common.attachmentRecoveryReselect' => 'Выберите файл заново на исходной странице.',
 			'complaint.complaint' => 'Жалоба',
 			'complaint.e2eeConsentTitle' => 'Отправить зашифрованные доказательства',
 			'complaint.e2eeConsentBody' => 'Это сообщение зашифровано сквозным шифрованием; сервер не видит его содержимое. Отправка выдержки раскроет выбранный открытый текст модераторам для проверки. Согласны?',
@@ -6215,12 +6223,12 @@ extension on TranslationsRuRu {
 			'group.groupMembers' => 'Участники группы',
 			'group.groupName' => 'Название группы',
 			'group.mutualGroupsWithHer' => 'Общие группы',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => 'Гость',
 			'group.setAdmin' => 'Назначить администратором',
-			_ => null,
-		} ?? switch (path) {
 			'group.selectGroup' => 'Выбрать групповой чат',
 			'group.sureToDissolveGroup' => 'Распустить эту группу?',
 			'group.sureToLeaveGroup' => 'Покинуть эту группу?',
@@ -6729,12 +6737,12 @@ extension on TranslationsRuRu {
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Участник ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'Нет доступа к этому отделу (только действующие участники этой организации)',
 			'organization.departments.viewForbidden' => 'Нет доступа (только действующие участники этой организации)',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => 'Не удалось загрузить отдел: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => 'Не удалось загрузить отдел: ${err}',
 			'organization.departments.createSubHere' => 'Создать подотдел здесь',
 			'organization.departments.movePickParent' => 'Переместить (выбрать новый родительский отдел)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.addMemberByUid' => 'Добавить участника (по UID)',
 			'organization.departments.archiveDept' => 'Архивировать отдел',
 			'organization.departments.createRootDept' => 'Создать корневой отдел',
@@ -7243,12 +7251,12 @@ extension on TranslationsRuRu {
 			'talkRecord.grantEditConflict' => 'Доступ обновлён другим пользователем; вернитесь, обновите список и повторите — ваши настройки сохранены.',
 			'talkRecord.grantEditExpiresHint' => 'Необязательно; после срока доступ у получателя отзовётся автоматически.',
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'Истекает ${date}',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditExpiresSectionTitle' => 'Срок действия',
 			'talkRecord.grantEditExportBlockedOrg' => 'Экспорт отключён политикой организации, включить его в доступе нельзя.',
 			'talkRecord.grantEditExportBlockedUnknown' => 'Не удалось подтвердить политику экспорта, включить экспорт нельзя.',
 			'talkRecord.grantEditExportSectionTitle' => 'Разрешить экспорт',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditGranteeLabel' => 'Получатель доступа',
 			'talkRecord.grantEditRoleEditorHint' => 'Может вычитывать текст и спикеров, редактировать общие заметки; управлять доступом или удалять — нет.',
 			'talkRecord.grantEditRoleSectionTitle' => 'Роль',

@@ -1,3 +1,5 @@
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
+import 'package:imboy/component/upload/business_attachment_recovery_button.dart';
 import 'package:imboy/component/ui/resource_page_layout.dart';
 
 import 'dart:async';
@@ -106,6 +108,7 @@ class _ChannelEditPageState extends ConsumerState<ChannelEditPage> {
   int _visibility = 0;
   int _accessType = 0;
   String? _avatarUrl;
+  String? _recoveredAvatarUrl;
   File? _avatarFile;
   final List<String> _tags = [];
   static const int _maxTags = 8;
@@ -270,6 +273,19 @@ class _ChannelEditPageState extends ConsumerState<ChannelEditPage> {
       final targetCustomId = (_isCustomIdEditable && typedCustomId.isNotEmpty)
           ? typedCustomId
           : null;
+      SettleAttachmentRecoveryDispatch? settle;
+      if (targetAvatar != null && targetAvatar == _recoveredAvatarUrl) {
+        settle = await reserveRecoveredAttachmentDispatch(
+          surface: AttachmentRecoverySurface.channelEdit,
+          scopeRef: channelId,
+          keys: [targetAvatar],
+          isCurrent: () => _currentLoad(generation, target),
+        );
+        if (!_currentLoad(generation, target)) {
+          await settle(submitted: false);
+          return;
+        }
+      }
       final result = await api.updateChannel(
         channelId,
         name: targetName,
@@ -279,15 +295,18 @@ class _ChannelEditPageState extends ConsumerState<ChannelEditPage> {
         customId: targetCustomId,
       );
 
+      final applied =
+          result != null &&
+          isChannelUpdateApplied(
+            channel: result,
+            name: targetName,
+            description: targetDescription,
+            avatar: targetAvatar,
+            tags: targetTags,
+          );
+      if (applied) await settleRecoveredAttachmentSubmission(settle);
       if (mounted && _currentLoad(generation, target)) {
-        if (result != null &&
-            isChannelUpdateApplied(
-              channel: result,
-              name: targetName,
-              description: targetDescription,
-              avatar: targetAvatar,
-              tags: targetTags,
-            )) {
+        if (applied) {
           _channel = result;
           _discardApproved = true;
           AppLoading.showSuccess(t.channel.updateSuccess);
@@ -552,6 +571,22 @@ class _ChannelEditPageState extends ConsumerState<ChannelEditPage> {
                       ? null
                       : () => _uploadAvatar(_avatarFile!),
                   onRestore: _isSaving ? null : _restoreAvatar,
+                ),
+                BusinessAttachmentRecoveryButton(
+                  surface: AttachmentRecoverySurface.channelEdit,
+                  scopeRef: _channel?.id,
+                  enabled:
+                      !_isSaving &&
+                      !_isUploadingAvatar &&
+                      !_isPickingAvatar &&
+                      _sessionCurrent &&
+                      _channel?.isManaged == true,
+                  onRecovered: (value) => setState(() {
+                    _avatarGeneration++;
+                    _avatarFile = null;
+                    _avatarUrl = _recoveredAvatarUrl = value.objectKey;
+                    _avatarUploadFailed = false;
+                  }),
                 ),
                 AppSpacing.verticalRegular,
 

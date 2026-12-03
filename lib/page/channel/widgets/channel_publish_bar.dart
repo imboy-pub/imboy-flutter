@@ -7,6 +7,9 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
+import 'package:imboy/component/upload/business_attachment_recovery_button.dart';
+import 'package:imboy/component/upload/resumable_attachment_uploader.dart';
 import 'package:imboy/component/chat/composer_emoji_panel.dart';
 import 'package:imboy/component/chat/composer_field.dart';
 import 'package:imboy/component/ui/app_loading.dart';
@@ -31,6 +34,8 @@ import '../channel_detail_rules.dart';
 ///
 /// 从详情页 [_buildMessageInput] + [_sendMessage] + 媒体/语音上传逻辑抽出。
 /// 独立 StatefulWidget，通过 Provider 编排发布行为，详情页只负责挂载。
+part 'channel_publish_recovery.dart';
+
 class ChannelPublishBar extends ConsumerStatefulWidget {
   /// 输入框焦点（父层持有，用于键盘/语音切换管理）
   final FocusNode focusNode;
@@ -60,6 +65,7 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
   final ValueNotifier<bool> _emojiOpen = ValueNotifier(false);
 
   bool _isUploadingMedia = false;
+  RecoveredBusinessAttachment? _recoveredAttachment;
   bool _showVoiceInput = false;
 
   /// 输入框是否获焦：控制附件栏展开/收起（附件栏在输入 Row 下方，
@@ -190,6 +196,10 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
         // 对象只有上传者可读，其他订阅者点开语音会 403 播不出来。
         scope: 'channel',
         scopeRef: scopeRef,
+        recoveryOrigin: AttachmentRecoveryOrigin(
+          AttachmentRecoverySurface.channelPublish,
+          durationMs: obj.duration.inMilliseconds,
+        ),
       );
       final String? uploadedUri = meta['object_key'] as String?;
       if (!_sessionCurrent) {
@@ -509,6 +519,10 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
         height: asset.height,
         scope: 'channel',
         scopeRef: scopeRef,
+        recoveryOrigin: AttachmentRecoveryOrigin(
+          AttachmentRecoverySurface.channelPublish,
+          name: asset.title,
+        ),
       );
       if (result == null) return null;
       payload['uri'] = result['video_uri'];
@@ -530,95 +544,49 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
   /// macOS 照片库授权探测：requestPermissionExtend 会触发系统 TCC 弹窗
   /// （依赖已签入的 photos-library entitlement）。原生层若挂起则超时兜底走
   /// 绕行（15s：用户阅读/点击系统弹窗需要时间，不能沿用探测类的 5s）。
-  Future<bool> _photoPermissionGranted() async {
-    try {
-      final ps = await PhotoManager.requestPermissionExtend().timeout(
-        const Duration(seconds: 15),
-      );
-      return ps == PermissionState.authorized || ps == PermissionState.limited;
-    } on Object catch (e) {
-      debugPrint(
-        '[channel][publish_bar] requestPermissionExtend failed, '
-        'errType=${e.runtimeType}',
-      );
-      return false;
+  Future<void> _publishRecovered(RecoveredBusinessAttachment recovered) async {
+    if (!_sessionCurrent ||
+        _isUploadingMedia ||
+        _channelScopeRef != recovered.task.scopeRef) {
+      return;
     }
-  }
-
-  /// macOS 绕行：系统文件选择器选图（仅图片；视频仍走授权后的相册路径）。
-  /// 取消/失败返回空列表，异常已就地 toast。
-  Future<List<File>> _pickImageFilesViaFilePicker() async {
+    setState(() => _isUploadingMedia = true);
     try {
-      final result = await FilePicker.pickFiles(type: FileType.image);
-      return [
-        for (final f in result)
-          if (f.path != null) File(f.path!),
-      ];
-    } on Object catch (e) {
-      debugPrint(
-        '[channel][publish_bar] file_picker THREW, errType='
-        '${e.runtimeType}',
-      );
-      if (mounted) {
-        AppLoading.showError(
-          e is PlatformException
-              ? context.t.common.permissionAcquisitionFailed
-              : context.t.common.operationFailedAgainLater,
-        );
+      final item = _recoveredChannelMedia(recovered);
+      final sent = await ref
+          .read(channelDetailProvider.notifier)
+          .publishRecoveredMessage(
+            expectedChannelId: widget.channelId,
+            msgType: item.msgType,
+            content: item.content,
+            payload: item.payload,
+            reserve: (isTargetCurrent, requestId) =>
+                reserveRecoveredAttachmentDispatch(
+                  surface: AttachmentRecoverySurface.channelPublish,
+                  requestId: requestId,
+                  scopeRef: recovered.task.scopeRef,
+                  keys: [recovered.objectKey, ?recovered.thumbnail],
+                  isCurrent: () =>
+                      mounted &&
+                      _sessionCurrent &&
+                      _channelScopeRef == recovered.task.scopeRef &&
+                      isTargetCurrent(),
+                ),
+          );
+      if (!mounted || !_sessionCurrent) return;
+      if (sent) {
+        setState(() => _recoveredAttachment = null);
+        widget.onMessageSent?.call();
+      } else {
+        AppLoading.showError(context.t.channel.publishFailed);
       }
-      return const [];
+    } on Object {
+      if (mounted && _sessionCurrent) {
+        AppLoading.showError(context.t.common.attachmentRecoveryUnavailable);
+      }
+    } finally {
+      if (mounted) setState(() => _isUploadingMedia = false);
     }
-  }
-
-  /// File 项上传器（file_picker 绕行路径）：与 [_uploadSingleAsset] 的图片
-  /// 分支同构。isVideo 预留（绕行仅选图片，视频走授权后的相册路径）。
-  Future<ChannelMediaUpload?> _uploadImageFile(File file, bool isVideo) async {
-    final uploadedUri = await _uploadChannelFile(file, prefix: 'img');
-    if (uploadedUri == null || uploadedUri.isEmpty) return null;
-    final fileName = file.path.split('/').last;
-    return (
-      msgType: ChannelMessageType.image,
-      content: channelMediaContent(fileName),
-      payload: <String, dynamic>{
-        'name': fileName,
-        'size': await file.length(),
-        'uri': uploadedUri,
-      },
-    );
-  }
-
-  Future<String?> _uploadChannelFile(
-    File file, {
-    required String prefix,
-  }) async {
-    final scopeRef = _channelScopeRef;
-    if (scopeRef == null) return null;
-    String? uploadedUrl;
-    final completer = Completer<bool>();
-
-    await AttachmentApi.uploadFileViaPresignCompat(
-      prefix,
-      file,
-      (Map<String, dynamic> resp, String url) {
-        if (completer.isCompleted) return;
-        if ((resp['status']?.toString() ?? '') == 'ok') {
-          uploadedUrl = url;
-          completer.complete(true);
-        } else {
-          completer.complete(false);
-        }
-      },
-      (_) {
-        if (!completer.isCompleted) completer.complete(false);
-      },
-      process: true,
-      // 图片/文件此前连 scope 都没传，落默认 private：只有上传者可读，
-      // 其他订阅者渲染时 view_url 授权失败。
-      scope: 'channel',
-      scopeRef: scopeRef,
-    );
-
-    return (await completer.future) ? uploadedUrl : null;
   }
 
   @override
@@ -646,6 +614,24 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            BusinessAttachmentRecoveryButton(
+              surface: AttachmentRecoverySurface.channelPublish,
+              scopeRef: _channelScopeRef,
+              enabled:
+                  !isBusy &&
+                  _channelScopeRef != null &&
+                  _recoveredAttachment == null,
+              onRecovered: (value) =>
+                  setState(() => _recoveredAttachment = value),
+            ),
+            if (_recoveredAttachment case final recovered?)
+              _RecoveredChannelPublishRow(
+                recovered: recovered,
+                onCancel: isBusy
+                    ? null
+                    : () => setState(() => _recoveredAttachment = null),
+                onPublish: isBusy ? null : () => _publishRecovered(recovered),
+              ),
             Container(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.tiny,
@@ -815,38 +801,4 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
   }
 
   /// 附件栏单个按钮：图标+文字
-  Widget _attachmentButton({
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-  }) {
-    final textColor = AppColors.getTextColor(
-      Theme.of(context).brightness,
-      isSecondary: true,
-    );
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 64,
-        // 2px 垂直留白：48 高附件栏内 icon(22)+间距(2)+tiny 文字行高已近满，
-        // padding 4 在大字体缩放下溢出 2px
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 22, color: textColor),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: context.textStyle(FontSizeType.tiny, color: textColor),
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

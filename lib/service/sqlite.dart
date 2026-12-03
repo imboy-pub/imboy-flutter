@@ -58,7 +58,7 @@ class SqliteService {
   // v36: 业务消息 ID 与 conversation.last_msg_id 原值保真 TEXT；不可逆降级。
   // v37: 频道来源和工作区 ID；旧行保持未知，不推断授权。
   // v40: contentful FTS for exact repository deletion; v38 stays unregistered.
-  static const _dbVersion = 40;
+  static const _dbVersion = 41; // Persist non-chat attachment recovery origins.
 
   // 单例构造
   SqliteService._privateConstructor();

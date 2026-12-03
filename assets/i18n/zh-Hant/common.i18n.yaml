@@ -976,3 +976,7 @@ e2eeBackupSetupTimeoutToast: "上傳逾時，請檢查網路後重試，或稍�
 e2eeBackupSetupTitle: "保護你的加密歷史" # machine-candidate 2026-11-16
 e2eeBackupSetupUploading: "正在上傳…" # machine-candidate 2026-11-16
 e2eeBackupSetupWeakHint: "密語偏短，建議 12 位以上，或點選下方「產生復原金鑰」改用隨機金鑰" # machine-candidate 2026-11-16
+attachmentRecoveryUnavailable: "無法恢復原附件，原任務已保留。"
+attachmentRecoveryContinue: "恢復所選附件"
+attachmentRecoveryCheckSubmission: "提交結果待確認，請返回原頁面核對。"
+attachmentRecoveryReselect: "請返回原頁面重新選擇檔案，發起新上傳。"

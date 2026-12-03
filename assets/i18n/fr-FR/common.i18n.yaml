@@ -979,3 +979,7 @@ e2eeBackupSetupTimeoutToast: "Délai de téléversement dépassé ; vérifiez le
 e2eeBackupSetupTitle: "Protégez votre historique chiffré" # machine-candidate 2026-11-16
 e2eeBackupSetupUploading: "Téléversement en cours…" # machine-candidate 2026-11-16
 e2eeBackupSetupWeakHint: "Phrase courte ; 12 caractères ou plus sont recommandés, ou touchez « Générer une clé de récupération » ci-dessous pour utiliser une clé aléatoire" # machine-candidate 2026-11-16
+attachmentRecoveryUnavailable: "Impossible de récupérer la pièce jointe d’origine. La tâche est conservée."
+attachmentRecoveryContinue: "Récupérer la pièce jointe sélectionnée"
+attachmentRecoveryCheckSubmission: "Vérifiez sur la page d’origine si les modifications ont été envoyées."
+attachmentRecoveryReselect: "Sélectionnez à nouveau le fichier sur la page d’origine."

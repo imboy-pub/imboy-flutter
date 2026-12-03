@@ -11,6 +11,7 @@ import 'package:imboy/service/events/common_events.dart'
         ChannelUnreadCountUpdatedEvent,
         ChannelUnreadSummarySyncEvent;
 import 'package:imboy/store/api/channel_api.dart';
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
 import 'package:imboy/store/model/channel_comment_model.dart';
 import 'package:imboy/store/model/channel_model.dart';
 import 'package:imboy/store/model/channel_message_model.dart';
@@ -19,12 +20,15 @@ import 'package:imboy/store/model/channel_stats_model.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:imboy/store/model/channel_subscription_model.dart';
 import 'package:imboy/store/repository/channel_repo_sqlite.dart';
+import 'package:imboy/store/repository/attachment_upload_task_repo_sqlite.dart';
 import 'package:imboy/store/repository/channel_message_repo_sqlite.dart';
 import 'package:imboy/store/repository/channel_message_outbox_repo.dart';
 import 'package:imboy/store/repository/channel_publish_outbox_repo.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart' show Database;
+
+part 'channel_publish_recovery.dart';
 
 enum ChannelSubscribeOutcome { completed, pending, failed, stale }
 
@@ -515,67 +519,29 @@ class ChannelService {
     required String msgType,
     Map<String, dynamic>? payload,
     String? requestId,
-  }) async {
-    final user = UserRepoLocal.to;
-    if (user.isAuthTransitioning) return null;
-    final session = user.sessionGeneration;
-    bool isCurrentSession() =>
-        user.isCurrentSession(session) &&
-        !user.isAuthTransitioning &&
-        (sessionValidForTest?.call() ?? true);
-    final effectiveRequestId = requestId ?? _issuePublishRequestId();
-    if (bindPublishDatabase) {
-      final db = await SqliteService.to.db;
-      if (db == null || !isCurrentSession()) return null;
-      return _publishBound(
-        db: db,
-        isCurrent: isCurrentSession,
-        requestId: effectiveRequestId,
-        channelId: channelId,
-        content: content,
-        msgType: msgType,
-        payload: payload,
-      );
-    }
-    try {
-      final message = await api.publishMessage(
-        channelId: channelId,
-        content: content,
-        msgType: msgType,
-        payload: payload,
-        requestId: effectiveRequestId,
-      );
-      if (!isCurrentSession()) return null;
-      if (message == null) {
-        throw StateError('publish response message is null');
-      }
-      await _publishOutboxRepo.remove(effectiveRequestId);
-      if (!isCurrentSession()) return null;
-      // shortcut: 仓储尚未绑定账号数据库，W02 需完成事务级隔离。
-      await _cacheOrEnqueue(message, isCurrent: isCurrentSession);
-      if (!isCurrentSession()) return null;
-      return message;
-    } catch (e) {
-      if (!isCurrentSession()) return null;
-      try {
-        await _publishOutboxRepo.enqueue(
-          requestId: effectiveRequestId,
-          channelId: channelId,
-          content: content,
-          msgType: msgType,
-          payload: payload,
-          error: e.toString(),
-        );
-        iPrint(
-          'ChannelService: 发布频道消息失败，已进入发布 outbox - '
-          '$effectiveRequestId: $e',
-        );
-      } catch (outboxError) {
-        iPrint('ChannelService: 发布失败且 outbox 写入失败 - $outboxError');
-      }
-      return null;
-    }
-  }
+  }) => _publishMessage(
+    channelId: channelId,
+    content: content,
+    msgType: msgType,
+    payload: payload,
+    requestId: requestId,
+  );
+
+  Future<ChannelMessageModel?> publishRecoveredMessage({
+    required String channelId,
+    required String content,
+    required String msgType,
+    required Map<String, dynamic>? payload,
+    required bool Function() isTargetCurrent,
+    required ReserveAttachmentRecoveryDispatch reserve,
+  }) => _publishMessage(
+    channelId: channelId,
+    content: content,
+    msgType: msgType,
+    payload: payload,
+    isTargetCurrent: isTargetCurrent,
+    reserve: reserve,
+  );
 
   Future<ChannelMessageModel?> _publishBound({
     required Database db,
@@ -586,6 +552,8 @@ class ChannelService {
     required String msgType,
     Map<String, dynamic>? payload,
     bool retryExisting = false,
+    SettleAttachmentRecoveryDispatch? settle,
+    String? recoveryUserId,
   }) async {
     ChannelMessageModel? message;
     try {
@@ -597,6 +565,7 @@ class ChannelService {
         requestId: requestId,
       );
       if (message == null) throw StateError('publish response message is null');
+      await _settleRecoveredMessage(settle);
     } catch (error) {
       if (!isCurrent()) return null;
       try {
@@ -643,6 +612,13 @@ class ChannelService {
         await _messageRepo.saveMessage(message!, txn: txn);
         await _outboxRepo.remove(message!.id, txn: txn);
         await _publishOutboxRepo.remove(requestId, txn: txn);
+        if (recoveryUserId != null) {
+          await AttachmentUploadTaskRepo().recordChannelRecoverySubmission(
+            txn: txn,
+            userId: recoveryUserId,
+            requestId: requestId,
+          );
+        }
         if (!isCurrent()) throw StateError('stale publish session');
       });
     } catch (error) {
@@ -656,6 +632,13 @@ class ChannelService {
             txn: txn,
           );
           await _publishOutboxRepo.remove(requestId, txn: txn);
+          if (recoveryUserId != null) {
+            await AttachmentUploadTaskRepo().recordChannelRecoverySubmission(
+              txn: txn,
+              userId: recoveryUserId,
+              requestId: requestId,
+            );
+          }
           if (!isCurrent()) throw StateError('stale publish session');
         });
       } catch (outboxError) {
@@ -723,6 +706,7 @@ class ChannelService {
       final user = UserRepoLocal.to;
       if (user.isAuthTransitioning) return;
       final generation = user.sessionGeneration;
+      final uid = user.currentUid;
       bool isCurrent() =>
           user.isCurrentSession(generation) &&
           !user.isAuthTransitioning &&
@@ -750,6 +734,7 @@ class ChannelService {
             msgType: item.msgType,
             payload: item.payload,
             retryExisting: true,
+            recoveryUserId: uid,
           );
         }
       } catch (error) {

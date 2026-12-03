@@ -975,3 +975,7 @@ webReadOnlySettingsHint: "Web 端仅供查看，请在 App 中修改。"
 legacyUploadCheckLocal: "检查本地发送状态"
 
 textTooLarge: "文本超过64 KiB，请修改后重试"
+attachmentRecoveryUnavailable: "无法恢复原附件，原任务已保留。"
+attachmentRecoveryContinue: "恢复所选附件"
+attachmentRecoveryCheckSubmission: "提交结果待确认，请返回原页面核对。"
+attachmentRecoveryReselect: "请返回原页面重新选择文件，发起新上传。"

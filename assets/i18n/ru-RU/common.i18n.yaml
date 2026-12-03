@@ -985,3 +985,7 @@ e2eeBackupSetupTimeoutToast: "Время загрузки истекло. Про
 e2eeBackupSetupTitle: "Защитите свою шифрованную историю" # machine-candidate 2026-11-16
 e2eeBackupSetupUploading: "Загрузка…" # machine-candidate 2026-11-16
 e2eeBackupSetupWeakHint: "Фраза короткая; рекомендуем 12+ символов или случайный ключ кнопкой «Сгенерировать ключ» ниже" # machine-candidate 2026-11-16
+attachmentRecoveryUnavailable: "Не удалось восстановить исходное вложение. Задача сохранена."
+attachmentRecoveryContinue: "Восстановить выбранное вложение"
+attachmentRecoveryCheckSubmission: "Проверьте на исходной странице, отправлены ли изменения."
+attachmentRecoveryReselect: "Выберите файл заново на исходной странице."

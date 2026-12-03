@@ -234,7 +234,7 @@ class SchemaContract {
     DatabaseExecutor db, {
     required int version,
   }) async {
-    final required = {37, 38, 39, 40}.contains(version)
+    final required = {37, 38, 39, 40, 41}.contains(version)
         ? <String, Set<String>>{
             ...requiredColumnsByVersion[36]!,
             'channel': {
@@ -242,8 +242,9 @@ class SchemaContract {
               'scope',
               'workspace_id',
             },
-            if (version == 39 || version == 40)
+            if (version >= 39 && version <= 41)
               'channel_inbox_preference': {'endpoint', 'channel_id', 'scope'},
+            if (version == 41) 'attachment_upload_task': {'recovery_origin'},
           }
         : requiredColumnsByVersion[version] ?? const {};
     final violations = <String>[];
@@ -263,7 +264,7 @@ class SchemaContract {
         violations.add('missing column: $table.$col (v$version)');
       }
     }
-    if ({36, 37, 38, 39, 40}.contains(version)) {
+    if ({36, 37, 38, 39, 40, 41}.contains(version)) {
       for (final table in [
         'msg_c2c',
         'msg_c2g',
@@ -280,7 +281,7 @@ class SchemaContract {
         }
       }
     }
-    if (version == 39 || version == 40) {
+    if (version >= 39 && version <= 41) {
       final info = await db.rawQuery(
         'PRAGMA table_info(channel_inbox_preference)',
       );
@@ -311,7 +312,7 @@ class SchemaContract {
         violations.add('expected personal-only preference scope (v$version)');
       }
     }
-    if (version == 40) {
+    if (version == 40 || version == 41) {
       for (final table in messageFtsTables) {
         final name = '${table}_fts';
         final rows = await db.rawQuery(

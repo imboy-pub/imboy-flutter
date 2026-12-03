@@ -1837,6 +1837,10 @@ class _Translations$common$en_US extends Translations$common$zh_CN {
 	@override String get e2eeBackupSetupTitle => 'Protect your encrypted history';
 	@override String get e2eeBackupSetupUploading => 'Uploading…';
 	@override String get e2eeBackupSetupWeakHint => 'This passphrase is short; 12 characters or more is recommended, or use a random key via “Generate recovery key” below';
+	@override String get attachmentRecoveryUnavailable => 'The original attachment could not be recovered. The task was kept.';
+	@override String get attachmentRecoveryContinue => 'Recover selected attachment';
+	@override String get attachmentRecoveryCheckSubmission => 'Check the original page to confirm whether your changes were submitted.';
+	@override String get attachmentRecoveryReselect => 'Select the file again on the original page to start a new upload.';
 }
 
 // Path: complaint
@@ -5860,6 +5864,10 @@ extension on TranslationsEnUs {
 			'common.e2eeBackupSetupTitle' => 'Protect your encrypted history',
 			'common.e2eeBackupSetupUploading' => 'Uploading…',
 			'common.e2eeBackupSetupWeakHint' => 'This passphrase is short; 12 characters or more is recommended, or use a random key via “Generate recovery key” below',
+			'common.attachmentRecoveryUnavailable' => 'The original attachment could not be recovered. The task was kept.',
+			'common.attachmentRecoveryContinue' => 'Recover selected attachment',
+			'common.attachmentRecoveryCheckSubmission' => 'Check the original page to confirm whether your changes were submitted.',
+			'common.attachmentRecoveryReselect' => 'Select the file again on the original page to start a new upload.',
 			'complaint.complaint' => 'Complaint',
 			'complaint.e2eeConsentTitle' => 'Submit encrypted evidence',
 			'complaint.e2eeConsentBody' => 'This message is end-to-end encrypted and the server cannot see its content. Submitting an excerpt will disclose the selected plaintext to moderators for review. Do you consent?',
@@ -6209,12 +6217,12 @@ extension on TranslationsEnUs {
 			'group.groupMembers' => 'Group members',
 			'group.groupName' => 'Group chat name',
 			'group.mutualGroupsWithHer' => 'Groups in common',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => 'Guest',
 			'group.groupInfo' => 'Group Info',
-			_ => null,
-		} ?? switch (path) {
 			'group.groupMemberRoleLabel' => 'Member',
 			'group.noMemberWithRole' => ({required Object roleName}) => 'No ${roleName} yet',
 			'group.moreActions' => 'More Actions',
@@ -6723,12 +6731,12 @@ extension on TranslationsEnUs {
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Member ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'Not allowed to view this department (active members of this organization only)',
 			'organization.departments.viewForbidden' => 'No access (active members of this organization only)',
+			_ => null,
+		} ?? switch (path) {
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => 'Failed to load department: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => 'Failed to load department: ${err}',
 			'organization.departments.createSubHere' => 'Create sub-department here',
 			'organization.departments.movePickParent' => 'Move (choose new parent)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.addMemberByUid' => 'Add member (by UID)',
 			'organization.departments.archiveDept' => 'Archive department',
 			'organization.departments.createRootDept' => 'Create root department',
@@ -7237,12 +7245,12 @@ extension on TranslationsEnUs {
 			'talkRecord.shareCardSendFailed' => 'Send failed, retry available',
 			'talkRecord.shareCardSenderUnavailable' => 'Conversation selector unavailable. Go back and try again.',
 			'talkRecord.shareRevokeConfirmTitle' => ({required Object name}) => 'Revoke access for ${name}?',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.shareRevokeConfirmBody' => 'They will no longer be able to access this note. Copies already exported or saved cannot be taken back.',
 			'talkRecord.shareRevokeConfirmAction' => 'Revoke',
 			'talkRecord.shareRevokeFailedTitle' => 'Could not revoke',
 			'talkRecord.shareRevokeFailedBody' => 'Revoke failed, retry later.',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditTitle' => 'Edit access',
 			'talkRecord.grantEditTitleNew' => 'Grant access',
 			'talkRecord.grantEditCandidateSection' => 'Choose who to grant',
