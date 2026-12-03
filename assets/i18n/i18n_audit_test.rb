@@ -22,6 +22,8 @@
 #  12. locale 局部变量访问器 zh./en. 构成真实引用（moment 契约键误删教训）
 #  13. 非拉丁 locale 值与 en-US 逐字节相同 => latin_residue 结构失败（Round-3 盲区）
 #  14. 豁免矩阵：PINNED 角色词 / 与基准同值 / 色值 URL => 不判 latin_residue
+#  15. 硬编码 CJK 启发式（PREP-21 检查 4）：检出 / 基线 ratchet / i18n-ignore 豁免
+#  16. ns 命名约定 warn-only + ns-drift 报告（命名违例 / locale 缺整文件）
 
 require "tmpdir"
 require "fileutils"
@@ -294,6 +296,63 @@ test "latin_residue_exemptions" do |dir|
   out, _e, status = run_audit(i18n, dir, "check")
   assert status.exitstatus == 0, "exempt values must not fail: #{out}"
   assert out.include?("latin_residue=0"), "clean structural line must include latin_residue=0: #{out}"
+end
+
+# 15 ── 硬编码 CJK 启发式：检出 / 基线 ratchet / i18n-ignore 豁免
+test "hardcoded_cjk_heuristic_and_baseline_ratchet" do |dir|
+  i18n = write_fixture(dir, locales: {
+    "zh-CN" => { "common.i18n.yaml" => "ok: 确定\n" }
+  })
+  baseline = File.join(dir, "baseline.txt")
+
+  # 无基线：lib/ 里 Text('中文按钮') 即基线外新增，check 判结构失败
+  FileUtils.mkdir_p(File.join(dir, "lib"))
+  File.write(File.join(dir, "lib", "page.dart"), "Text('中文按钮')\n")
+  out, _e, status = run_audit(i18n, dir, "check",
+                              env_extra: { "I18N_AUDIT_HARDCODED_BASELINE" => baseline })
+  assert status.exitstatus == 1, "hardcoded CJK beyond baseline must fail check: #{out}"
+  assert out.include?("[hardcoded]"), "failure must be categorized hardcoded: #{out}"
+
+  # hardcoded 模式清单标 NEW；label 参数位同样检出
+  File.write(File.join(dir, "lib", "page.dart"),
+             "Text('中文按钮')\nfinal w = W(title: '中文标题');\n")
+  out, _e, _s = run_audit(i18n, dir, "hardcoded",
+                          env_extra: { "I18N_AUDIT_HARDCODED_BASELINE" => baseline })
+  assert out.include?("NEW"), "hardcoded mode must mark beyond-baseline hits: #{out}"
+  assert out.include?("中文标题"), "label param position must be scanned: #{out}"
+
+  # 入基线后 check 通过；i18n-ignore 行豁免（不入清单不判失败）
+  File.write(baseline, "lib/page.dart|中文按钮\nlib/page.dart|中文标题\n")
+  _o, _e, status = run_audit(i18n, dir, "check",
+                             env_extra: { "I18N_AUDIT_HARDCODED_BASELINE" => baseline })
+  assert status.exitstatus == 0, "in-baseline hardcoded must pass check"
+
+  File.write(File.join(dir, "lib", "page.dart"),
+             "Text('中文按钮')\nText('忽略文案') // i18n-ignore: demo reason\n")
+  out, _e, status = run_audit(i18n, dir, "check",
+                              env_extra: { "I18N_AUDIT_HARDCODED_BASELINE" => baseline })
+  assert status.exitstatus == 0, "i18n-ignore line must be exempt from check: #{out}"
+  assert !out.include?("忽略文案"), "exempt literal must not be listed: #{out}"
+end
+
+# 16 ── ns 命名约定 warn-only + ns-drift 报告（命名违例 / locale 缺整文件）
+test "ns_drift_report_and_warn_only_naming" do |dir|
+  i18n = write_fixture(dir, locales: {
+    "zh-CN" => {
+      "common.i18n.yaml" => "ok: 确定\n",
+      "my_notes.i18n.yaml" => "snake: 蛇形命名\n"
+    },
+    "en-US" => { "common.i18n.yaml" => "ok: OK\n" }
+  })
+  out, err, status = run_audit(i18n, dir, "ns-drift")
+  assert status.success?, "ns-drift exited #{status.exitstatus}: #{err}"
+  assert out.include?("my_notes"), "naming violation must be listed: #{out}"
+  assert out.include?("en-US missing namespace files"), "locale missing whole ns file must be reported: #{out}"
+
+  # warn-only：check 仍通过，但输出 WARN 行
+  out, _e, status = run_audit(i18n, dir, "check")
+  assert status.exitstatus == 0, "ns naming violation must stay warn-only: #{out}"
+  assert out.include?("WARN ns naming"), "check must warn on naming violations: #{out}"
 end
 
 # ── runner ──────────────────────────────────────────────────────────────

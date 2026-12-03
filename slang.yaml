@@ -10,3 +10,8 @@ enum_name: AppLocale
 # Fallback strategy for missing translations
 fallback_strategy: base_locale
 translate_metadata: false
+# 不在生成头打印「Built on <ts> UTC」时间戳（slang renderTimestamp）：
+# 时间戳让每次再生成必然产生 diff，i18n codegen 漂移门
+# （quality.yml：`dart run slang` 后 git diff --exit-code）会恒红——
+# 确定性 codegen 是漂移门可用的前提（FL07 / PREP-21 §③）。
+timestamp: false

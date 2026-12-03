@@ -14,7 +14,16 @@ on:
         description: 'The caller executes the shared tooling and SQLite target plan'
         type: boolean
         default: false
+      i18n_strict:
+        description: 'Run i18n audit strict gate (missing/used_missing/dynamic-access also fail; release gate, PREP-21 §③)'
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      i18n_strict:
+        description: 'Run i18n audit strict gate (missing/used_missing/dynamic-access also fail; release gate, PREP-21 §③)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -245,8 +254,36 @@ jobs:
         run: dart run tool/check_riverpod_lifecycle.dart
 
       # ----------------------------------------------------------------
+      # 1.6a) i18n 审计门（FL07 / PREP-21）：结构门（重复/空值/null/
+      #       非串/placeholder/非法 alias/extra/未登记 locale/latin_residue
+      #       英文残留）+ 硬编码 CJK 启发式 ratchet（基线
+      #       scripts/quality/i18n_hardcoded_baseline.txt，基线外新增即红）
+      #       + codegen 漂移门（改 YAML 忘 `dart run slang` 或手改 .g.dart
+      #       即红——固化 FL04「YAML×10 + codegen×11 同 commit」纪律）。
+      #       strict 发布门（I18N_AUDIT_STRICT=1：missing/used_missing/
+      #       动态访问也判失败）只走 dispatch/workflow_call 手动入口，
+      #       不进 PR 常规流水线（10 locale 补译节奏不绑架日常 PR，
+      #       PREP-21 §③分层）；既有债（unused 候选 / 动态访问命中）为
+      #       信息项，check 设 LIST=n 逐条输出清单。工具与回归：
+      #       assets/i18n/i18n_audit*.rb（5d3fa084c 移除、FL07-prep 恢复；
+      #       ubuntu-24.04 runner 预装 ruby，镜像变更时补 ruby/setup-ruby@v1）。
+      # ----------------------------------------------------------------
+      - name: i18n audit gate (structural + hardcoded ratchet)
+        run: ruby assets/i18n/i18n_audit.rb check
+
+      - name: i18n codegen drift gate
+        run: |
+          dart run slang
+          git diff --exit-code -- lib/i18n assets/i18n
+
+      - name: i18n strict gate (manual dispatch / workflow_call only)
+        if: ${{ inputs.i18n_strict == true }}
+        run: I18N_AUDIT_STRICT=1 ruby assets/i18n/i18n_audit.rb check
+
+      # ----------------------------------------------------------------
       # 1.6) 依赖来源契约：Flyer Chat 8 个 hosted pin + 12 个 UI 包
       # （8 hosted / 4 gitee fork），并断言 picker 三件套同源同 ref
+      # （check_picker_fork_coherence：基础库落到 hosted 会让 camera fork
       # （check_picker_fork_coherence：基础库落到 hosted 会让 camera fork
       # 编译不过，见 docs/dependencies/flutter-ui-migration.md）。
       # ----------------------------------------------------------------

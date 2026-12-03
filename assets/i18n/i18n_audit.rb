@@ -26,10 +26,12 @@
 # check 退出码约定：
 #   exit 1 —— 重复键 / 空值 / null / 非字符串叶子 / YAML 语法错误 /
 #             placeholder 不一致 / 非法 alias / 真性 extra / 未登记 locale 目录 /
-#             非拉丁 locale 英文残留（latin_residue）
+#             非拉丁 locale 英文残留（latin_residue）/
+#             硬编码 CJK 字面量基线外新增（hardcoded ratchet，FL07）
 #   exit 0 —— 结构干净。missing / used_missing / unused 候选只作为信息项打印；
 #             设 I18N_AUDIT_STRICT=1 时 missing 或 used_missing > 0 也判失败
-#             （完整发布门，供 P16/P17 使用）。
+#             （完整发布门，供 P16/P17 使用）；既有债清单（unused 候选 /
+#             动态访问命中）设 LIST=n 逐条输出。
 
 require "yaml"
 require "set"
@@ -300,6 +302,109 @@ def fmt_missing(loc, keys)
   (["  #{loc} missing=#{keys.size}"] + head + (keys.size > limit && limit.positive? ? ["    ..."] : []))
 end
 
+# ── 硬编码串启发式（PREP-21 检查 4，FL07 追加）───────────────────────────
+# 扫 lib/（排除 *.g.dart / plugin/）Dart 源码中 UI 参数位的 CJK 字面量
+# （≥2 连续 Han）。**启发式**（heuristic）：目标是最小化新增而非清零存量——
+# 存量入 ratchet 基线 scripts/quality/i18n_hardcoded_baseline.txt
+# （`relpath|literal` 行，# 注释行忽略，只许人工收缩），基线外新增在
+# check 判结构失败。行内注释 `// i18n-ignore: <reason>` 豁免单行。
+HARDCODED_PATTERNS = [
+  /Text\(\s*(['"])([^'"]*[\p{Han}]{2}[^'"]*)\1/,
+  /\b(?:label|title|tooltip|hintText|labelText|helperText|hint)\s*:\s*(['"])([^'"]*[\p{Han}]{2}[^'"]*)\1/,
+].freeze
+# 整行跳过：注释行 / i18n-ignore 豁免 / 日志与断言 / 字体族（CJK 合法位）。
+HARDCODED_LINE_SKIP = /
+  \A\s*\/\/              # 整行注释
+| \/\/\s*i18n-ignore    # 行内豁免标记
+| \b(?:debugPrint|logger|log\(|assert|fontFamily)\b
+/x.freeze
+
+def ns_names(locale)
+  Dir.glob(File.join(I18N_ROOT, locale, "*.i18n.yaml")).sort.map do |f|
+    File.basename(f, ".i18n.yaml")
+  end
+end
+
+def hardcoded_baseline_path
+  ENV["I18N_AUDIT_HARDCODED_BASELINE"] ||
+    File.join(REPO_ROOT, "scripts", "quality", "i18n_hardcoded_baseline.txt")
+end
+
+def scan_hardcoded
+  hits = [] # [relpath, lineno, literal]
+  root = File.join(REPO_ROOT, "lib")
+  return hits unless File.directory?(root)
+  Dir.glob(File.join(root, "**", "*.dart")).sort.each do |f|
+    next if File.basename(f).end_with?(".g.dart")
+    next if f.include?("/plugin/")
+    rel = f.delete_prefix("#{REPO_ROOT}/")
+    File.foreach(f, encoding: "UTF-8", invalid: :replace, undef: :replace).with_index do |line, i|
+      next if line.match?(HARDCODED_LINE_SKIP)
+      HARDCODED_PATTERNS.each do |re|
+        line.scan(re) { |_, literal| hits << [rel, i + 1, literal] }
+      end
+    end
+  end
+  hits
+end
+
+def load_hardcoded_baseline
+  path = hardcoded_baseline_path
+  return Set.new unless File.file?(path)
+  Set.new(File.read(path, encoding: "UTF-8").lines.filter_map do |l|
+    l = l.strip
+    l.empty? || l.start_with?("#") ? nil : l
+  end)
+end
+
+def hardcoded_pairs(hits)
+  Set.new(hits.map { |rel, _i, lit| "#{rel}|#{lit}" })
+end
+
+def mode_hardcoded
+  hits = scan_hardcoded
+  baseline = load_hardcoded_baseline
+  fresh = hardcoded_pairs(hits) - baseline
+  if ENV["I18N_AUDIT_JSON"] == "1"
+    require "json"
+    puts JSON.generate(hits.map do |rel, i, lit|
+      { "file" => rel, "line" => i, "literal" => lit,
+        "beyond_baseline" => fresh.include?("#{rel}|#{lit}") }
+    end)
+    return
+  end
+  puts "hardcoded CJK heuristic: total=#{hits.size} baseline_entries=#{baseline.size} beyond_baseline=#{fresh.size}"
+  limit = (ENV["LIST"] || "200").to_i
+  hits.take(limit).each do |rel, i, lit|
+    mark = fresh.include?("#{rel}|#{lit}") ? "NEW" : "   "
+    puts "  #{mark} #{rel}:#{i} #{lit.inspect}"
+  end
+  puts "  ...(#{hits.size - limit} more)" if hits.size > limit
+end
+
+# ── 命名空间漂移（PREP-21 检查 5，FL07 追加；报告面）────────────────────
+# 三合一的落地裁剪：
+#   1) locale 目录漂移 —— check 已判结构失败（未登记目录），此处复述报告；
+#   2) 键放错 ns —— 按 PREP-21 归 unused 报告人工裁决（不重复建机制），
+#      used_missing 已在 check/strict 键级覆盖；
+#   3) ns 命名约定 —— camelCase（main 为无前缀特例，命名同约定）；
+#      warn-only 起步，check 只打 WARN 行不判失败。
+def mode_ns_drift
+  legal, _ignored, unknown = discover_locales
+  ns = ns_names(BASE_LOCALE)
+  puts "ns-drift report (base=#{BASE_LOCALE}):"
+  puts "  locale dirs: #{legal.size} legal#{unknown.empty? ? '' : " | UNREGISTERED(check 判失败): #{unknown.join(',')}"}"
+  bad_names = ns.reject { |n| n.match?(/\A[a-z][A-Za-z0-9]*\z/) }
+  puts "  ns naming (camelCase): #{ns.size} ns, violations=#{bad_names.size}"
+  bad_names.each { |n| puts "    #{n}" }
+  legal.each do |loc|
+    next if loc == BASE_LOCALE
+    gap = ns - ns_names(loc)
+    next if gap.empty?
+    puts "  #{loc} missing namespace files (#{gap.size}): #{gap.join(', ')}"
+  end
+end
+
 # ---------------------------------------------------------------- modes ----
 
 def mode_help
@@ -312,6 +417,9 @@ def mode_help
       missing <locale>       列出该 locale 缺失键 + zh-CN 源文案（tab 分隔）
       unused [LIST=n]        无静态引用的 base 键分类（candidate/unknown/indirect）
                              I18N_AUDIT_JSON=1 时输出 JSON
+      hardcoded [LIST=n]     lib/ 硬编码 CJK 字面量启发式清单（NEW=基线外新增）
+                             I18N_AUDIT_JSON=1 时输出 JSON
+      ns-drift               命名空间漂移报告（locale 目录/camelCase 命名/缺整文件）
       aliases                alias 报告（plural 感知）
       untranslated [locale]  与某 Han 基准同值的未翻译残留
       unexpected-scripts     字符脚本白名单违例
@@ -319,7 +427,10 @@ def mode_help
       spaces <locale>        首尾空白检查
       help
     Env: I18N_AUDIT_ROOT / I18N_AUDIT_REPO_ROOT（测试夹具用）,
-         I18N_AUDIT_STRICT, I18N_AUDIT_SCAN_DIRS, LIST, TOP, I18N_AUDIT_JSON
+         I18N_AUDIT_STRICT, I18N_AUDIT_SCAN_DIRS, LIST, TOP, I18N_AUDIT_JSON,
+         I18N_AUDIT_HARDCODED_BASELINE（硬编码 ratchet 基线，缺省
+         scripts/quality/i18n_hardcoded_baseline.txt）
+    check 设 LIST=n 时逐条输出 unused/动态访问既有债清单（缺省只出计数）。
     英文残留门（Round-3）：check 对非拉丁 locale 的「值==en-US 且 !=基准 且
     不在 PINNED/品牌/技术豁免」判结构失败；summary 以 en_residue 列展示。
   TEXT
@@ -387,6 +498,17 @@ def mode_check(base, legal, ignored, unknown)
   miss_total = per_locale_missing.values.sum(&:first)
   usedmiss_total = per_locale_missing.values.sum(&:last)
 
+  # 硬编码启发式 ratchet（PREP-21 检查 4）：基线外新增即结构失败；
+  # 存量在基线内不阻断（清单：ruby i18n_audit.rb hardcoded / LIST=n）。
+  hardcoded_hits = scan_hardcoded
+  fresh_hardcoded = hardcoded_pairs(hardcoded_hits) - load_hardcoded_baseline
+  fresh_hardcoded.sort.each do |pair|
+    rel, lit = pair.split("|", 2)
+    failures << ["hardcoded", "#{rel}: CJK 字面量 #{lit.inspect}（基线外新增；合法硬编码用行内 // i18n-ignore 或人工收缩基线）"]
+  end
+  # ns 命名约定（PREP-21 检查 5）：warn-only 起步，一个迭代后评估转 fail。
+  ns_bad_names = ns_names(BASE_LOCALE).reject { |n| n.match?(/\A[a-z][A-Za-z0-9]*\z/) }
+
   puts "== i18n audit check =="
   puts "locales: #{legal.size} legal | ignored: #{ignored.empty? ? '-' : ignored.join(', ')} | base=#{BASE_LOCALE}"
   cats = failures.group_by(&:first).transform_values(&:count)
@@ -402,7 +524,23 @@ def mode_check(base, legal, ignored, unknown)
   puts "INFO unused classification: candidate=#{unused.count { |_, c| c == 'candidate' }} " \
        "unknown=#{unused.count { |_, c| c == 'unknown' }} indirect=#{unused.count { |_, c| c == 'indirect' }} " \
        "（candidate ≠ confirmed_unused，删除须 P3/P4 人工裁决）"
+  list_n = (ENV["LIST"] || "0").to_i
+  if list_n.positive?
+    %w[candidate unknown indirect].each do |cls|
+      keys = unused.select { |_, c| c == cls }.map(&:first)
+      next unless keys.any?
+      puts "INFO   #{cls}: #{keys.take(list_n).join(', ')}#{keys.size > list_n ? ' ...' : ''}"
+    end
+  end
   puts "INFO dynamic access risk: #{dynamic_hits.size} hit(s)#{dynamic_hits.first(3).map { |h| "  #{h}" }.join}"
+  if list_n.positive? && dynamic_hits.any?
+    dynamic_hits.take(list_n).each { |h| puts "INFO   dynamic: #{h}" }
+  end
+  puts "INFO hardcoded CJK heuristic: total=#{hardcoded_hits.size} " \
+       "beyond_baseline=#{fresh_hardcoded.size}（清单: ruby i18n_audit.rb hardcoded，I18N_AUDIT_JSON=1 出 JSON）"
+  unless ns_bad_names.empty?
+    puts "WARN ns naming violations=#{ns_bad_names.size}（warn-only；清单: ruby i18n_audit.rb ns-drift）: #{ns_bad_names.join(', ')}"
+  end
   strict = ENV["I18N_AUDIT_STRICT"] == "1"
   if strict && (miss_total.positive? || usedmiss_total.positive? || dynamic_hits.any?)
     puts "RESULT: FAIL (strict: missing/used_missing/dynamic > 0)"
@@ -596,6 +734,8 @@ when "summary"            then mode_summary(base, legal, ignored)
 when "refs"               then mode_refs
 when "missing"            then mode_missing(base, ARGV[1])
 when "unused"             then mode_unused(base)
+when "hardcoded"          then mode_hardcoded
+when "ns-drift"           then mode_ns_drift
 when "aliases"            then mode_aliases
 when "unexpected-scripts" then mode_unexpected_scripts
 when "untranslated"       then mode_untranslated(ARGV[1] || BASE_LOCALE)

@@ -5,7 +5,7 @@
 ## 当前目录结构（Namespaces 模式）
 
 项目已开启命名空间支持，每个语言对应一个文件夹，内部按模块拆分 YAML 文件，
-当前共 **10 个 locale × 28 个 namespace**（以 `zh-CN/` 实际文件为准）：
+当前共 **10 个 locale × 35 个 namespace**（以 `zh-CN/` 实际文件为准，2026-12-03 FL07 复核）：
 
 ```text
 assets/i18n/
@@ -24,7 +24,7 @@ assets/i18n/
 ├── en-US/                # 英语（语义桥接层）
 ├── zh-Hant/ ja-JP/ ko-KR/ de-DE/ fr-FR/ it-IT/ ru-RU/ ar-SA/
 ├── i18n_audit.rb         # 审计器（见下）
-├── i18n_audit_test.rb    # 审计器回归测试（13 用例）
+├── i18n_audit_test.rb    # 审计器回归测试（15 用例）
 ├── i18n_key_prune.rb     # P4 键删除执行机（verify/apply --approve/selftest）
 └── README.md
 ```
@@ -55,17 +55,30 @@ dart run slang
 ### 2. 审计翻译文件（新增键后的日常门）
 
 ```bash
-ruby assets/i18n/i18n_audit.rb check          # 结构门（含英文残留门）
+ruby assets/i18n/i18n_audit.rb check          # 结构门（含英文残留门 + 硬编码 ratchet）
 I18N_AUDIT_STRICT=1 ruby assets/i18n/i18n_audit.rb check   # 完整发布门
+LIST=50 ruby assets/i18n/i18n_audit.rb check  # 逐条输出 unused/动态访问既有债清单
 ruby assets/i18n/i18n_audit.rb summary        # 各 locale 统计矩阵
-ruby assets/i18n/i18n_audit_test.rb           # 审计器回归（13 用例）
+ruby assets/i18n/i18n_audit.rb hardcoded      # 硬编码 CJK 清单（I18N_AUDIT_JSON=1 出 JSON）
+ruby assets/i18n/i18n_audit.rb ns-drift       # 命名空间漂移报告
+ruby assets/i18n/i18n_audit_test.rb           # 审计器回归（15 用例）
 ```
 
 `check` 判结构失败的类别：重复键 / 空值 / null / 非字符串叶子 / YAML 语法 /
 placeholder 不一致 / 非法 alias / 真性 extra / 未登记 locale /
 **非拉丁 locale 英文残留**（值与 en-US 逐字节相同且不在 PINNED/品牌/技术豁免清单
-——Round-3 实证 36 键 × 8 locale 曾以此形态潜伏）。strict 追加 missing / used_missing /
+——Round-3 实证 36 键 × 8 locale 曾以此形态潜伏）；**lib/ 硬编码 CJK 字面量基线外新增**
+（ratchet 基线 `scripts/quality/i18n_hardcoded_baseline.txt`，行内 `// i18n-ignore: <reason>`
+豁免单行——PREP-21 检查 4，FL07 追加）。strict 追加 missing / used_missing /
 动态访问风险门。详见 `ruby assets/i18n/i18n_audit.rb help`。
+
+> **CI 接线（FL07）**：`check`（结构 + 硬编码 ratchet）与 codegen 漂移门
+> （`dart run slang` 后 `git diff --exit-code -- lib/i18n assets/i18n`）已挂
+> `.github/workflows/quality.yml` flutter-analyze job；strict 发布门走
+> `workflow_dispatch` / `workflow_call` 的 `i18n_strict` 输入手动触发，
+> 不进 PR 常规流水线。命名空间漂移为报告面
+> （`ruby assets/i18n/i18n_audit.rb ns-drift`；ns 命名违例 check 仅 WARN，
+> PREP-21 检查 5 warn-only 起步）。
 
 ## 使用约定
 
@@ -77,7 +90,8 @@ placeholder 不一致 / 非法 alias / 真性 extra / 未登记 locale /
   等按术语治理决议保留拉丁原文，勿在个别语言单独本地化。
 - **链接引用**：跨文件引用请使用绝对路径，格式为 `@:namespace.key`。
 - **产品术语**：翻译前先查 `I18N_TERMINOLOGY.md`（10 语言术语矩阵与裁决记录）；
-  高风险文案的母语审核走 `I18N_NATIVE_REVIEW_<locale>.md` ×8。
+  高风险文案的母语审核由翻译负责人按 locale 组织（仓内暂无
+  `I18N_NATIVE_REVIEW_<locale>.md` 固定模板，勿引用不存在的文件——FL07 复核）。
 - **删除键**：必须先过 `i18n_audit.rb unused` 候选 + 人工确认，再经
   `i18n_key_prune.rb`（verify → apply --approve），禁止手工删。
 

@@ -1,0 +1,34 @@
+# i18n hardcoded CJK heuristic baseline (PREP-21 check 4 / FL07).
+# Format: relpath|literal (one per line, # comments ignored).
+# Ratchet: entries are the acknowledged存量; anything outside this file
+# fails `ruby assets/i18n/i18n_audit.rb check`. Shrink-only: remove an
+# entry only when the literal is actually i18n-ized or exempted inline
+# with `// i18n-ignore: <reason>`.
+lib/modules/enterprise/presentation/enterprise_conversation_page.dart|企业访问已降级只读
+lib/modules/enterprise/presentation/enterprise_conversation_page.dart|关闭
+lib/modules/enterprise/presentation/enterprise_conversation_page.dart|发送
+lib/modules/enterprise/presentation/enterprise_conversation_page.dart|查看附件
+lib/modules/enterprise/presentation/enterprise_conversation_page.dart|输入企业消息
+lib/modules/enterprise/presentation/enterprise_conversation_page.dart|附件预览
+lib/modules/enterprise/presentation/enterprise_home_page.dart|下拉刷新或联系管理员
+lib/modules/enterprise/presentation/enterprise_home_page.dart|业务身份
+lib/modules/enterprise/presentation/enterprise_home_page.dart|企业
+lib/modules/enterprise/presentation/enterprise_home_page.dart|企业会话
+lib/modules/enterprise/presentation/enterprise_home_page.dart|企业入口已降级为只读
+lib/modules/enterprise/presentation/enterprise_home_page.dart|会话 ${c.id}
+lib/modules/enterprise/presentation/enterprise_home_page.dart|加载失败
+lib/modules/enterprise/presentation/enterprise_home_page.dart|当前成员被暂停（suspend）或正在离职交接，仅可查看
+lib/modules/enterprise/presentation/enterprise_home_page.dart|成员状态：${_org!.memberStatus.wireName}
+lib/modules/enterprise/presentation/enterprise_home_page.dart|暂无企业会话
+lib/modules/enterprise/presentation/enterprise_home_page.dart|联系人
+lib/modules/enterprise/presentation/enterprise_home_page.dart|重试
+lib/modules/organization/presentation/organization_ui.dart|加载失败：$error
+lib/modules/organization/presentation/organization_ui.dart|取消
+lib/modules/organization/presentation/organization_ui.dart|无权查看（该操作仅限 owner / admin）
+lib/modules/organization/presentation/organization_ui.dart|确定
+lib/modules/organization/presentation/organization_ui.dart|返回刷新
+lib/modules/organization/presentation/organization_ui.dart|重试
+lib/modules/talk_record/presentation/share/talk_record_share_fixture_service.dart|面聊记录
+lib/page/mine/language/language_page.dart|日本語
+lib/page/mine/language/language_page.dart|简体中文
+lib/page/mine/language/language_page.dart|繁體中文
