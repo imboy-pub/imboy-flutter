@@ -22,6 +22,7 @@ const _webHumanMethods = <String, String>{
   'msg': 'GET',
   'msg/result': 'GET',
   'e2ee/user_keys': 'GET',
+  'e2ee/group_history_grant': 'GET',
   'e2ee/report_device_key': 'POST',
   'e2ee/devices': 'GET',
   'e2ee/olm/identity': 'POST',
