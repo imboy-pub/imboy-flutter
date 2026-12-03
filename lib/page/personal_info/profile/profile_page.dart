@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -20,7 +21,11 @@ import 'package:imboy/component/ui/resource_page_layout.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/theme/default/app_colors.dart';
 import 'package:imboy/theme/default/font_types.dart';
+import 'package:imboy/component/upload/business_attachment_recovery_button.dart';
+import 'package:imboy/component/upload/resumable_attachment_uploader.dart';
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
+import 'package:imboy/store/service/user_profile_service.dart';
 
 import '../personal_info/personal_info_page.dart';
 import 'profile_provider.dart';
@@ -111,6 +116,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             onOpenQrCode: () => context.push('/qrcode/user'),
           ),
         ),
+
+        SliverToBoxAdapter(child: _buildRecoveryButton(profileState)),
 
         // 完善度进度
         SliverToBoxAdapter(
@@ -290,6 +297,72 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ),
       ],
     );
+  }
+
+  Widget _buildRecoveryButton(ProfileState state) {
+    if (widget.readOnly == true || GoRouter.maybeOf(context) == null) {
+      return const SizedBox.shrink();
+    }
+    final surfaceName = GoRouterState.of(context)
+        .uri
+        .queryParameters['upload_recovery_surface'];
+    final surface = switch (surfaceName) {
+      'profileAvatar' => AttachmentRecoverySurface.profileAvatar,
+      'profileBackground' => AttachmentRecoverySurface.profileBackground,
+      _ => null,
+    };
+    if (surface == null) return const SizedBox.shrink();
+    return BusinessAttachmentRecoveryButton(
+      surface: surface,
+      enabled: !state.isUploading && !state.isLoading,
+      onRecovered: (value) => unawaited(_confirmRecoveredMedia(value)),
+    );
+  }
+
+  Future<void> _confirmRecoveredMedia(RecoveredBusinessAttachment value) async {
+    final route = ModalRoute.of(context);
+    final session = UserProfileService.readSessionSnapshot();
+    final title =
+        value.origin.surface == AttachmentRecoverySurface.profileAvatar
+        ? context.t.account.avatar
+        : context.t.common.personalBackground;
+    final confirmed = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (context) => CupertinoAlertDialog(
+        title: Text(title),
+        content: value.previewBytes == null
+            ? Text(value.task.fileName)
+            : SizedBox(
+                height: AppSizes.imageSizeLarge,
+                child: Image.memory(value.previewBytes!, fit: BoxFit.contain),
+              ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.t.common.buttonCancel),
+          ),
+          CupertinoDialogAction(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.t.common.buttonConfirm),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        route?.isCurrent != true ||
+        UserProfileService.readSessionSnapshot() != session) {
+      return;
+    }
+    final applied = await ref
+        .read(profileProvider.notifier)
+        .applyRecoveredProfileMedia(value, session);
+    if (!mounted || UserProfileService.readSessionSnapshot() != session) return;
+    if (applied) {
+      AppLoading.showSuccess(context.t.common.tipSuccess);
+    } else {
+      AppLoading.showError(context.t.common.attachmentRecoveryUnavailable);
+    }
   }
 
   void _editAvatar(BuildContext context, ProfileNotifier profileNotifier) {

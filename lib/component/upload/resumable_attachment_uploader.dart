@@ -1040,7 +1040,7 @@ class ResumableAttachmentUploader {
       anchorMsgId: anchorMsgId,
       businessIntent: messageIntent == null ? null : jsonEncode(messageIntent),
       recoveryOrigin: recoveryOrigin,
-      lastError: null,
+      lastError: profileRecoveryCheckpoint(recoveryOrigin),
       createdAt: now,
       updatedAt: now,
     );

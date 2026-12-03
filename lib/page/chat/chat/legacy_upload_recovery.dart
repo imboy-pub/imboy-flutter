@@ -32,6 +32,7 @@ enum LegacyUploadRecoveryKind {
   groupChat,
   channel,
   moment,
+  profile,
   unknown,
 }
 
@@ -155,6 +156,32 @@ LegacyUploadRecoveryEntry legacyUploadRecoveryEntryFor(
     );
   }
 
+  final profileSurface = AttachmentRecoveryOrigin.decode(task.recoveryOrigin)
+      ?.surface;
+  if (task.scope == 'public' &&
+      task.scopeRef == null &&
+      task.businessIntent == null &&
+      profileSurface?.profileField != null) {
+    final canResume =
+        task.stage != AttachmentUploadStage.abandoned &&
+        !isAttachmentRecoveryDispatching(task.lastError);
+    final query = Uri(
+      queryParameters: {
+        'upload_recovery_task': task.id,
+        'upload_recovery_surface': profileSurface!.name,
+      },
+    ).query;
+    return LegacyUploadRecoveryEntry(
+      task: task,
+      kind: LegacyUploadRecoveryKind.profile,
+      title: profileSurface == AttachmentRecoverySurface.profileAvatar
+          ? t.account.avatar
+          : t.common.personalBackground,
+      route: canResume
+          ? '/personal_info/profile?$query'
+          : '/personal_info/profile',
+    );
+  }
   return LegacyUploadRecoveryEntry(
     task: task,
     kind: LegacyUploadRecoveryKind.unknown,
@@ -278,7 +305,8 @@ Future<bool> showLegacyUploadRecoveryInbox(
                       when entry.task.stage ==
                               AttachmentUploadStage.abandoned &&
                           (entry.kind == LegacyUploadRecoveryKind.channel ||
-                              entry.kind == LegacyUploadRecoveryKind.moment) =>
+                              entry.kind == LegacyUploadRecoveryKind.moment ||
+                              entry.kind == LegacyUploadRecoveryKind.profile) =>
                     t.common.attachmentRecoveryReselect,
                   _ => stamp,
                 };

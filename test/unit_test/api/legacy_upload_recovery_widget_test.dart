@@ -211,6 +211,23 @@ void main() {
     }
   });
 
+  test('资料恢复路由携带原任务，头像和背景各自有明确来源', () {
+    for (final surface in [
+      AttachmentRecoverySurface.profileAvatar,
+      AttachmentRecoverySurface.profileBackground,
+    ]) {
+      final profile = AttachmentUploadTask.fromMap({
+        ...task('generic failure').toMap(),
+        'scope': 'public',
+        'recovery_origin': AttachmentRecoveryOrigin(surface).encode(),
+      });
+      final route = Uri.parse(legacyUploadRecoveryEntryFor(profile).route!);
+      expect(route.path, '/personal_info/profile');
+      expect(route.queryParameters['upload_recovery_task'], profile.id);
+      expect(route.queryParameters['upload_recovery_surface'], surface.name);
+    }
+  });
+
   testWidgets('从清单返回可信来源重选，已有提交则进入业务页面核对', (tester) async {
     final row = AttachmentUploadTask.fromMap({
       ...task('attachment intent rejected').toMap(),

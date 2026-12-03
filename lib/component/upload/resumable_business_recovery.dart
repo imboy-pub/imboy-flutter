@@ -11,6 +11,11 @@ bool isDirectChatRecovery(AttachmentUploadTask row) =>
     AttachmentRecoveryOrigin.decode(row.recoveryOrigin)?.surface ==
         AttachmentRecoverySurface.directChat;
 
+String? profileRecoveryCheckpoint(String? encodedOrigin) =>
+    AttachmentRecoveryOrigin.decode(encodedOrigin)?.surface.profileField == null
+    ? null
+    : attachmentRecoveryDraft;
+
 final _activeBusinessAttachments = <(String, String)>{};
 
 Future<T> _withBusinessAttachments<T>(
@@ -280,7 +285,11 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
   bool _validRecoveryMime(AttachmentRecoverySurface surface, String mime) =>
       switch (surface) {
         AttachmentRecoverySurface.channelCompose ||
-        AttachmentRecoverySurface.channelEdit => mime.startsWith('image/'),
+        AttachmentRecoverySurface.channelEdit ||
+        AttachmentRecoverySurface.profileAvatar ||
+        AttachmentRecoverySurface.profileBackground => mime.startsWith(
+          'image/',
+        ),
         AttachmentRecoverySurface.momentCreate =>
           mime.startsWith('image/') || mime.startsWith('video/'),
         AttachmentRecoverySurface.channelPublish => mime.isNotEmpty,

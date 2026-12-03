@@ -15,6 +15,8 @@ import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/web_shell/web_attachment_input.dart';
 import 'package:imboy/page/web_shell/web_shell_state.dart';
 import 'package:imboy/page/chat/chat/chat_provider.dart';
+import 'package:imboy/page/personal_info/profile/profile_provider.dart'
+    show submitReservedProfileMedia;
 import 'package:imboy/page/chat/chat/mixin/chat_event_subscription_manager.dart';
 import 'package:imboy/page/chat/widget/chat_input.dart';
 import 'package:imboy/service/events/events.dart';
@@ -58,6 +60,7 @@ part 'attachment_upload_cleanup_test_cases.dart';
 part 'attachment_browser_material_test_cases.dart';
 part 'attachment_upload_recovery_inventory_cases.dart';
 part 'attachment_upload_reselect_cases.dart';
+part 'attachment_profile_media_recovery_cases.dart';
 
 late Directory _uploadCache;
 
@@ -1013,6 +1016,7 @@ void main() {
 
   _registerAccountUploadCleanupTest(() => repo, () => keys, () => f);
   _registerBrowserMaterialTests(() => db, () => repo, () => keys);
+  _registerProfileMediaRecoveryTests(() => repo, () => f);
   _registerRecoveryInventoryTests(() => repo, () => keys, () => f);
   _registerLegacyReselectTests(() => db, () => repo, () => keys, () => f);
 
