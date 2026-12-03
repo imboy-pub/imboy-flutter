@@ -1,9 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imboy/config/const.dart';
 import 'package:imboy/page/conversation/conversation_provider.dart';
 import 'package:imboy/service/event_bus.dart';
 import 'package:imboy/service/events/common_events.dart';
+import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/api/conversation_api.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeConversationApi extends ConversationApi {
   _FakeConversationApi({
@@ -29,6 +32,14 @@ class _TestConversationNotifier extends ConversationNotifier {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await StorageService.init();
+    await StorageService.to.setString(Keys.currentUid, '995011');
+  });
+
   group('Conversation authority sync event', () {
     test('fires success event for empty authoritative list', () async {
       final events = <ConversationAuthoritySyncEvent>[];

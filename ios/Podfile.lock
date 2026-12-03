@@ -261,7 +261,7 @@ DEPENDENCIES:
   - webview_flutter_wkwebview (from `.symlinks/plugins/webview_flutter_wkwebview/darwin`)
 
 SPEC REPOS:
-  https://mirrors.tuna.tsinghua.edu.cn/git/CocoaPods/Specs.git:
+  https://cdn.cocoapods.org/:
     - AMapFoundation
     - AMapLocation
     - CocoaAsyncSocket
@@ -447,6 +447,6 @@ SPEC CHECKSUMS:
   webview_flutter_wkwebview: 8ebf4fded22593026f7dbff1fbff31ea98573c8d
   WechatOpenSDK-XCFramework: 996f8fe4f5ca9d75529546f7246da459ef31aa0d
 
-PODFILE CHECKSUM: 9c1648d44ddca80eddd8db30731bb9443048cad9
+PODFILE CHECKSUM: 22fd641069a4b5f5f1be940e33481959c30c8e5c
 
 COCOAPODS: 1.16.2

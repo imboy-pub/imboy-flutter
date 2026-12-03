@@ -154,10 +154,10 @@ jobs:
           WORKER_PLATFORM: ${{ matrix.platform }}
           WORKER_SUITE: ${{ matrix.suite }}
           COVERAGE_OPTION: ${{ matrix.coverage }}
-          # The 64-target macOS component batch hit execution_runner's 900s process
-          # timeout on the heavy CI suite. Keep every target/assertion, but split
-          # only this worker into smaller processes; all other workers keep 64.
-          IMBOY_EXECUTION_HOST_BATCH_MAX: ${{ matrix.platform == 'macos' && matrix.suite == 'component' && '16' || '64' }}
+          # Heavy macOS component and SQLite-FFI batches hit execution_runner's
+          # 900s per-process timeout at 64 targets. Keep every target/assertion,
+          # but split these workers into smaller processes; other workers keep 64.
+          IMBOY_EXECUTION_HOST_BATCH_MAX: ${{ matrix.platform == 'macos' && (matrix.suite == 'component' || matrix.suite == 'sqlite-ffi') && '16' || '64' }}
         run: |
           python3 scripts/auto_test.py execution-run \
             --plan "${{ runner.temp }}/execution-plan/pr-plan.json" \
@@ -501,34 +501,11 @@ jobs:
         run: |
           echo "$GOOGLE_SERVICE_INFO_PLIST_B64" | base64 -d > ios/Runner/GoogleService-Info.plist
 
-      - name: Compute specs mirror cache key (weekly)
-        id: specs_cache_key
-        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache CocoaPods specs mirror
-        # specs 仓库是纯外部依赖（与 Podfile.lock 内容无关）：key 按 ISO 周
-        # 轮换（命中≤7 天陈旧，prefetch 脚本幂等走 pod repo update 增量），
-        # 免每次整库 clone tuna Specs（Build iOS 实测 ~950s）。
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cocoapods/repos
-          key: cocoapods-repos-${{ runner.os }}-${{ steps.specs_cache_key.outputs.week }}
-
       - name: Cache installed CocoaPods dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ios/Pods
           key: cocoapods-installed-${{ runner.os }}-${{ steps.xcode-toolchain.outputs.version }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('ios/Podfile.lock') }}
-
-      - name: Test CocoaPods Specs prefetch bounds
-        run: bash .github/scripts/test_ci_pod_specs_prefetch.sh
-
-      - name: Prefetch CocoaPods specs mirror (bounded retry)
-        timeout-minutes: 65
-        # pod install 对未配置 source 会现场 clone tuna Specs（排队+curl56
-        # 竞态，2026-11-21 run 44938305238 实测 188s 失败且不在既有重试窗内）；
-        # 预取只操作目标源，并对 clone/update 做进程组级超时与有界重试。
-        run: bash .github/scripts/ci_pod_specs_prefetch.sh
 
       - name: Build iOS (Release)
         env:
@@ -554,6 +531,8 @@ jobs:
 
       - name: Test DCO range and bot verification
         run: python3 test/tooling/test_check_pr_dco.py
+      - name: Test CocoaPods source policy
+        run: python3 test/tooling/test_cocoapods_source_policy.py
 
       - name: DCO check（shell 实现；dco-org/dco-action 仓库已下线）
         env:
