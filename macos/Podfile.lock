@@ -202,7 +202,7 @@ DEPENDENCIES:
   - webview_flutter_wkwebview (from `Flutter/ephemeral/.symlinks/plugins/webview_flutter_wkwebview/darwin`)
 
 SPEC REPOS:
-  https://mirrors.tuna.tsinghua.edu.cn/git/CocoaPods/Specs.git:
+  https://cdn.cocoapods.org/:
     - CocoaAsyncSocket
     - Firebase
     - FirebaseCore
@@ -341,6 +341,6 @@ SPEC CHECKSUMS:
   WebRTC-SDK: 71bce2be85c3082d24bbfd1a9930ea07d0c494c1
   webview_flutter_wkwebview: 8ebf4fded22593026f7dbff1fbff31ea98573c8d
 
-PODFILE CHECKSUM: 3b6963b789e1a93ed4f0d096f7a496ea9c27570f
+PODFILE CHECKSUM: fca2b8dac58c6ac5bae72f6f3891cec402070b48
 
 COCOAPODS: 1.16.2

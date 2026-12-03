@@ -145,17 +145,6 @@ jobs:
         run: bash .github/scripts/ci_gen_env.sh
       - name: Create synthetic customer fixture
         run: bash test/tooling/buildapp/fixture.sh customer-alpha alphaapp --gate-skip
-      - name: Compute specs mirror cache key (weekly)
-        id: specs_cache_key
-        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
-      - name: Cache CocoaPods specs mirror
-        # 与 ci.yml build-ios 同款：命中后 prefetch 幂等走增量，免整库 clone。
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cocoapods/repos
-          key: cocoapods-repos-${{ runner.os }}-${{ steps.specs_cache_key.outputs.week }}
-      - name: Prefetch CocoaPods specs mirror (bounded retry)
-        run: bash .github/scripts/ci_pod_specs_prefetch.sh
       - name: Real unsigned iOS build via buildapp.sh
         run: bash scripts/buildapp.sh customer-alpha development ios
       - name: Assert receipt + packaged host and extension identity
