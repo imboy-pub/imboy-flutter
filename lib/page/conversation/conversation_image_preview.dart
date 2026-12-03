@@ -40,7 +40,8 @@ void _applyDirectPreviewVisibility({
   required String? mergedSubtitle,
 }) {
   const key = ConversationModel.authoritativeEmptyPreviewHeadKey;
-  if (_hasExplicitEmptyPreview(incoming)) {
+  if ((mergedSubtitle == null || mergedSubtitle.trim().isEmpty) &&
+      _hasExplicitEmptyPreview(incoming)) {
     authority[key] = headId;
     return;
   }

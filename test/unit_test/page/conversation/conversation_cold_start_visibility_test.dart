@@ -266,6 +266,33 @@ void main() {
             container.dispose();
           }
         }
+
+        if (explicitEmpty) {
+          final api = FakeConversationApi()
+            ..entries = [
+              {
+                'conversation_id': conversation.peerId,
+                'conversation_type': 'c2c',
+                'server_ts': 1750000903000,
+                'last_msg_id': '$messageId-next',
+                'last_msg': {'msg_type': 'text', 'text': 'new head'},
+              },
+            ];
+          final container = newContainer(api);
+          try {
+            await container
+                .read(conversationProvider.notifier)
+                .syncAuthoritativeConversations();
+            final stored = (await ConversationRepo().findById(
+              conversation.id,
+            ))!;
+            expect(stored.lastMsgId, '$messageId-next');
+            expect(stored.hasAuthoritativelyEmptyPreview, isFalse);
+            expect(stored.content, 'new head');
+          } finally {
+            container.dispose();
+          }
+        }
       },
     );
   }
@@ -327,6 +354,7 @@ void main() {
             'action': 'message_read',
             'read_at': 1750000901000,
             'text': 'visible card',
+            'content': '',
           },
         },
       ];
@@ -344,7 +372,10 @@ void main() {
     expect(await repo.findByPeerId('C2C', '9112'), isNull);
     expect((await repo.findByPeerId('C2C', '9113'))!.msgType, 'image');
     expect((await repo.findByPeerId('C2C', '9114'))!.subtitle, 'image.png');
-    expect((await repo.findByPeerId('C2C', '9115'))!.subtitle, 'visible card');
+    final card = (await repo.findByPeerId('C2C', '9115'))!;
+    expect(card.subtitle, 'visible card');
+    expect(card.hasAuthoritativelyEmptyPreview, isFalse);
+    expect(card.content, 'visible card');
   });
 
   test(
