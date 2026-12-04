@@ -2,6 +2,8 @@
 
 # 架构文档索引 | Architecture Documentation Index
 
+> **历史快照 / Historical snapshot**：本索引及其下属 CODEMAPS 最后生成于 **2026-06-18**，不是当前仓库结构的实时描述。使用时必须以当前代码、`CLAUDE.md` 和对应模块源码为准；不得将本索引中的文件数量、目录清单或依赖关系作为当前事实。更新代码地图前，应使用仓库现有生成/核验流程重新采集证据；若没有可靠生成器，保留历史快照状态，不手工伪造新日期。
+
 **本 CODEMAPS 包的最后生成时间 / Last Generated:** 2026-06-18 CST
 **覆盖范围 / Coverage:** lib/ (773 files) + test/ (204 files)
 **总 Token 数 / Total Tokens:** ~3200 (精简架构文档)
