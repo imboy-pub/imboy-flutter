@@ -300,8 +300,13 @@ class EncryptionModeService {
     _epoch = FeatureScope.epoch;
     _current = mode;
     _initialized = initialized;
-    _groupEncryptionAvailable =
-        groupEncryptionAvailable ?? mode.requiresEncryption;
+    // 默认镜像生产语义：任何未禁用 storage 的部署（含明文档）群级
+    // E2EE 门都可用（_doRefresh: storage_mode != 'disabled'）。按 mode
+    // 推导会让明文档默认关闭群门，C2G 发送跳过 per-group 检查直发明文。
+    // 默认镜像生产语义：任何未禁用 storage 的部署（含明文档）群级
+    // E2EE 门都可用（_doRefresh: storage_mode != 'disabled'）。按 mode
+    // 推导会让明文档默认关闭群门，C2G 发送跳过 per-group 检查直发明文。
+    _groupEncryptionAvailable = groupEncryptionAvailable ?? true;
     _consecutiveFailures = 0;
     _nextAttemptAt = null;
     _inFlight = null;

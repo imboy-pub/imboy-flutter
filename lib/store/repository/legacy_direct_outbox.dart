@@ -6,6 +6,17 @@ bool _legacyChatCanDispatch(
   Map<String, Object?> row, {
   bool allowApproval = false,
 }) {
+  final scope = row['scope'];
+  if (scope is! String ||
+      (scope != 'c2c' && scope != 'group') ||
+      row['recovery_origin'] != null ||
+      row['business_intent'] == null) {
+    // Rows outside the managed legacy chat-intent families (pre-scope
+    // journal rows etc.) dispatch as before. The raw row must be tested
+    // first: AttachmentUploadTask.fromMap casts scope non-null and a
+    // NULL-scope row would crash the whole send path with a TypeError.
+    return true;
+  }
   final task = AttachmentUploadTask.fromMap(row);
   if (!task.isLegacyChatIntent) {
     return task.scope != 'group' || task.hasVerifiedChatRecoveryIdentity;

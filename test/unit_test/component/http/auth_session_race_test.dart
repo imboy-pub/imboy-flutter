@@ -21,7 +21,6 @@ import 'package:imboy/store/api/user_api.dart';
 import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/account_switch_recovery.dart';
 import 'package:imboy/service/login_account_history_service.dart';
-import 'package:imboy/service/sqflite_init.dart' show isEncryptionSupported;
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/service/push_notification_service.dart';
@@ -227,7 +226,7 @@ void main() {
       await AccountSwitchRecovery.parkedCache(cache, owner).exists(),
       isFalse,
     );
-  }, skip: !isEncryptionSupported);
+  });
 
   test('interrupted switch blocks stale credentials and completes before another login', () async {
     final oldEnvironment = currentEnv;
@@ -269,7 +268,7 @@ void main() {
     expect(await SecureUploadKeyStore().read('same-task'), isNull);
     expect(repo.currentUid, '2002');
     expect(secure['utk_local:1001:same-task'], isNull);
-  }, skip: !isEncryptionSupported);
+  });
 
   test('cold start after interrupted switch never refreshes against a different endpoint', () async {
     const marker = 'account_switch_pending_v1';
@@ -397,7 +396,6 @@ void main() {
           isEmpty,
         );
       },
-      skip: !isEncryptionSupported,
     );
   }
 

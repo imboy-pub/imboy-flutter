@@ -14,7 +14,6 @@ import 'package:imboy/config/const.dart';
 import 'package:imboy/config/env.dart';
 import 'package:imboy/store/api/user_api.dart';
 import 'package:imboy/service/login_account_history_service.dart';
-import 'package:imboy/service/sqflite_init.dart' show isEncryptionSupported;
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
@@ -180,6 +179,5 @@ void main() {
       expect(await repo.loginAfter('B', {...payload(), 'uid': '2002'}), isTrue);
       expect(await repo.accessToken, payload()['token']);
     },
-    skip: !isEncryptionSupported,
   );
 }
