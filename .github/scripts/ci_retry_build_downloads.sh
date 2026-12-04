@@ -66,6 +66,12 @@ for attempt in 1 2 3; do
     # signatures to package download, never a later failed build or test.
     if grep -Eq "^fatal: unable to access 'https://[^']+': Could not resolve host: [^[:space:]]+$" "$log"; then
       retryable=true
+    elif grep -Eq "^fatal: unable to access 'https://[^']+': Recv failure: (Connection reset by peer|Operation timed out)$" "$log" &&
+        grep -Eq '^Git error\. Command: `git clone --mirror (-- )?https://[^[:space:]]+ ' "$log"; then
+      # Access-level reset/timeout aborts before any pack bytes are validated:
+      # there is no "bytes of body are still expected" line, but the failure is
+      # the same self-healing Git transport interruption.
+      retryable=true
     elif grep -Eq '^Git error\. Command: `git clone --mirror (-- )?https://[^[:space:]]+ ' "$log" &&
         grep -Fxq 'fatal: early EOF' "$log" &&
         grep -Fxq 'fatal: fetch-pack: invalid index-pack output' "$log" &&

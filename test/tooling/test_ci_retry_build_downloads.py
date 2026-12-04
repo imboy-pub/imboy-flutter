@@ -124,8 +124,23 @@ GIT_RECV_TIMEOUT_ERROR = '\n'.join([
     'fatal: early EOF',
     'fatal: fetch-pack: invalid index-pack output',
 ])
+# 2026-12-04 PR #124：pub 的 git clone 在建连阶段就被 reset/超时时，只有
+# `fatal: unable to access ...` 一行，没有 pack 截断的字节数/Early EOF；
+# 同属可自愈的传输中断，必须落在同一重试预算内。
+GIT_ACCESS_RECV_ERROR = '\n'.join([
+    'Git error. Command: `git clone --mirror -- '
+    'https://gitee.com/imboy-tripartite-deps/flutter_wechat_picker_library.git '
+    '/tmp/pub-cache/_temp/fixture`',
+    'stdout: ',
+    "stderr: Cloning into bare repository '/tmp/pub-cache/_temp/fixture'...",
+    "fatal: unable to access 'https://gitee.com/imboy-tripartite-deps/"
+    "flutter_wechat_picker_library.git/': Recv failure: Connection reset by peer",
+    'exit code: 128',
+    'Failed to update packages.',
+])
 GIT_TRANSPORT_ERRORS = (GIT_DNS_ERROR, GIT_TLS_ERROR, GIT_OPENSSL_TLS_ERROR,
-                        GIT_EOF_ERROR, GIT_CURL18_EOF_ERROR, GIT_RECV_TIMEOUT_ERROR)
+                        GIT_EOF_ERROR, GIT_CURL18_EOF_ERROR, GIT_RECV_TIMEOUT_ERROR,
+                        GIT_ACCESS_RECV_ERROR)
 COMMAND = r'''#!/usr/bin/env python3
 import json
 import os
@@ -470,6 +485,8 @@ class BuildDownloadRetryTest(unittest.TestCase):
                 'error:0A000126:SSL routines::unexpected eof while reading',
                 'error:0A000086:SSL routines::certificate verify failed'),
             "fatal: could not read Username for 'https://gitee.com': terminal prompts disabled",
+            "fatal: unable to access 'https://gitee.com/imboy-tripartite-deps/"
+            "fixture.git/': The requested URL returned error: 403",
             'Could not resolve dependencies: incompatible package versions',
         ):
             with self.subTest(error=error):
