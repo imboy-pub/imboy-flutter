@@ -119,6 +119,19 @@ class HttpRetryInterceptor extends Interceptor {
   /// Determine if the request should be retried
   bool _shouldRetry(DioException err) {
     if (err.requestOptions.extra[httpNoAutoRetry] == true) return false;
+    // A timeout does not prove that a write was not committed on the server.
+    // Explicit evaluators still cannot replay writes without idempotency support.
+    if (!const {
+      'GET',
+      'HEAD',
+      'OPTIONS',
+    }.contains(err.requestOptions.method.toUpperCase())) {
+      return false;
+    }
+    // Surface overload/circuit-open responses to callers with Retry-After.
+    // Automatic retries must not shorten the server's recovery window.
+    final status = err.response?.statusCode;
+    if (status == 429 || status == 503) return false;
     // 优先使用自定义判断函数
     if (retryEvaluator != null) {
       return retryEvaluator!(err);
@@ -194,7 +207,7 @@ class HttpRetryConfig {
     this.retryInterval = const Duration(seconds: 1),
     this.exponentialBackoff = true,
     this.showRetryToast = false,
-    this.retryableStatusCodes = const [500, 502, 503, 504],
+    this.retryableStatusCodes = const [500, 502, 504],
     this.retryableErrorTypes = const [
       DioExceptionType.connectionTimeout,
       DioExceptionType.sendTimeout,

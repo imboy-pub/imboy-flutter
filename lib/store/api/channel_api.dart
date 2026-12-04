@@ -2,6 +2,7 @@ import 'package:dio/dio.dart' show Options;
 import 'package:imboy/component/http/http_request_policy.dart';
 import 'package:imboy/component/http/channel_id_response_decoder.dart';
 import 'package:imboy/config/env.dart';
+import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/component/http/http_exceptions.dart';
@@ -780,6 +781,9 @@ class ChannelApi extends HttpClient
 
   List<ChannelModel> _parseDiscoveryResponse(IMBoyHttpResponse resp) {
     resp.throwIfFailed();
+    if (resp.degraded) {
+      throw BadServiceException(message: t.common.errorServerDown, code: 503);
+    }
     final payload = resp.payload;
     if (payload is! Map || payload['list'] is! List) {
       throw const FormatException('invalid channel discovery list');
@@ -790,7 +794,11 @@ class ChannelApi extends HttpClient
   /// 频道分类列表 GET /api/v1/channels/categories
   Future<List<Map<String, dynamic>>> channelCategories() async {
     final resp = await get('/api/v1/channels/categories');
-    if (!resp.ok || resp.payload == null) return [];
+    resp.throwIfFailed();
+    if (resp.degraded) {
+      throw BadServiceException(message: t.common.errorServerDown, code: 503);
+    }
+    if (resp.payload == null) return [];
     return IMBoyHttpResponse.payloadList(resp.payload);
   }
 

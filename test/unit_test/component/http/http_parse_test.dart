@@ -8,6 +8,7 @@ import 'package:imboy/component/http/channel_id_response_decoder.dart';
 import 'package:imboy/store/model/channel_decimal_id.dart';
 import 'package:imboy/store/model/channel_model.dart';
 import 'package:imboy/component/http/http_parse.dart';
+import 'package:imboy/component/http/http_request_policy.dart';
 import 'package:imboy/component/helper/ntp.dart';
 import 'package:imboy/i18n/strings.g.dart';
 
@@ -44,6 +45,127 @@ class _RawJsonAdapter implements HttpClientAdapter {
 }
 
 void main() {
+  group('resilience response contract', () {
+    for (final status in [429, 503]) {
+      for (final code in [0, 1, '1']) {
+        test('HTTP $status is authoritative over envelope $code', () {
+          final response = Response<dynamic>(
+            requestOptions: RequestOptions(
+              path: '/synthetic',
+              extra: {httpSuppressErrorToast: true},
+            ),
+            statusCode: status,
+            headers: Headers.fromMap({
+              'retry-after': ['7'],
+            }),
+            data: {
+              'code': code,
+              'msg': 'unavailable',
+              'payload': <String, dynamic>{},
+            },
+          );
+          final parsed = handleResponse(response, uri: '/synthetic');
+          expect(parsed.ok, isFalse);
+          expect(parsed.code, status);
+          expect(parsed.httpStatus, status);
+          expect(parsed.businessCode, int.parse('$code'));
+          expect(parsed.retryAfterMs, 7000);
+          expect(
+            parsed.msg,
+            status == 429
+                ? t.common.errorManyRequest
+                : t.common.errorServerDown,
+          );
+        });
+      }
+    }
+
+    test('degraded metadata stays separate from an empty payload', () {
+      final response = Response<dynamic>(
+        requestOptions: RequestOptions(path: '/synthetic'),
+        statusCode: 200,
+        data: {
+          'code': 0,
+          'payload': {'list': <dynamic>[], 'total': 0},
+          'meta': {
+            'degraded': true,
+            'feature': 'channel_discovery',
+            'reason': 'circuit_open',
+            'source': 'empty',
+            'retry_after_ms': 4000,
+          },
+        },
+      );
+      final parsed = handleResponse(response, uri: '/synthetic');
+      expect(parsed.ok, isTrue);
+      expect(parsed.degraded, isTrue);
+      expect(parsed.metadata['feature'], 'channel_discovery');
+      expect(parsed.retryAfterMs, 4000);
+      expect(parsed.payload, {'list': <dynamic>[], 'total': 0});
+      expect(parsed.httpStatus, 200);
+      expect(parsed.businessCode, 0);
+
+      response.data['meta'] = {'degraded': 'true', 'retry_after_ms': -1};
+      final malformed = handleResponse(response, uri: '/synthetic');
+      expect(malformed.degraded, isFalse);
+      expect(malformed.retryAfterMs, isNull);
+    });
+
+    for (final status in [429, 503]) {
+      test('Dio HTTP $status keeps authoritative status and metadata', () {
+        final options = RequestOptions(path: '/synthetic');
+        final parsed = handleException(
+          '/synthetic',
+          DioException(
+            requestOptions: options,
+            type: DioExceptionType.badResponse,
+            response: Response<dynamic>(
+              requestOptions: options,
+              statusCode: status,
+              headers: Headers.fromMap({
+                'retry-after': ['2'],
+              }),
+              data: {
+                'code': 1,
+                'meta': {'retry_after_ms': 9000},
+              },
+            ),
+          ),
+        );
+        expect(parsed.code, status);
+        expect(parsed.error?.code, status);
+        expect(parsed.httpStatus, status);
+        expect(parsed.businessCode, 1);
+        expect(parsed.retryAfterMs, 2000);
+        expect(
+          parsed.msg,
+          status == 429 ? t.common.errorManyRequest : t.common.errorServerDown,
+        );
+      });
+    }
+
+    test('Retry-After accepts seconds and HTTP dates safely', () {
+      final now = DateTime.utc(2026, 12, 4, 12);
+      expect(parseRetryAfterMs(' 7 '), 7000);
+      expect(parseRetryAfterMs('0'), 0);
+      expect(
+        parseRetryAfterMs('Fri, 04 Dec 2026 12:00:03 GMT', now: now),
+        3000,
+      );
+      expect(parseRetryAfterMs('Fri, 04 Dec 2026 11:59:59 GMT', now: now), 0);
+      for (final invalid in [
+        null,
+        '',
+        '-1',
+        '1.5',
+        'garbage',
+        '99999999999999999999',
+      ]) {
+        expect(parseRetryAfterMs(invalid, now: now), isNull);
+      }
+    });
+  });
+
   group('J27.d/e: raw JSON VM boundary (not Web/device/backend acceptance)', () {
     for (final digits in [
       '9007199254740991',

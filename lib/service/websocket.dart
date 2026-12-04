@@ -950,6 +950,18 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
       // 合并日志：每条消息仅 1 次日志调用（避免 PrettyPrinter 重复格式化）
       iPrint('[WS] msg type=$messageType id=$messageId action=$action');
 
+      // These connection-level notices have no originating message ID. Inform
+      // the user without acknowledging a send, clearing retries or reconnecting.
+      if (messageType == 'S2C' &&
+          (normalizedAction == 'RATE_LIMITED' ||
+              normalizedAction == 'SERVICE_UNAVAILABLE')) {
+        AppLoading.showError(
+          normalizedAction == 'RATE_LIMITED'
+              ? t.common.throttleWarning
+              : t.common.errorServerDown,
+        );
+      }
+
       if (messageId.isNotEmpty) {
         // *_SERVER_ACK 是服务端对出站消息的回执：确认统一由下游
         // MessageService._receiveServerAck 走单一清除入口
