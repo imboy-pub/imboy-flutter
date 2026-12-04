@@ -57,9 +57,9 @@
 1385	lib/service/migrations/upgrade_edges_v09_v16.dart
 997	lib/service/olm_session_service.dart
 1057	lib/service/sqlite.dart
-1696	lib/service/websocket.dart
+1708	lib/service/websocket.dart
 1419	lib/store/api/attachment_api.dart
-1071	lib/store/api/channel_api.dart
+1079	lib/store/api/channel_api.dart
 842	lib/store/model/message_model.dart
 1129	lib/store/repository/attachment_upload_task_repo_sqlite.dart
 1143	lib/store/repository/message_repo_sqlite.dart
