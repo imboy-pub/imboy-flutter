@@ -64,6 +64,18 @@ class OutboundMessage {
 
   String get type => (data?['type']?.toString() ?? '').toUpperCase();
 
+  bool get requiresOlmIdentity {
+    if (type != 'C2G' && type != 'C2C') return false;
+    final action = data?['action'];
+    if (action == 'e2ee_room_key' || action == 'e2ee_olm_prekey') return true;
+    final envelope = data?['e2ee'];
+    if (envelope is! Map) return false;
+    final suite = envelope['e2ee_suite'];
+    return envelope['meta_version'] == 3 ||
+        suite == 'MEGOLM.V1' ||
+        suite == 'OLM.V1';
+  }
+
   String get typeDescription {
     final fields = data;
     if (fields == null) return 'UNKNOWN';

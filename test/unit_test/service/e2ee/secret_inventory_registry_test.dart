@@ -40,7 +40,7 @@ void main() {
     'baselineKey': const {'prefix': 'safety_number_devset_'},
     'kE2eeBackupPassphraseSecureKey': const {'prefix': 'e2ee_'},
     // ── 常量（定义处值见各 service）──
-    '_accountPickleStorageKey': const {'prefix': 'olm_'},
+    'olmAccountPickleStorageKey': const {'prefix': 'olm_'},
     '_lastFallbackRotationKey': const {'prefix': 'olm_'},
     '_sessionInvalidatedKey(owner': const {'prefix': 'olm_'},
     'markerKey': const {'prefix': 'olm_'},

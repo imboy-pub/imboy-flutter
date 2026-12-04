@@ -31,6 +31,7 @@ import 'package:imboy/service/olm_session_service.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/config/const.dart' show Keys;
+import 'package:imboy/config/init.dart' as app;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../vodozemac_native_lib.dart';
@@ -69,6 +70,7 @@ class _Peer {
 class _IdentityTransport implements HttpClientAdapter {
   Map<String, dynamic> identity = {};
   int calls = 0;
+  bool rejectIdentity = false;
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -76,6 +78,16 @@ class _IdentityTransport implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     calls++;
+    if (rejectIdentity) {
+      expect(options.path, endsWith('/e2ee/olm/identity'));
+      return ResponseBody.fromString(
+        '{"code":400,"msg":"key_rotation_requires_old_key_proof"}',
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['application/json'],
+        },
+      );
+    }
     return ResponseBody.fromString(
       jsonEncode({
         'code': 0,
@@ -111,6 +123,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await StorageService.init();
     await StorageService.to.setString(Keys.currentUid, '100');
+    app.deviceId = 'dev-bob';
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(storageChannel, (call) async {
           final args = call.arguments as Map?;
@@ -174,6 +187,7 @@ void main() {
     db = await databaseFactory.openDatabase(inMemoryDatabasePath);
     SqliteService.setDbForTest(db);
     OlmSessionService.to.resetForTest();
+    OlmSessionService.to.debugResetAccountCache();
     store = CryptoStore(db);
     await store.ensureSchema();
   });
@@ -262,6 +276,27 @@ void main() {
   // 接收侧 `_validateContextBinding` §7 会拒收整条消息。
   // 用真实 vodozemac + 真实 CryptoStore 守护该一致性。
   group('E2EE-025 ensureSessionId 与 encrypt 的会话一致性', () {
+    test(
+      'identity rejection blocks cached ratchets and room key wraps',
+      () async {
+        await seedEstablishedPair();
+        final service = OlmSessionService.to;
+        await service.ensureSessionId(_peerUid, _peerDid);
+        transport.rejectIdentity = true;
+        await expectLater(service.publishIdentityAndPrekeys(), throwsException);
+        final blocked = throwsA(isA<OlmOutboundIdentityException>());
+        await expectLater(service.ensureSessionId(_peerUid, _peerDid), blocked);
+        await expectLater(
+          service.wrapRoomKey(
+            peerUid: _peerUid,
+            peerDeviceId: _peerDid,
+            exportedKey: 'original-room-key',
+          ),
+          blocked,
+        );
+      },
+    );
+
     test('ensureSessionId 返回值必须等于随后 encryptC2CMessage 的 sessionId', () async {
       await seedEstablishedPair();
 

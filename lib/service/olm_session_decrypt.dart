@@ -19,7 +19,7 @@ extension OlmSessionInbound on OlmSessionService {
     String? inboxScope,
     String? ciphertextDigest,
   }) async {
-    final guard = _captureWebSessionGuard();
+    final guard = _captureSessionGuard();
     await ensureInitialized();
     final lockKey = '$peerUid:$peerDeviceId';
     final lock = _sessionLocks.putIfAbsent(lockKey, () => Lock());

@@ -19,6 +19,7 @@ import 'package:imboy/service/event_subscription_manager.dart';
 import 'package:imboy/service/events/events.dart';
 import 'package:imboy/service/ack_manager.dart';
 import 'package:imboy/service/message_retry.dart';
+import 'package:imboy/service/olm_session_service.dart';
 import 'package:imboy/service/protocol/imboy_frame.dart';
 import 'package:imboy/service/protocol/imboy_pb_codec.dart';
 import 'package:imboy/service/protocol/outbound_message.dart';
@@ -1315,15 +1316,31 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     }
   }
 
+  Future<bool> _acceptOlmSender(OutboundMessage outbound) async {
+    if (!outbound.requiresOlmIdentity) return true;
+    try {
+      await OlmSessionService.to.ensureOutboundIdentity();
+      return true;
+    } on Object catch (error) {
+      iPrint('> ws: Olm sender identity unavailable: ${error.runtimeType}');
+      return false;
+    }
+  }
+
   Future<_C2gSendResult> _guardedSend({
     required String message,
     required String? messageId,
     required String ownerUid,
     required bool Function() current,
+    required bool requiresOlmIdentity,
     required void Function() send,
   }) async {
+    bool identityAccepted() =>
+        !requiresOlmIdentity ||
+        OlmSessionService.to.hasAcceptedOutboundIdentity;
     if (!_isC2gBusiness(message) || messageId == null || messageId.isEmpty) {
       if (!current()) return _C2gSendResult.stale;
+      if (!identityAccepted()) return _C2gSendResult.held;
       send();
       return _C2gSendResult.sent;
     }
@@ -1335,6 +1352,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
         _wirePeerId(message),
       );
       if (!current()) return _C2gSendResult.stale;
+      if (!identityAccepted()) return _C2gSendResult.held;
       if (check == C2gSendCheck.held) return _C2gSendResult.held;
       if (check == C2gSendCheck.terminal) return _C2gSendResult.terminal;
       if (check == C2gSendCheck.identityMismatch) {
@@ -1392,6 +1410,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     }
 
     if (_status == SocketStatus.connected) {
+      if (!await _acceptOlmSender(outbound) || !current()) return false;
       final selectedChannel = _channel;
       if (selectedChannel == null) return false;
       final hasGate =
@@ -1435,6 +1454,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
           message: message,
           messageId: gateId,
           ownerUid: ownerUid,
+          requiresOlmIdentity: outbound.requiresOlmIdentity,
           current: () =>
               current() &&
               _status == SocketStatus.connected &&

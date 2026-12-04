@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:imboy/config/const.dart';
+import 'package:imboy/config/init.dart' as app;
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/service/ack_manager.dart';
 import 'package:imboy/service/c2g_rejection_hold.dart';
@@ -508,6 +509,47 @@ void main() {
       await db.close();
     }
   });
+
+  test(
+    'an unaccepted Olm identity cannot dispatch stored group frames',
+    () async {
+      final originalDevice = app.deviceId;
+      app.deviceId = '';
+      addTearDown(() => app.deviceId = originalDevice);
+      final svc = WebSocketService.to;
+      final fake = _FakeChannel();
+      svc.channelForTest = fake;
+      svc.statusForTest = SocketStatus.connected;
+      final queue = PersistentMessageQueue.to;
+      final frames = {
+        'old-image': {
+          'e2ee': {'meta_version': 3},
+        },
+        'old-room-key': {'action': 'e2ee_room_key'},
+      };
+      for (final entry in frames.entries) {
+        final wire = jsonEncode({
+          'id': entry.key,
+          'type': 'C2G',
+          'to': '202',
+          ...entry.value,
+        });
+        expect(
+          await svc.sendMessage(wire, entry.key, dispatchClaimed: true),
+          isFalse,
+        );
+        queue.enqueue(
+          entry.key,
+          wire,
+          ownerUid: '100',
+          sessionGeneration: UserRepoLocal.to.sessionGeneration,
+        );
+      }
+      await svc.flushMessageQueueForTest();
+      expect(fake._sink.sent, isEmpty);
+      expect(queue.messages, hasLength(frames.length));
+    },
+  );
 
   test('queue identity conflict preserves the unsent entry', () async {
     ffi.sqfliteFfiInit();
