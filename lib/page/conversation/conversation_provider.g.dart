@@ -42,7 +42,7 @@ final class ConversationNotifierProvider
 }
 
 String _$conversationNotifierHash() =>
-    r'50d1bd5ed3b6b0e5d8a5bd5d83905450890465b3';
+    r'38654ad5ded01aec08de684b7c5b83fa2088f18a';
 
 abstract class _$ConversationNotifier extends $Notifier<ConversationState> {
   ConversationState build();

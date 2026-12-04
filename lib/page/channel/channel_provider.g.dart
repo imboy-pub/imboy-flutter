@@ -69,72 +69,13 @@ abstract class _$ChannelListNotifier extends $Notifier<ChannelListState> {
 
 /// 频道详情 Notifier
 
-@ProviderFor(ChannelDetailNotifier)
-final channelDetailProvider = ChannelDetailNotifierProvider._();
-
-/// 频道详情 Notifier
-final class ChannelDetailNotifierProvider
-    extends $NotifierProvider<ChannelDetailNotifier, ChannelDetailState> {
-  /// 频道详情 Notifier
-  ChannelDetailNotifierProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'channelDetailProvider',
-        isAutoDispose: true,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
-
-  @override
-  String debugGetCreateSourceHash() => _$channelDetailNotifierHash();
-
-  @$internal
-  @override
-  ChannelDetailNotifier create() => ChannelDetailNotifier();
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(ChannelDetailState value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<ChannelDetailState>(value),
-    );
-  }
-}
-
-String _$channelDetailNotifierHash() =>
-    r'91858b3e62c861894dfc434cc26dab893a097984';
-
-/// 频道详情 Notifier
-
-abstract class _$ChannelDetailNotifier extends $Notifier<ChannelDetailState> {
-  ChannelDetailState build();
-  @$mustCallSuper
-  @override
-  WhenComplete runBuild() {
-    final ref = this.ref as $Ref<ChannelDetailState, ChannelDetailState>;
-    final element =
-        ref.element
-            as $ClassProviderElement<
-              AnyNotifier<ChannelDetailState, ChannelDetailState>,
-              ChannelDetailState,
-              Object?,
-              Object?
-            >;
-    return element.handleCreate(ref, build);
-  }
-}
-
-/// 创建频道 Notifier
-
 @ProviderFor(CreateChannelNotifier)
 final createChannelProvider = CreateChannelNotifierProvider._();
 
-/// 创建频道 Notifier
+/// 频道详情 Notifier
 final class CreateChannelNotifierProvider
     extends $NotifierProvider<CreateChannelNotifier, CreateChannelState> {
-  /// 创建频道 Notifier
+  /// 频道详情 Notifier
   CreateChannelNotifierProvider._()
     : super(
         from: null,
@@ -165,7 +106,7 @@ final class CreateChannelNotifierProvider
 String _$createChannelNotifierHash() =>
     r'e3009a5ece87b4bb8f3bee9f5d4114ead262b5a2';
 
-/// 创建频道 Notifier
+/// 频道详情 Notifier
 
 abstract class _$CreateChannelNotifier extends $Notifier<CreateChannelState> {
   CreateChannelState build();
@@ -231,3 +172,56 @@ final class ChannelUnreadCountProvider
 
 String _$channelUnreadCountHash() =>
     r'2b864c1fe011da9bbf34ff94625c2a0e041b4c71';
+
+@ProviderFor(ChannelDetailNotifier)
+final channelDetailProvider = ChannelDetailNotifierProvider._();
+
+final class ChannelDetailNotifierProvider
+    extends $NotifierProvider<ChannelDetailNotifier, ChannelDetailState> {
+  ChannelDetailNotifierProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'channelDetailProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$channelDetailNotifierHash();
+
+  @$internal
+  @override
+  ChannelDetailNotifier create() => ChannelDetailNotifier();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ChannelDetailState value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ChannelDetailState>(value),
+    );
+  }
+}
+
+String _$channelDetailNotifierHash() =>
+    r'e72d67a38c5f2ae749f3b98f0c645007100c9168';
+
+abstract class _$ChannelDetailNotifier extends $Notifier<ChannelDetailState> {
+  ChannelDetailState build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<ChannelDetailState, ChannelDetailState>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<ChannelDetailState, ChannelDetailState>,
+              ChannelDetailState,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
