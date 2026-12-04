@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:imboy/service/auth_session_scope.dart';
 import 'package:imboy/service/account_draft_store.dart';
+import 'package:imboy/app_core/feature_flags/app_manifest_service.dart';
 import 'package:imboy/service/pending_text_send.dart';
 import 'package:imboy/config/env.dart';
 import 'package:imboy/page/chat/chat/services/chat_archive_service.dart';
@@ -1734,7 +1735,12 @@ class ChatPageState extends ConsumerState<ChatPage>
         DateTimeHelper.millisecond(),
         isUtc: true,
       ),
-      id: Xid().toString(),
+      id: AppManifestService.newTextMessageId(
+        Xid().toString(),
+        type: _chatType,
+        burnEnabled: _burnEnabled,
+        isQuote: false,
+      ),
       text: text,
       metadata: metadata,
     );

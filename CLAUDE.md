@@ -88,7 +88,9 @@ scripts/           # 稳定 CLI 入口与内部实现 → scripts/README.md、sc
 
 ### MessageModel.id 类型
 
-`MessageModel.id` 为 `String`（Xid base32hex），非 `int`。禁止用 `int.tryParse`。
+`MessageModel.id` 为 `String`，默认使用 Xid base32hex；协商 Journal 文本合同后可带服务端预留前缀。重试不得重命名 ID，禁止用 `int.tryParse`。详见 [Journal 客户端合同](docs/reference/message-journal.md)。
+
+Message IDs are strings: a default Xid or a negotiated Journal-prefixed Xid. Preserve retry identity; never parse IDs as integers.
 
 ### SQLite 版本
 
