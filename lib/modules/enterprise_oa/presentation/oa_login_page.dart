@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:imboy/component/extension/device_ext.dart';
@@ -115,6 +116,10 @@ class _OaLoginPageState extends State<OaLoginPage> {
         final ticket = _attempt!.callbackTicket(
           widget.callback,
           DateTime.now(),
+          // ADR-000-17：Web 分支 exact-origin 校验——浏览器经 OA H5 原路
+          // 返回 `<当前 Web origin>/oa/login?ticket&state`（go_router /oa/login
+          // 路由 state.uri 承接）。非 Web 平台传 null，回调校验字节不动。
+          webOrigin: kIsWeb ? Uri.base : null,
         );
         _requireSession(generation, expectedUid);
         final proof = await _proof(generation, expectedUid);
@@ -190,7 +195,15 @@ class _OaLoginPageState extends State<OaLoginPage> {
     await _persist(generation, expectedUid);
     await _proof(generation, expectedUid);
     _requireSession(generation, expectedUid);
-    final launchUri = _attempt!.launchUri(Uri.parse(config.loginStartUri));
+    // ADR-000-17（属主 2026-12-04 拍板，OA 部署侧方向授权）：redirect_uri
+    // 平台参数化——Web（kIsWeb）由 Uri.base 运行时 origin 派生
+    // `https://<web-origin>/oa/login`（与部署 Web shell 精确同源，零新增
+    // dart-define，浏览器标签页原路返回）；非 Web 平台 redirectUri 缺省，
+    // FL01 冻结值 imboy://imboy.pub/oa/login 字节不动。
+    final launchUri = _attempt!.launchUri(
+      Uri.parse(config.loginStartUri),
+      redirectUri: kIsWeb ? OaLoginAttempt.webRedirectUri(Uri.base) : null,
+    );
     final launched = widget.launch == null
         ? await launchUrl(launchUri, mode: LaunchMode.externalApplication)
         : await widget.launch!(launchUri);

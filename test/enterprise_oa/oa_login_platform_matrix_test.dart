@@ -30,6 +30,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///   一致生效。Web 回跳（imboy:// 自定义 scheme 无法回跳进浏览器）同样
 ///   EXTERNAL_BLOCKED，见 RESULTS/FL09/receipt.md。
 /// - fail-closed：`inboundLoginEnabled` 配置门不因平台放开而放水。
+/// - ADR-000-17（属主 2026-12-04 拍板，OA 部署侧方向授权）：Web 回跳腿
+///   客户端合同落地——redirect_uri 平台参数化（Web 由运行时 origin 派生，
+///   零新增 dart-define；非 Web 字节不动）+ `callbackTicket` Web 分支
+///   exact-origin 校验（既有七项 fail-closed 不变式逐字保留）。OA 部署侧
+///   注册 Web 回跳目标与真实浏览器端到端仍属 EXTERNAL/QA 腿（FL08 合成
+///   gate 同源代理拓扑承接）。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -340,6 +346,307 @@ void main() {
       router,
       MethodCall('onDeepLink', oaCallback()),
     );
+  });
+
+  // ==================== ADR-000-17：Web 回跳合同（redirect 派生 + exact-origin + 七项不变式） ====================
+  // 说明：VM 测试 kIsWeb 恒 false，页面级 Web 行为无法真跑；本组以
+  // `webRedirectUri` / `launchUri(redirectUri:)` / `callbackTicket(webOrigin:)`
+  // 三个注入式纯合同面钉住 ADR-000-17——页面内 Web 分支仅为
+  // `kIsWeb ? 派生 : null` 的一行条件（oa_login_page.dart 两处）。
+  final webNow = DateTime.now();
+  final webTicket = 't' * 43;
+  final validWebQuery = 'state=web-branch-state&ticket=$webTicket';
+  OaLoginAttempt webAttempt() => OaLoginAttempt(
+    state: 'web-branch-state',
+    verifier: 'v' * 43,
+    intent: 'login',
+    createdAt: webNow,
+  );
+
+  /// exact-origin 回调构造（默认全合法；负例逐字段破坏）。
+  String webCallback(
+    String query, {
+    String scheme = 'https',
+    String host = 'app.example.com',
+    int? port,
+    String path = '/oa/login',
+    String fragment = '',
+  }) => '$scheme://$host${port == null ? '' : ':$port'}$path?$query$fragment';
+
+  group('ADR-000-17 redirect_uri 平台参数化', () {
+    test('Web 生产形态：https origin 派生 <origin>/oa/login（无 query/fragment）', () {
+      final redirect = OaLoginAttempt.webRedirectUri(
+        Uri.parse('https://app.example.com'),
+      );
+      expect(redirect.toString(), 'https://app.example.com/oa/login');
+      expect(redirect.hasQuery, isFalse);
+      expect(redirect.hasFragment, isFalse);
+    });
+
+    test('QA 同源代理拓扑：显式端口的 http origin 端口保留', () {
+      expect(
+        OaLoginAttempt.webRedirectUri(Uri.parse('http://127.0.0.1:8000'))
+            .toString(),
+        'http://127.0.0.1:8000/oa/login',
+      );
+    });
+
+    test('基址携带路径/query/fragment（Uri.base 真实形态）时仅取 origin 三元组', () {
+      expect(
+        OaLoginAttempt.webRedirectUri(
+          Uri.parse('https://app.example.com/oa/login?ticket=x&state=y#z'),
+        ).toString(),
+        'https://app.example.com/oa/login',
+      );
+    });
+
+    test('非 web origin（非 http(s) scheme / 空 host）派生抛错（fail-closed：宁可不跳不发 imboy 形态）', () {
+      expect(
+        () => OaLoginAttempt.webRedirectUri(Uri.parse('ftp://app.example.com')),
+        throwsArgumentError,
+      );
+      expect(
+        () => OaLoginAttempt.webRedirectUri(Uri.parse('https://')),
+        throwsArgumentError,
+      );
+    });
+
+    test('launchUri 缺省 redirect_uri = FL01 冻结值（非 Web 平台字节不动锚）', () {
+      final launch = webAttempt().launchUri(
+        Uri.parse('https://oa.example/login?source=im'),
+      );
+      expect(
+        launch.queryParameters['redirect_uri'],
+        'imboy://imboy.pub/oa/login',
+      );
+      expect(launch.queryParameters['source'], 'im');
+    });
+
+    test(
+      'launchUri 注入 Web 派生值：redirect_uri=派生值，PKCE 其余字段不变且 verifier 不出本机',
+      () {
+        final attempt = webAttempt();
+        final launch = attempt.launchUri(
+          Uri.parse('https://oa.example/login?source=im'),
+          redirectUri: OaLoginAttempt.webRedirectUri(
+            Uri.parse('https://app.example.com'),
+          ),
+        );
+        expect(
+          launch.queryParameters['redirect_uri'],
+          'https://app.example.com/oa/login',
+        );
+        expect(launch.queryParameters['state'], attempt.state);
+        expect(launch.queryParameters['code_challenge_method'], 'S256');
+        expect(launch.queryParameters['code_challenge'], attempt.challenge);
+        expect(launch.queryParameters['code_verifier'], isNull);
+        expect(launch.queryParameters['intent'], 'login');
+        expect(launch.queryParameters['source'], 'im');
+      },
+    );
+  });
+
+  group('ADR-000-17 callbackTicket Web 分支（exact-origin + 七项不变式）', () {
+    final webOrigin = Uri.parse('https://app.example.com');
+
+    test('exact-origin https 回调（生产形态）通过并返回 ticket', () {
+      expect(
+        webAttempt().callbackTicket(
+          Uri.parse(webCallback(validWebQuery)),
+          webNow,
+          webOrigin: webOrigin,
+        ),
+        webTicket,
+      );
+    });
+
+    test('exact-origin http 回调（QA 同源代理拓扑）通过', () {
+      expect(
+        webAttempt().callbackTicket(
+          Uri.parse(
+            webCallback(
+              validWebQuery,
+              scheme: 'http',
+              host: '127.0.0.1',
+              port: 8000,
+            ),
+          ),
+          webNow,
+          webOrigin: Uri.parse('http://127.0.0.1:8000'),
+        ),
+        webTicket,
+      );
+    });
+
+    test('显式默认端口与 origin 规范端口等价（effectivePort origin 级比较）', () {
+      expect(
+        webAttempt().callbackTicket(
+          Uri.parse(webCallback(validWebQuery, port: 443)),
+          webNow,
+          webOrigin: webOrigin,
+        ),
+        webTicket,
+      );
+    });
+
+    test('冻结 imboy 形态在 Web 分支仍接受（既有不变式全保留）', () {
+      expect(
+        webAttempt().callbackTicket(
+          Uri.parse('imboy://imboy.pub/oa/login?$validWebQuery'),
+          webNow,
+          webOrigin: webOrigin,
+        ),
+        webTicket,
+      );
+    });
+
+    test('跨源 host 回调拒绝（exact-origin 负例）', () {
+      expect(
+        () => webAttempt().callbackTicket(
+          Uri.parse(webCallback(validWebQuery, host: 'evil.example')),
+          webNow,
+          webOrigin: webOrigin,
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('同源子域仿冒（非 exact 相等）拒绝', () {
+      expect(
+        () => webAttempt().callbackTicket(
+          Uri.parse(webCallback(validWebQuery, host: 'xapp.example.com')),
+          webNow,
+          webOrigin: webOrigin,
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('同 host 异端口拒绝', () {
+      expect(
+        () => webAttempt().callbackTicket(
+          Uri.parse(webCallback(validWebQuery, port: 8443)),
+          webNow,
+          webOrigin: webOrigin,
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('同 host 异 scheme（http 冒充 https origin）拒绝', () {
+      expect(
+        () => webAttempt().callbackTicket(
+          Uri.parse(webCallback(validWebQuery, scheme: 'http')),
+          webNow,
+          webOrigin: webOrigin,
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('外来 host 的 imboy 形态在 Web 分支仍拒绝（冻结 host 校验不变）', () {
+      expect(
+        () => webAttempt().callbackTicket(
+          Uri.parse('imboy://evil.example/oa/login?$validWebQuery'),
+          webNow,
+          webOrigin: webOrigin,
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('webOrigin 非法（非 http(s) scheme）时 Web 分支不放水', () {
+      expect(
+        () => webAttempt().callbackTicket(
+          Uri.parse(webCallback(validWebQuery)),
+          webNow,
+          webOrigin: Uri.parse('ftp://app.example.com'),
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('webOrigin 缺省（原生路径）不接受 https 形态（非 Web 字节不动）', () {
+      expect(
+        () => webAttempt().callbackTicket(
+          Uri.parse(webCallback(validWebQuery)),
+          webNow,
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('不变式① attempt 10 分钟有效窗：exact-origin 回调过期拒绝', () {
+      expect(
+        () => webAttempt().callbackTicket(
+          Uri.parse(webCallback(validWebQuery)),
+          webNow.add(const Duration(minutes: 10)),
+          webOrigin: webOrigin,
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('不变式② 路径恒 /oa/login：exact-origin 异路径拒绝', () {
+      expect(
+        () => webAttempt().callbackTicket(
+          Uri.parse(webCallback(validWebQuery, path: '/other')),
+          webNow,
+          webOrigin: webOrigin,
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('不变式③ 禁 fragment：exact-origin 带 fragment 拒绝', () {
+      expect(
+        () => webAttempt().callbackTicket(
+          Uri.parse(webCallback(validWebQuery, fragment: '#frag')),
+          webNow,
+          webOrigin: webOrigin,
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('不变式⑥ state 单值精确匹配：伪造/重复/缺失 state 拒绝', () {
+      final cases = [
+        'state=forged&ticket=$webTicket',
+        'state=web-branch-state&state=web-branch-state&ticket=$webTicket',
+        'ticket=$webTicket',
+      ];
+      for (final query in cases) {
+        expect(
+          () => webAttempt().callbackTicket(
+            Uri.parse(webCallback(query)),
+            webNow,
+            webOrigin: webOrigin,
+          ),
+          throwsFormatException,
+          reason: query,
+        );
+      }
+    });
+
+    test('不变式⑦ ticket 单值 43 字符 base64url 且无 code_verifier：违例拒绝', () {
+      final cases = [
+        'state=web-branch-state&ticket=$webTicket&ticket=$webTicket',
+        'state=web-branch-state&ticket=short',
+        'state=web-branch-state&ticket=${'a' * 42}+',
+        'state=web-branch-state&ticket=$webTicket&code_verifier=external',
+      ];
+      for (final query in cases) {
+        expect(
+          () => webAttempt().callbackTicket(
+            Uri.parse(webCallback(query)),
+            webNow,
+            webOrigin: webOrigin,
+          ),
+          throwsFormatException,
+          reason: query,
+        );
+      }
+    });
   });
 
   // ==================== 工作台 OA 入站登录入口（跳转腿 UI 面） ====================
