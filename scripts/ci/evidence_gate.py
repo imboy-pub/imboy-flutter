@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse, datetime, json
+import argparse, datetime, json, sys
 from pathlib import Path
 REQUIRED={'scope','status','input_fingerprint','workflow_fingerprint','toolchain','source_commit','run_id','artifact_digest','provenance','expires_at'}
 def main():
