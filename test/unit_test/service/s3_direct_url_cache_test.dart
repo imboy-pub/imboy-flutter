@@ -180,7 +180,11 @@ void main() {
         await S3DirectHttp.getBytes(presigned, maxBytes: 1024);
         fail('expected S3DirectHttpException for 404');
       } on S3DirectHttpException catch (e) {
-        expect(e.isUrlInvalid, isFalse, reason: 'missing object must not remint');
+        expect(
+          e.isUrlInvalid,
+          isFalse,
+          reason: 'missing object must not remint',
+        );
       }
       // 5xx 不属于 URL 失效族。
       final adapter = _CapturingAdapter(503, <int>[]);

@@ -210,23 +210,20 @@ void main() {
     },
   );
 
-  test(
-    'S3 404 means object missing and does not re-mint',
-    () async {
-      final grant = _GrantAdapter([grantPayload([1])]);
-      final s3 = _S3Adapter([404], <int>[]);
-      HttpClient.adapterForTest = grant;
-      S3DirectHttp.adapterOverride = s3;
-      await expectLater(
-        CsApi().fetchAssetContent(orgId, assetId, workspaceId: wsId),
-        throwsA(
-          isA<EnterpriseApiException>().having((e) => e.code, 'code', 404),
-        ),
-      );
-      expect(grant.grantCalls, 1);
-      expect(s3.fetches, 1);
-    },
-  );
+  test('S3 404 means object missing and does not re-mint', () async {
+    final grant = _GrantAdapter([
+      grantPayload([1]),
+    ]);
+    final s3 = _S3Adapter([404], <int>[]);
+    HttpClient.adapterForTest = grant;
+    S3DirectHttp.adapterOverride = s3;
+    await expectLater(
+      CsApi().fetchAssetContent(orgId, assetId, workspaceId: wsId),
+      throwsA(isA<EnterpriseApiException>().having((e) => e.code, 'code', 404)),
+    );
+    expect(grant.grantCalls, 1);
+    expect(s3.fetches, 1);
+  });
 
   test(
     'persistent 4xx after re-mint surfaces the enterprise error contract',
