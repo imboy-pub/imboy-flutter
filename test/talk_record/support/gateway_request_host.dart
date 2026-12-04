@@ -13,6 +13,8 @@ import 'package:imboy/config/init.dart';
 import 'package:imboy/service/secure_token_storage_service.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/api/talk_record_api.dart';
+import 'package:imboy/component/http/native_request_http_adapter.dart'
+    show debugNativeInnerAdapter;
 
 class OwnedHostEnv implements Env {
   OwnedHostEnv(this.apiBaseUrl, this.solidifiedKey);
@@ -70,7 +72,10 @@ class SignedHost {
     SharedPreferences.setMockInitialValues({});
     await StorageService.init();
     final api = TalkRecordApi();
-    if (api.dio.httpClientAdapter is! IOHttpClientAdapter) {
+    // native 环境切换守卫会包一层 adapter（传输行为不变）；
+    // 类型断言经测试缝解包到内层真实 IO adapter。
+    final innerAdapter = debugNativeInnerAdapter(api.dio.httpClientAdapter);
+    if (innerAdapter is! IOHttpClientAdapter) {
       throw StateError('Real Dio IO adapter required');
     }
     // The actual part transport obtains this same authenticated instance for PUT.

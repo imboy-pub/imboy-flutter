@@ -7,6 +7,7 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:imboy/config/init.dart';
+import 'package:imboy/config/native_environment_selection.dart';
 import 'package:imboy/service/sqflite_init.dart'
     show debugIsEncryptionSupportedOverride;
 import 'package:imboy/component/upload/resumable_attachment_uploader.dart';
@@ -16,6 +17,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:imboy/component/http/http_client.dart';
+import 'package:imboy/component/http/http_config.dart';
+import 'package:imboy/component/http/http_interceptor.dart';
 import 'package:imboy/config/const.dart';
 import 'package:crypto/crypto.dart';
 import 'package:imboy/config/env.dart';
@@ -27,6 +30,8 @@ import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/service/push_notification_service.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
+
+part 'native_environment_switch_auth_cases.dart';
 
 class _OwnedCachePaths extends PathProviderPlatform {
   _OwnedCachePaths(this.path);
@@ -83,6 +88,11 @@ void main() {
     'nickname': 'Synthetic',
   };
   late Directory cache;
+  late Directory databaseRoot;
+  setUpAll(() async {
+    databaseRoot = await Directory.systemTemp.createTemp('imboy-auth-db-');
+  });
+  tearDownAll(() => databaseRoot.delete(recursive: true));
   late PathProviderPlatform previousPaths;
   setUp(() async {
     previousPaths = PathProviderPlatform.instance;
@@ -116,7 +126,7 @@ void main() {
           const MethodChannel('com.davidmartos96.sqflite_sqlcipher'),
           (call) async {
             if (call.method == 'getDatabasesPath') {
-              return '/nonexistent-synthetic-auth-test';
+              return databaseRoot.path;
             }
             return null;
           },
@@ -159,6 +169,17 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
   });
+  _registerEnvironmentSwitchAuthTests(
+    repo,
+    payload,
+    (key) => ignoredDeleteKey = key,
+    (callback) => beforeDelete = callback,
+    () => secure['secure_token'],
+    (key, value) => secure[key] = value,
+    () => transport(),
+    () => databaseRoot,
+    requests,
+  );
   test('verified account switches retain only owner-bound upload materials', () async {
     final priorEnv = currentEnv;
     currentEnv = 'local';

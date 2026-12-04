@@ -104,6 +104,7 @@ class _SettingPageState extends ConsumerState<SettingPage> {
   bool _isUpdatingAllowSearch = false;
   bool _isRefreshingKeys = false;
   bool _isLoggingOut = false;
+  bool _isSwitchingEnvironment = false;
   bool _isUpdatingSdkConsent = false;
   final _sdkWithdrawalRetries = <OptionalSdkPurpose>{};
 
@@ -169,14 +170,30 @@ class _SettingPageState extends ConsumerState<SettingPage> {
     return t.common.disabled;
   }
 
-  /// 切换环境
+  bool get _canRestartForEnvironment =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
   Future<void> switchEnvironment(String env) async {
-    final storage = StorageService.to;
+    if (!_canRestartForEnvironment ||
+        widget.webMode ||
+        _isSwitchingEnvironment ||
+        currentEnv == env) {
+      return;
+    }
     final userRepo = ref.read(userRepoProvider);
-    await storage.setString('env', env);
-    await storage.setBool('changedEnv', true);
-    await userRepo.quitLogin();
-    _restartApp();
+    _isSwitchingEnvironment = true;
+    try {
+      final changed = await userRepo.switchNativeEnvironment(env);
+      if (changed && (Platform.isAndroid || mounted)) {
+        _restartApp();
+      } else if (!changed && mounted) {
+        AppLoading.showToast(t.common.logoutFailed);
+      }
+    } on Object {
+      if (mounted) AppLoading.showToast(t.common.logoutFailed);
+    } finally {
+      _isSwitchingEnvironment = false;
+    }
   }
 
   /// 重启应用
@@ -436,7 +453,7 @@ class _SettingPageState extends ConsumerState<SettingPage> {
         ),
 
         // 开发环境 Section
-        if (!widget.webMode && currentEnv != 'pro')
+        if (!widget.webMode && _canRestartForEnvironment && currentEnv != 'pro')
           SliverToBoxAdapter(
             child: ImBoySettingsSection(
               header: Text(t.common.developer),

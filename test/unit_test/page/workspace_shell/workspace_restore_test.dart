@@ -196,5 +196,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.pages, [1, 1]);
     await tester.pumpWidget(const SizedBox.shrink());
+    // 换号时 in-flight 请求被 native 环境守卫拒绝 → provider 进 200ms
+    // 有界重试；dispose 前把重试计时器耗尽，避免 timersPending 不变式。
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
   });
 }

@@ -95,6 +95,9 @@ regexes = [
     '''(?i)(your[_-]?(api[_-]?key|secret|token)|<changeme>|placeholder|example[_-]?key|xxxxxxxx)''',
     '''(?i)(00000000|11111111|deadbeef|cafebabe|abcdef00)[a-f0-9]{8,}''',
     '''^[A-Za-z0-9+/]{8,31}={0,2}$''',
+    # db_cipher_key_<uid> 是 secure storage 的「键名」（值为加密密钥）；
+    # 测试用合成 uid 拼接键名，不应被 generic-api-key 当作凭据误报。
+    '''(?i)db_cipher_key_[0-9A-Za-z_]+''',
 ]
 
 # ---------------------------------------------------------------------------

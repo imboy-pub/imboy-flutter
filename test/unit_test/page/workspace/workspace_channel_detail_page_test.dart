@@ -20,6 +20,8 @@ import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:dio/dio.dart';
 
 import 'package:imboy/component/http/http_client.dart';
+import 'package:imboy/component/http/native_request_http_adapter.dart'
+    show debugNativeInnerAdapter;
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/channel/channel_di_provider.dart';
@@ -161,7 +163,10 @@ Future<_EmptyDirectoryApi> _pumpEmptyDirectory(
   });
   // 必须在安装拦截器之后构造同一个 API 实例。
   final api = _EmptyDirectoryApi();
-  expect(identical(api.dio.httpClientAdapter, adapter), isTrue);
+  expect(
+    identical(debugNativeInnerAdapter(api.dio.httpClientAdapter), adapter),
+    isTrue,
+  );
   // 先校验同实例 POST 确实到达拦截器；identity 校验使探针绝不触网。
   await tester.runAsync(() async {
     await expectLater(
