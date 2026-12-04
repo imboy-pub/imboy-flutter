@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart'
 
 import 'package:imboy/config/const.dart';
 import 'package:imboy/config/env.dart';
+import 'package:imboy/config/native_environment_selection.dart';
 import 'package:imboy/config/init.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/component/helper/jwt.dart';
@@ -32,10 +33,13 @@ import 'http_response.dart';
 import 'http_transformer.dart';
 import 'http_retry_interceptor.dart';
 import 'http_request_policy.dart';
+import 'native_request_http_adapter.dart';
 
 import 'package:imboy/config/error_code.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/component/ui/app_loading.dart';
+
+part 'native_logout_push_request.dart';
 
 /// 构造底层 HttpClient：统一挂证书校验，可选走代理。
 io.HttpClient _buildHttpClient({String? proxy}) {
@@ -140,6 +144,9 @@ class HttpClient {
     "/api/v1/oa/login/exchange",
     "/api/v1/oa/login/register",
   };
+  static const _logoutPushPermitKey = 'native_logout_push_permit';
+  static final _logoutPushPermit = Object();
+
   late Dio _dio;
 
   /// Expose the underlying Dio instance for advanced usage (e.g. 304 handling).
@@ -180,6 +187,9 @@ class HttpClient {
       _dio.interceptors.add(retryInterceptor);
     }
 
+    if (!kIsWeb) {
+      _dio.interceptors.add(InterceptorsWrapper(onRequest: _bindNativeRequest));
+    }
     if (recordLog) {
       _dio.interceptors.add(SafeHttpLogInterceptor());
     }
@@ -209,7 +219,9 @@ class HttpClient {
     if (kIsWeb) {
       _dio.interceptors.add(InterceptorsWrapper(onRequest: _prepareWebRequest));
     }
-    _dio.interceptors.add(HttpRequestGuardInterceptor());
+    _dio.interceptors.add(
+      HttpRequestGuardInterceptor(requireRequest: _requireNativeTransport),
+    );
     guardWebWriterDio(_dio);
     if (kIsWeb) {
       final endpoint = _dio.options.baseUrl.isEmpty
@@ -220,6 +232,8 @@ class HttpClient {
 
     if (conf?.proxy?.isNotEmpty ?? false) {
       setProxy(conf!.proxy!);
+    } else {
+      guardNativeRequestDio(_dio, requireRequest: _requireNativeTransport);
     }
   }
 
@@ -232,6 +246,7 @@ class HttpClient {
     _dio.httpClientAdapter = IOHttpClientAdapter(
       createHttpClient: () => _buildHttpClient(proxy: proxy),
     );
+    guardNativeRequestDio(_dio, requireRequest: _requireNativeTransport);
   }
 
   /// 测试专用：替换所有 HttpClient 实例的出口，避免测试打到真实服务器。
@@ -289,9 +304,16 @@ class HttpClient {
         _dio.options.baseUrl == session.endpoint;
   }
 
+  bool get _nativeEnvironmentRequestBlocked =>
+      !kIsWeb &&
+      (UserRepoLocal.to.isSwitchingEnvironment ||
+          NativeEnvironmentSelection.credentialCleanupPending ||
+          NativeEnvironmentSelection.restartRequired);
+
   void _requireSession(_RequestSession session, String uri) {
     requireWebWriter();
-    if (!_sessionMatches(session) ||
+    if (_nativeEnvironmentRequestBlocked ||
+        !_sessionMatches(session) ||
         (session.transitioning &&
             !session.clearing &&
             !_shouldSkipAuthForUri(uri))) {
@@ -306,7 +328,9 @@ class HttpClient {
   }) async {
     final target = requestHeaders ?? _dio.options.headers;
     _requireSession(session, uri);
-    if (_shouldSkipAuthForUri(uri)) {
+    if (_shouldSkipAuthForUri(uri) ||
+        session.uid.isEmpty ||
+        !session.loggedIn) {
       final headers = await defaultHeaders();
       _requireSession(session, uri);
       target.remove(Keys.tokenKey);
@@ -552,7 +576,17 @@ class HttpClient {
       if (existingGuard != null) (existingGuard as void Function())();
       _requireSession(session, uri);
     };
-    return (options ?? Options()).copyWith(extra: extra);
+    final headers = options?.headers;
+    return (options ?? Options()).copyWith(
+      extra: extra,
+      headers: !kIsWeb && session.uid.isEmpty && headers != null
+          ? (Map<String, dynamic>.of(headers)..removeWhere(
+              (key, _) =>
+                  key.toLowerCase() == Keys.tokenKey.toLowerCase() ||
+                  key.toLowerCase() == Keys.refreshTokenKey.toLowerCase(),
+            ))
+          : headers,
+    );
   }
 
   /// 带网络检查的通用请求执行器（DRY）
@@ -607,40 +641,10 @@ class HttpClient {
     }
   }
 
-  /// The only authenticated request allowed for an account being switched out.
-  /// The caller supplies the token reader scoped to the outgoing account.
   Future<bool> postAccountSwitchPushUnregister(
     String deviceId,
     Future<String> Function() readOldAccessToken,
-  ) async {
-    if (kIsWeb || !_isNetworkAvailable) return false;
-    final session = _captureSession();
-    bool current() =>
-        session.transitioning &&
-        session.uid.isNotEmpty &&
-        !session.loggedIn &&
-        session.endpoint == session.environmentEndpoint &&
-        _sessionMatches(session);
-    if (!current()) return false;
-    final headers = await defaultHeaders();
-    final token = await readOldAccessToken();
-    if (!current() || token.isEmpty) return false;
-    final response = await _dio.post<dynamic>(
-      API.pushUnregister,
-      data: {'device_id': deviceId},
-      options: Options(
-        followRedirects: false,
-        headers: {...headers, Keys.tokenKey: token},
-        extra: {
-          httpNoAutoRetry: true,
-          httpRequestGuard: () {
-            if (!current()) throw _SessionChanged();
-          },
-        },
-      ),
-    );
-    return current() && handleResponse(response, uri: API.pushUnregister).ok;
-  }
+  ) => _postAccountSwitchPushUnregister(deviceId, readOldAccessToken);
 
   Future<IMBoyHttpResponse> post(
     String uri, {

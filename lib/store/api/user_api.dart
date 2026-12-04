@@ -1,5 +1,6 @@
 import 'package:imboy/component/http/web_control_fetch_adapter.dart';
 import 'package:imboy/component/http/http_request_policy.dart';
+import 'package:imboy/component/http/native_request_http_adapter.dart';
 import 'package:imboy/component/http/web_writer_http_adapter.dart';
 import 'package:imboy/service/web_writer_gate.dart';
 import 'package:dio/dio.dart';
@@ -59,6 +60,9 @@ class UserApi extends HttpClient {
   @visibleForTesting
   static HttpClientAdapter? refreshAdapterForTest;
 
+  @visibleForTesting
+  static Interceptor? refreshInterceptorForTest;
+
   static _TokenRefreshFlight? _refreshFlight;
 
   /// HTTP, WebSocket and resume share one refresh for the same auth session.
@@ -102,6 +106,7 @@ class UserApi extends HttpClient {
         isWebWriterReady &&
         repo.isLoggedIn &&
         !repo.isAuthTransitioning &&
+        !repo.isSwitchingEnvironment &&
         repo.currentUid == session.uid &&
         repo.isCurrentSession(generation) &&
         repo.isLoggedIn == session.loggedIn &&
@@ -137,6 +142,10 @@ class UserApi extends HttpClient {
       if (refreshAdapterForTest != null) {
         dio.httpClientAdapter = refreshAdapterForTest!;
       }
+      if (!kIsWeb) dio.interceptors.add(HttpRequestGuardInterceptor());
+      final testInterceptor = refreshInterceptorForTest;
+      if (testInterceptor != null) dio.interceptors.add(testInterceptor);
+      guardNativeRequestDio(dio);
       guardWebWriterDio(dio);
       guardWebControlDio(dio, apiOrigin: Uri.parse(endpoint));
       final refreshUri = kIsWeb
@@ -150,13 +159,11 @@ class UserApi extends HttpClient {
         refreshUri,
         options: Options(
           headers: headers,
-          extra: kIsWeb
-              ? {
-                  httpRequestGuard: () {
-                    if (!current()) throw StateError('Refresh owner changed');
-                  },
-                }
-              : null,
+          extra: {
+            httpRequestGuard: () {
+              if (!current()) throw StateError('Refresh owner changed');
+            },
+          },
         ),
       );
       if (!current()) return '';

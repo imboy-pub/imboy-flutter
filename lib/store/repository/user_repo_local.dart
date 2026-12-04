@@ -17,6 +17,7 @@ import 'package:imboy/modules/organization/public.dart'
 import 'package:imboy/service/e2ee/e2ee_secret_inventory.dart';
 import 'package:imboy/service/account_local_data_service.dart';
 import 'package:imboy/service/account_switch_recovery.dart';
+import 'package:imboy/config/native_environment_selection.dart';
 import 'package:imboy/service/sqflite_init.dart' show isEncryptionSupported;
 import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/login_account_history_service.dart';
@@ -64,6 +65,8 @@ class UserRepoLocal extends ChangeNotifier {
   bool _authTransitionFailed = false;
   bool get isAuthTransitionFailed => _authTransitionFailed;
   bool _isClearingAccountData = false;
+  bool _isSwitchingEnvironment = false;
+  bool get isSwitchingEnvironment => _isSwitchingEnvironment;
 
   // Lifecycle state only: UID/generation remain authoritative above.
   bool get isAuthTransitioning =>
@@ -214,11 +217,15 @@ class UserRepoLocal extends ChangeNotifier {
       _readSessionToken(SecureTokenStorageService.getRefreshToken);
 
   Future<String> _readSessionToken(Future<String> Function() read) async {
-    if (_switchPending) return '';
+    if (currentUid.isEmpty || _switchPending) return '';
     final generation = sessionGeneration;
     try {
       final value = await read();
-      return _switchPending || !isCurrentSession(generation) ? '' : value;
+      return currentUid.isEmpty ||
+              _switchPending ||
+              !isCurrentSession(generation)
+          ? ''
+          : value;
     } on Object {
       if (!_switchPending &&
           isCurrentSession(generation) &&
@@ -426,6 +433,11 @@ class UserRepoLocal extends ChangeNotifier {
     Map<String, dynamic> payload, {
     bool qrLogin = false,
   }) {
+    if (_isSwitchingEnvironment ||
+        NativeEnvironmentSelection.restartRequired ||
+        (!kIsWeb && NativeEnvironmentSelection.credentialCleanupPending)) {
+      throw const LoginAccountCleanupBusyException();
+    }
     _sessionGeneration++;
     _beginAuthTransition();
     final result = _serializeSessionWrite(
@@ -562,32 +574,8 @@ class UserRepoLocal extends ChangeNotifier {
     }
   });
 
-  Future<bool> quitLogin({int? expectedGeneration}) {
-    if (_isClearingAccountData) return Future<bool>.value(false);
-    if (expectedGeneration != null && !isCurrentSession(expectedGeneration)) {
-      return Future<bool>.value(false);
-    }
-    // Revoke at accepted intent time, including time waiting in the write queue.
-    _beginAuthTransition();
-    final result = _serializeSessionWrite(
-      () => _finishAuthTransition(() async {
-        if (expectedGeneration != null &&
-            !isCurrentSession(expectedGeneration)) {
-          // Balance a now-stale intent without changing the prior failure latch.
-          return null;
-        }
-        _sessionGeneration++;
-        _isClearingSession = true;
-        try {
-          return await _clearLogin();
-        } finally {
-          _isClearingSession = false;
-        }
-      }),
-    );
-    _authChanges.notifyListeners();
-    return result;
-  }
+  Future<bool> quitLogin({int? expectedGeneration}) =>
+      _quitLogin(expectedGeneration: expectedGeneration);
 
   /// Login-page cleanup shares the session write queue. A new login cannot
   /// reopen files or overwrite secrets while the confirmed account is cleared.
@@ -652,14 +640,21 @@ class UserRepoLocal extends ChangeNotifier {
     return result;
   }
 
-  Future<bool> _clearLogin({AccountLocalTaskOwner? switching}) async {
+  Future<bool> _clearLogin({
+    AccountLocalTaskOwner? switching,
+    AccountLocalTaskOwner? environmentLogoutOwner,
+    bool skipPush = false,
+  }) async {
     try {
       await StorageService.to.persistPreference(
         () => StorageService.to.setBool(_oaLoginRevokedKey, true),
       );
-      final logoutUid = switching?.uid ?? currentUid;
+      final logoutUid =
+          (switching ?? environmentLogoutOwner)?.uid ?? currentUid;
       final logoutOwner =
-          switching ?? AccountLocalTaskOwner.capture(uid: logoutUid);
+          switching ??
+          environmentLogoutOwner ??
+          AccountLocalTaskOwner.capture(uid: logoutUid);
       AppFeatureRegistry.bindScope(endpoint: Env().apiBaseUrl, uid: '');
       RuntimeFeatureRecovery.dispose();
       iPrint("> quitLogin: Starting logout process");
@@ -673,9 +668,9 @@ class UserRepoLocal extends ChangeNotifier {
       // 注销 API 需要登录态（JWT），必须在 secure token 清除前调用；
       // 未注册过时服务内静默跳过；失败不阻断登出（后端对失效 token
       // 有 deactivate_by_token 下线兜底）。
-      if (switching == null) {
+      if (!skipPush && switching == null && !_isSwitchingEnvironment) {
         await PushNotificationService.instance.unregisterToken();
-      } else {
+      } else if (!skipPush) {
         await PushNotificationService.instance.unregisterToken(
           switchingAccessToken: _switchPushAccessToken(
             logoutOwner,
@@ -692,7 +687,13 @@ class UserRepoLocal extends ChangeNotifier {
         CurrentOrganizationStore.disposeAccount(logoutUid);
       }
       AssetUrlResolver.instance.clear();
-      await StorageService.to.remove(Keys.currentUid);
+      if (environmentLogoutOwner != null) {
+        await StorageService.to.persistPreference(
+          () => StorageService.to.remove(Keys.currentUid),
+        );
+      } else {
+        await StorageService.to.remove(Keys.currentUid);
+      }
       await StorageService.to.remove(Keys.wsUrl);
       await StorageService.to.remove(Keys.uploadUrl);
       await StorageService.to.remove(Keys.uploadKey);
@@ -875,7 +876,10 @@ class UserRepoLocal extends ChangeNotifier {
       if (purgeFailed) return false;
       if (switching == null && logoutUid.isNotEmpty) {
         iPrint("> quitLogin: Removing database for uid=$logoutUid");
-        await SqliteService.to.deleteDatabaseForUid(logoutUid);
+        await SqliteService.to.deleteDatabaseForUid(
+          logoutUid,
+          environment: environmentLogoutOwner?.environment,
+        );
       }
       iPrint("> quitLogin: Logout process completed successfully");
       notifyListeners();

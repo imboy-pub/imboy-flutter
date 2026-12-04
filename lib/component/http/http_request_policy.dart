@@ -215,10 +215,15 @@ String safeHttpUri(Object uri) {
 
 /// Runs last in the request chain, after asynchronous configuration/signing.
 class HttpRequestGuardInterceptor extends Interceptor {
+  HttpRequestGuardInterceptor({this.requireRequest});
+
+  final void Function(RequestOptions)? requireRequest;
+
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     try {
       requireWebWriter();
+      requireRequest?.call(options);
       final guard = options.extra[httpRequestGuard];
       if (guard != null) (guard as void Function())();
       handler.next(options);
