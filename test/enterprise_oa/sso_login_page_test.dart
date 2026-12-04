@@ -169,7 +169,7 @@ void main() {
     expect(adapter.requests.length, 1);
     final (method, path, data) = adapter.requests.single;
     expect(method, 'POST');
-    expect(path, '/api/v1/sso/login/exchange');
+    expect(path, '/sso/login/exchange');
     final body = data as Map<dynamic, dynamic>;
     expect(body.keys.toSet(), <Object>{'ticket', 'code_verifier', 'did'});
     expect(body['ticket'], 't' * 43);

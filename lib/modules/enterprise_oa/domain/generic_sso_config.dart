@@ -2,9 +2,14 @@
 ///
 /// PREP-12 `be10-sso-contract-draft.md` §E 客户端合同面：Flutter 仅
 /// （i）生成 PKCE verifier+challenge 并把 challenge 交给第三方 start 流程，
-/// （ii）接收 ticket 回调，（iii）调 BE10-B `POST /api/v1/sso/login/exchange`
-/// 换短期会话。Secret / 断言签名 / ticket 签发全部留在第三方系统后端
+/// （ii）接收 ticket 回调，（iii）调 BE10-B `POST /sso/login/exchange`
+/// 换短期会话（INT01 冻结 GI-32：根命名空间，passport 家族公开匿名挂载）。
+/// Secret / 断言签名 / ticket 签发全部留在第三方系统后端
 /// （PRD §6.1 红线：不进客户端包体，ACC-8.6.3 静态扫描）。
+///
+/// **G-4 范围一致性（INT01 冻结）**：v0.9 仅 login——两键只门控入站
+/// 登录交换面；link/register（OA ⑤类）与账号选择流（G-6）均不在本
+/// flag 语义内，后续扩面须另立卡走冻结合同变更。
 ///
 /// **诚实失败**：BE10-B 端点后端未上线期间，开启 flag 的构建在交换时
 /// 自然收到网络/404 失败（页面如实报错）；flag 默认关 → 入口不渲染，
