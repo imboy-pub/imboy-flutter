@@ -19,6 +19,7 @@ enum ChannelResponseShape {
   groupSocket,
   groupQuotePayload,
   groupHistory,
+  e2eeGroupHistoryGrant,
   trustSocket,
   deviceKeySocket,
   offline,
@@ -192,6 +193,8 @@ class _Scanner {
       final offlineReadSync = offlineAction == 'message_read_sync';
       final selected = shape == ChannelResponseShape.groupQuotePayload
           ? _matches(path, const ['quote_msg', 'id'])
+          : shape == ChannelResponseShape.e2eeGroupHistoryGrant
+          ? _matches(path, const ['payload', 'gid'])
           : shape == ChannelResponseShape.groupHistory
           ? _matches(path, const [
                   'payload',

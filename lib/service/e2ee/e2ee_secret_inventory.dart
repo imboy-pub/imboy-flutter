@@ -186,8 +186,6 @@ class E2eeSecretInventory {
     'mls_', // MLS 预留
     'talk_record_ai_v1_', // talk_record AI provider BYOK 凭据（账号 digest 派生）
     'collect_ck_', // E2EE 收藏密钥链 CK 版本链（账号级，PLAN 2026-10-24 §6）
-    'account_switch_v1:', // 跨账号切换停靠清单 marker（INT-04，digest 派生）
-    'account_switch_keys_v1:', // 跨账号切换停靠密钥族（INT-04）
   ];
 
   /// 有意**不**纳入 purge 清单的 secure storage 键（及其理由）。
@@ -207,6 +205,14 @@ class E2eeSecretInventory {
     // 上传凭据：per-login 下发，loginAfter → initConfig 每次登录覆盖写；
     // 残留窗口内是旧账号凭据（低危），非 E2EE 会话秘密（C05 矩阵邻接项）
     'upload_key': '附件上传授权凭据，每次登录由 initConfig 重新下发覆盖',
+    // 跨账号切换停靠材料（INT-04）：按 owner 桶存放，注销时由
+    // AccountSwitchRecovery.discard(owner) 定向清理。绝不可进入全局
+    // purgeAll 前缀集——那会跨号删除其他账号的停靠材料，破坏其切回后
+    // 的 E2EE 密钥恢复（UP-08 cold-start 清理用例锁定该不变式）。
+    'account_switch_v1:':
+        'INT-04 停靠清单 marker：由 AccountSwitchRecovery 按 owner.uid 定向清理',
+    'account_switch_keys_v1:':
+        'INT-04 停靠密钥族：由 AccountSwitchRecovery 按 owner.storageDigest 定向清理',
   };
 
   /// C05 secret/data inventory：每类秘密的完整边界矩阵。
@@ -368,35 +374,6 @@ class E2eeSecretInventory {
       note:
           '账号级秘密：持久键经前缀清理，内存副本经 clearMemoryCaches 丢弃；'
           '重登后本设备无 CK，须经跨设备同步协议取回（无本地降级）',
-    ),
-    SecretCategory(
-      id: 'account-switch-parked-manifest',
-      keyPrefix: 'account_switch_v1:',
-      storageLocation: 'secure storage',
-      derivation:
-          'AccountSwitchRecovery 停靠清单 marker：'
-          'account_switch_v1:<owner.storageDigest 哈希>（INT-04）',
-      inOsBackup: false,
-      clearedOnLogout: true,
-      clearedOnAccountSwitch: true,
-      note:
-          '停靠会话归属 marker：记录当前停靠桶的 storageDigest，'
-          '误删仅导致重登后全量重停靠',
-    ),
-    SecretCategory(
-      id: 'account-switch-parked-keys',
-      keyPrefix: 'account_switch_keys_v1:',
-      storageLocation: 'secure storage',
-      derivation:
-          'AccountSwitchRecovery 停靠密钥族：'
-          'account_switch_keys_v1:<owner.storageDigest>:<原键>（INT-04），'
-          '键体为切号时暂存的 E2EE 安全存储键值',
-      inOsBackup: false,
-      clearedOnLogout: true,
-      clearedOnAccountSwitch: true,
-      note:
-          '停靠桶本体：换号时暂存的 E2EE 秘密键值对；'
-          '切回原号恢复，删除账号时必须清（C05 盲区补登）',
     ),
   ];
 

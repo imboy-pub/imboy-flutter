@@ -28,9 +28,18 @@ extension _AttachmentOutboxReconcile on AttachmentUploadTaskRepo {
           row['business_intent'] as String,
         ) as Map<String, dynamic>;
         final type = intent['chat_type']?.toString().toUpperCase();
-        final task = AttachmentUploadTask.fromMap(row);
-        final legacy = task.isLegacyChatIntent;
-        if (legacy && !task.hasVerifiedChatRecoveryIdentity) return false;
+        // Same NULL-scope guard as _legacyChatCanDispatch: fromMap casts
+        // scope non-null, so pre-scope rows must be classified on the raw
+        // row; they cannot prove a verified chat identity, so they fail
+        // reconciliation and stay queued.
+        final rawScope = row['scope'];
+        final task = rawScope is String
+            ? AttachmentUploadTask.fromMap(row)
+            : null;
+        final legacy = task?.isLegacyChatIntent ?? true;
+        if (legacy && !(task?.hasVerifiedChatRecoveryIdentity ?? false)) {
+          return false;
+        }
         if (legacy) {
           final peer = intent['peer_id'] as String;
           final uk3 = intent['conversation_uk3'] as String;

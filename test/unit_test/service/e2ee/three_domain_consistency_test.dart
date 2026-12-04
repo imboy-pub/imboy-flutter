@@ -235,12 +235,16 @@ void main() {
   });
 
   group('三域一致性 — 3. 汇流点静态检查（无旁路）', () {
-    test('豁免唯一入口：e2ee_service 汇流点调用 AiPlaintextGate，且无 peerAccountType 短路', () {
-      final src = _readSource('lib/service/e2ee_service.dart');
+    // 汇流点锚（fe66b35f5 重构后）：e2ee_service.shouldEncryptOutgoingPayload
+    // 委托到 outbound_encryption_policy.shouldEncryptOutgoingContent，
+    // AI 豁免门的唯一生产调用方随之迁移；「全仓唯一 + 无短路」不变式不变。
+    const confluencePath = 'lib/service/e2ee/outbound_encryption_policy.dart';
+    test('豁免唯一入口：汇流点调用 AiPlaintextGate，且无 peerAccountType 短路', () {
+      final src = _readSource(confluencePath);
       expect(
         src.contains('AiPlaintextGate.plaintextChannelAuthorized'),
         isTrue,
-        reason: 'shouldEncryptOutgoingPayload 必须经共享门豁免',
+        reason: 'shouldEncryptOutgoingContent 必须经共享门豁免',
       );
       // 剥除 /// 行注释与 /* */ 块注释后，代码里不得再有裸徽章短路
       // （注释中描述旧实现的文字不算回归）。
@@ -255,24 +259,21 @@ void main() {
       );
     });
 
-    test(
-      'AiPlaintextGate.plaintextChannelAuthorized 生产代码只被 e2ee_service 调用',
-      () {
-        final libDir = Directory('${_pkgRoot()}/lib');
-        final callers = <String>[];
-        for (final f in libDir.listSync(recursive: true)) {
-          if (f is! File || !f.path.endsWith('.dart')) continue;
-          // gate 自身文件（doc 注释提及自身 API）不算调用方
-          if (f.path.endsWith('ai_plaintext_gate.dart')) continue;
-          if (f.readAsStringSync().contains(
-            'AiPlaintextGate.plaintextChannelAuthorized',
-          )) {
-            callers.add(f.path.replaceAll('${_pkgRoot()}/', ''));
-          }
+    test('AiPlaintextGate.plaintextChannelAuthorized 生产代码只被汇流点调用', () {
+      final libDir = Directory('${_pkgRoot()}/lib');
+      final callers = <String>[];
+      for (final f in libDir.listSync(recursive: true)) {
+        if (f is! File || !f.path.endsWith('.dart')) continue;
+        // gate 自身文件（doc 注释提及自身 API）不算调用方
+        if (f.path.endsWith('ai_plaintext_gate.dart')) continue;
+        if (f.readAsStringSync().contains(
+          'AiPlaintextGate.plaintextChannelAuthorized',
+        )) {
+          callers.add(f.path.replaceAll('${_pkgRoot()}/', ''));
         }
-        expect(callers, ['lib/service/e2ee_service.dart']);
-      },
-    );
+      }
+      expect(callers, [confluencePath]);
+    });
 
     test('消息/附件/重试三条出设备路径都汇流到 shouldEncryptOutgoingPayload', () {
       final paths = [

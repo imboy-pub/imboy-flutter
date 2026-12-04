@@ -7,6 +7,8 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:imboy/config/init.dart';
+import 'package:imboy/service/sqflite_init.dart'
+    show debugIsEncryptionSupportedOverride;
 import 'package:imboy/component/upload/resumable_attachment_uploader.dart';
 
 import 'package:dio/dio.dart';
@@ -21,7 +23,6 @@ import 'package:imboy/store/api/user_api.dart';
 import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/account_switch_recovery.dart';
 import 'package:imboy/service/login_account_history_service.dart';
-import 'package:imboy/service/sqflite_init.dart' show isEncryptionSupported;
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/service/push_notification_service.dart';
@@ -56,6 +57,9 @@ class _ResponseAdapter implements HttpClientAdapter {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // 换号/E2EE 语义需要「加密平台」判定；linux CI 物理无 SQLCipher，
+  // 经测试缝与 macOS 走同一代码路径（zero-skip 政策）。
+  debugIsEncryptionSupportedOverride = true;
   const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
   final repo = UserRepoLocal.to;
   Map<String, String> secure = {};
@@ -227,7 +231,7 @@ void main() {
       await AccountSwitchRecovery.parkedCache(cache, owner).exists(),
       isFalse,
     );
-  }, skip: !isEncryptionSupported);
+  });
 
   test('interrupted switch blocks stale credentials and completes before another login', () async {
     final oldEnvironment = currentEnv;
@@ -269,7 +273,7 @@ void main() {
     expect(await SecureUploadKeyStore().read('same-task'), isNull);
     expect(repo.currentUid, '2002');
     expect(secure['utk_local:1001:same-task'], isNull);
-  }, skip: !isEncryptionSupported);
+  });
 
   test('cold start after interrupted switch never refreshes against a different endpoint', () async {
     const marker = 'account_switch_pending_v1';
@@ -397,7 +401,6 @@ void main() {
           isEmpty,
         );
       },
-      skip: !isEncryptionSupported,
     );
   }
 

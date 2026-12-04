@@ -28,8 +28,10 @@
 library;
 
 import 'package:flutter/services.dart';
+import 'package:imboy/service/e2ee/policy_gate.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/config/const.dart';
+import 'package:imboy/service/e2ee/outbound_encryption_policy.dart';
 import 'package:imboy/service/encryption_mode.dart';
 import 'package:imboy/service/events/events.dart';
 import 'package:imboy/service/group_session_service.dart';
@@ -38,6 +40,7 @@ import 'package:imboy/service/retry_policy.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/page/chat/chat/services/chat_network_service.dart';
+import 'package:imboy/page/chat/send_to/send_to_provider.dart';
 import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
@@ -202,7 +205,10 @@ void main() {
     EncryptionModeService.debugSet(
       mode: EncryptionMode.plaintext,
       initialized: true,
+      groupEncryptionAvailable: true,
     );
+    debugOutboundGroupDetailLoader = (gid) async => {'id': gid, 'e2ee_mode': 0};
+    addTearDown(() => debugOutboundGroupDetailLoader = null);
     secureStore.clear();
     retry.clearRetryQueue();
     sendRequests.clear();
@@ -255,6 +261,106 @@ void main() {
         isFalse,
       );
     });
+
+    test(
+      'forwarding follows optional group mode and the global hard-off',
+      () async {
+        await GroupSessionService.to.setGroupE2EEMode(_gid, 1);
+        Future<bool> shouldSeal(String groupId) =>
+            SendToNotifier.targetPayloadWillBeEncrypted(
+              chatType: 'C2G',
+              peerId: groupId,
+            );
+
+        expect(await shouldSeal(_gid), isTrue);
+        expect(await shouldSeal('other-group'), isFalse);
+
+        EncryptionModeService.debugSet(
+          mode: EncryptionMode.plaintext,
+          initialized: true,
+          groupEncryptionAvailable: false,
+        );
+        expect(await shouldSeal(_gid), isFalse);
+        const id = 'gg0000000000000ct05';
+        await _insertGroupMsg(id, status: IMBoyMessageStatus.pendingRetry);
+        await driveRetry(id);
+        expect(sentOf(id), hasLength(1));
+      },
+    );
+
+    test(
+      'unknown or missing policy cannot bypass a previous group flag',
+      () async {
+        await GroupSessionService.to.setGroupE2EEMode(_gid, 1);
+        addTearDown(() => EncryptionModeService.debugFetcher = null);
+        for (final policy in [
+          {'storage_mode': 'future_tier', 'e2ee_mode': 'optional'},
+          {'e2ee_mode': 'optional'},
+          {'storage_mode': 'archived'},
+        ]) {
+          EncryptionModeService.debugSet(
+            mode: EncryptionMode.plaintext,
+            initialized: false,
+          );
+          EncryptionModeService.debugFetcher = () async => policy;
+          await EncryptionModeService.refresh();
+          expect(EncryptionModeService.isInitialized, isFalse);
+          await expectLater(
+            const ChatNetworkService().shouldEncryptOutboundForTest(
+              chatType: 'C2G',
+              toId: _gid,
+              action: '',
+            ),
+            throwsA(isA<E2eeSecurityException>()),
+          );
+        }
+      },
+    );
+
+    test(
+      'a new device confirms group mode before forwarding or retrying',
+      () async {
+        Future<bool> shouldSeal() =>
+            SendToNotifier.targetPayloadWillBeEncrypted(
+              chatType: 'C2G',
+              peerId: _gid,
+            );
+
+        expect(await GroupSessionService.to.isGroupE2EE(_gid), isFalse);
+        expect(await shouldSeal(), isFalse);
+        debugOutboundGroupDetailLoader = (gid) async => {
+          'id': gid,
+          'e2ee_mode': 1,
+        };
+        expect(await shouldSeal(), isTrue, reason: 'refresh after an enable');
+        const enabledId = 'gg0000000000000ct06';
+        await _insertGroupMsg(
+          enabledId,
+          status: IMBoyMessageStatus.pendingRetry,
+        );
+        await driveRetry(enabledId);
+        expect(sentOf(enabledId), isEmpty);
+
+        for (final data in [
+          {'id': _gid},
+          {'id': _gid, 'e2ee_mode': 2},
+          {'id': 'wrong-group', 'e2ee_mode': 0},
+        ]) {
+          debugOutboundGroupDetailLoader = (_) async => data;
+          await expectLater(
+            shouldSeal(),
+            throwsA(isA<E2eeSecurityException>()),
+          );
+        }
+        const unknownId = 'gg0000000000000ct07';
+        await _insertGroupMsg(
+          unknownId,
+          status: IMBoyMessageStatus.pendingRetry,
+        );
+        await driveRetry(unknownId);
+        expect(sentOf(unknownId), isEmpty);
+      },
+    );
 
     test('对照组：群未开 E2EE + 全局 plaintext → 明文行必须照常重投', () async {
       expect(await GroupSessionService.to.isGroupE2EE(_gid), isFalse);

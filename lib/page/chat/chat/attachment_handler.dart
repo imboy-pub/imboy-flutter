@@ -36,7 +36,6 @@ import 'package:imboy/service/e2ee/attachment_descriptor.dart';
 import 'package:imboy/service/e2ee/attachment_seal_policy.dart';
 import 'package:imboy/service/e2ee/policy_gate.dart';
 import 'package:imboy/service/e2ee_service.dart';
-import 'package:imboy/service/group_session_service.dart';
 import 'package:imboy/store/api/attachment_api.dart';
 import 'package:imboy/store/api/msg_api.dart';
 import 'package:imboy/store/api/group_api.dart';
@@ -437,28 +436,8 @@ class ChatAttachmentHandler {
     );
   }
 
-  /// 取「这条消息的 payload 会不会被加密」——必须与真正决定加密的那一处
-  /// **同一组判据**：`ChatNetworkService.sendWsMsg` 同时检查群级 E2EE
-  /// 强制门与 `E2EEService.shouldEncryptOutgoingPayload(type)`。
-  ///
-  /// ⚠️ 这里必须把 `encryptPayload` 里的 `groupMegolm` 条件同步进来：
-  /// `sendWsMsg` 在全局策略和群级 E2EE 强制门都为假时才会走明文分支。
-  /// 因此这里必须与发送入口共享两条判据：群级 E2EE 开启时，即使全局策略
-  /// 是 plaintext，消息 payload 仍会进入 `encryptPayload`，附件也必须封装。
-  ///
-  /// PolicyGate 拿不到策略时抛 [E2eeSecurityException]：必须让异常中止上传，
-  /// 不能先把原文件明文上传、再等 `sendWsMsg` 拒绝消息。
-  ///
-  /// LT02-SEC-01（AI-ID=B）：AI 明文豁免只经共享身份门 [AiPlaintextGate]
-  /// 授权（用户显式确认绑定五元组）。本地徽章 account_type 只能渲染 UI
-  /// badge，不再单独让附件免封装明文直传。本路径是 **UI 语境**（用户主动
-  /// 上传附件），允许触发首次确认弹窗；确认后附件不封装，先于消息侧判定
-  /// 且与消息侧同一结论（ATT-01 上传序不变）。
+  /// 上传前复用消息发送的加密策略。策略未就绪时中止原文件上传。
   Future<bool> _payloadWillBeEncrypted() async {
-    if (type.toUpperCase() == 'C2G' &&
-        await GroupSessionService.to.isGroupE2EE(peerId)) {
-      return true;
-    }
     return E2EEService.shouldEncryptOutgoingPayload(
       type,
       toId: peerId,

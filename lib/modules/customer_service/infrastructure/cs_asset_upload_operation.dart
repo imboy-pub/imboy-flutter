@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -12,6 +13,11 @@ import 'package:imboy/modules/enterprise/infrastructure/enterprise_api.dart';
 
 import 'cs_asset_put_transport.dart';
 import 'cs_asset_content.dart';
+import 'cs_direct_asset_session.dart';
+
+import 'package:imboy/service/account_draft_store.dart';
+import 'package:imboy/service/talk_record/talk_record_platform_adapters.dart'
+    show TalkRecordIds;
 
 enum CsAssetUploadStage {
   preparing,
@@ -175,14 +181,14 @@ class CsAssetUploadOperation {
     onCancel: cancel,
     operation: (task) async {
       task.throwIfCancelled();
-      if (kIsWeb) {
+      {
         final session = authSessionReader.current;
         final endpoint = api.dio.options.baseUrl.isEmpty
             ? task.owner.endpoint
             : api.dio.options.baseUrl;
         _accountIsCurrent = () {
           final owner = AccountLocalTaskOwner.capture();
-          return isWebWriterReady &&
+          return (!kIsWeb || isWebWriterReady) &&
               !task.isCancelled &&
               authSessionReader.isCurrent(session) &&
               owner == task.owner &&
@@ -221,49 +227,179 @@ class CsAssetUploadOperation {
     _CsUploadInput input,
   ) async {
     final hash = sha256.convert(input.bytes).toString();
-    _request(CsAssetUploadStage.presigning);
-    final ticket = await api.presignAsset(
-      input.org,
-      workspaceId: input.workspace,
-      conversationId: input.conversation,
-      mime: input.mime,
-      sizeBytes: input.bytes.length,
-      objectHash: hash,
-      fileName: input.fileName,
-      cancelToken: _cancel,
+    final owner = AccountLocalTaskOwner.capture();
+    final fingerprint = sha256.convert(
+      utf8.encode(
+        jsonEncode([
+          input.org,
+          input.workspace,
+          input.conversation,
+          input.mime,
+          input.fileName,
+          hash,
+        ]),
+      ),
     );
-    check();
-    await _put(
-      api,
-      factory,
-      ticket,
-      input.org,
-      input.workspace,
-      input.mime,
-      input.bytes,
-      hash,
-    );
-    check();
-    _request(CsAssetUploadStage.confirming);
-    final asset = await _confirm(api, ticket, input, hash);
-    check();
-    _stage(CsAssetUploadStage.complete);
-    check();
-    return asset;
+    final journalKey = owner.preferenceKey('cs_asset_direct_v1:$fingerprint');
+    if (!_activeJournals.add(journalKey)) {
+      throw const CsAssetOperationException(
+        CsAssetOperationFailure.alreadyStarted,
+        requestStarted: false,
+      );
+    }
+    try {
+      final store = AccountDraftStore.capture('cs-asset-direct', journalKey);
+      final saved = store.read().text;
+      final checkpoint = saved.isEmpty
+          ? <String, dynamic>{'id': TalkRecordIds.newUuidV4()}
+          : jsonDecode(saved) as Map<String, dynamic>;
+      Future<void> save() async {
+        check();
+        await store.save(jsonEncode(checkpoint));
+        check();
+      }
+
+      final oldKey = checkpoint['object_key'] as String?;
+      if (saved.isEmpty) await save();
+      Future<CsDirectAssetSession> session(
+        String operation, {
+        String? objectKey,
+      }) async {
+        _request(CsAssetUploadStage.presigning);
+        final response = await api.post(
+          '/api/v1/enterprise/organizations/${input.org}/assets/presign',
+          data: {
+            'workspace_id': input.workspace,
+            'operation': operation,
+            'object_key': ?objectKey,
+            if (operation == 'status')
+              'attempt_id': ?(checkpoint['attempt'] as int?),
+            if (operation == 'register') ...{
+              'client_upload_id': checkpoint['id'],
+              'conversation_id': input.conversation,
+              'mime': input.mime,
+              'object_hash': hash,
+              'size_bytes': input.bytes.length,
+              if (input.fileName.isNotEmpty) 'file_name': input.fileName,
+            },
+          },
+          cancelToken: _cancel,
+        );
+        check();
+        if (!response.ok) {
+          throw EnterpriseApiException(response.code, 'upload session refused');
+        }
+        return CsDirectAssetSession.parse(
+          response.payload,
+          expectedKey: objectKey,
+        );
+      }
+
+      var ticket = oldKey == null
+          ? await session('register')
+          : await session('status', objectKey: oldKey);
+      checkpoint['object_key'] = ticket.key;
+      await save();
+      if (ticket.state == 'rejected' || ticket.state == 'expired') {
+        await store.clear();
+        _stage(CsAssetUploadStage.failed);
+        throw const CsAssetOperationException(
+          CsAssetOperationFailure.confirmationRejected,
+          requestStarted: true,
+        );
+      }
+      final rejectedAttempt = ticket.rejectedAttempt;
+      final restartAttempt =
+          ticket.state != 'confirmed' &&
+          rejectedAttempt != null &&
+          rejectedAttempt == checkpoint['attempt'];
+      if (restartAttempt) {
+        checkpoint.remove('put_done');
+        await save();
+      }
+      if (ticket.state != 'confirmed' && checkpoint['put_done'] != true) {
+        if (restartAttempt || ticket.grant == null) {
+          ticket = await session('renew', objectKey: ticket.key);
+        }
+      }
+      // Another caller can complete the same logical asset while renew runs.
+      if (ticket.state != 'confirmed' && checkpoint['put_done'] != true) {
+        final grant = ticket.grant;
+        if (grant == null ||
+            ticket.attempt == null ||
+            grant.headers['content-type'] != input.mime) {
+          throw const FormatException('missing direct upload attempt');
+        }
+        checkpoint['attempt'] = ticket.attempt;
+        await save();
+        final transport = factory();
+        try {
+          _request(CsAssetUploadStage.uploading);
+          await transport.putDirect(
+            url: grant.target.toString(),
+            permittedOrigin: grant.target,
+            bytes: input.bytes,
+            requiredHeaders: grant.headers,
+            cancelToken: _cancel,
+            onSendProgress: progress,
+          );
+        } finally {
+          transport.close();
+        }
+        check();
+        checkpoint['put_done'] = true;
+        await save();
+      }
+      _request(CsAssetUploadStage.confirming);
+      final asset = await _confirm(
+        api,
+        ticket.key,
+        checkpoint['attempt'] as int?,
+        input,
+        hash,
+      );
+      check();
+      await store.clear();
+      check();
+      _stage(CsAssetUploadStage.complete);
+      check();
+      return asset;
+    } finally {
+      _activeJournals.remove(journalKey);
+    }
   }
+
+  static final Set<String> _activeJournals = {};
 
   Future<EnterpriseAsset> _confirm(
     EnterpriseApi api,
-    EnterprisePresignResult ticket,
+    String objectKey,
+    int? attempt,
     _CsUploadInput input,
     String hash,
   ) async {
-    final response = await api.post(
+    sendConfirmation() => api.post(
       '/api/v1/enterprise/organizations/${input.org}/assets/confirm',
-      data: {'workspace_id': input.workspace, 'upload_ref': ticket.uploadRef},
+      data: {
+        'workspace_id': input.workspace,
+        'object_key': objectKey,
+        'attempt_id': ?attempt,
+      },
       cancelToken: _cancel,
     );
+    var response = await sendConfirmation();
     check();
+    for (final seconds in const [1, 2, 4, 6, 8]) {
+      if (response.ok ||
+          response.code != 409 ||
+          response.msg != 'proof_pending') {
+        break;
+      }
+      await Future<void>.delayed(Duration(seconds: seconds));
+      check();
+      response = await sendConfirmation();
+      check();
+    }
     if (!response.ok) {
       throw EnterpriseApiException(
         response.code,
@@ -274,13 +410,14 @@ class CsAssetUploadOperation {
     final rawId = raw is Map ? raw['asset_id'] : null;
     final rawConv = raw is Map ? raw['conversation_id'] : null;
     if (raw is! Map ||
-        !_boundId(rawId, ticket.assetId) ||
+        !(rawId is int || rawId is String) ||
+        !CsVerifiedAssetContent.isAssetId(rawId.toString()) ||
         !_boundId(rawConv, input.conversation) ||
         raw['status'] != 'active' ||
         raw['object_hash'] != hash ||
         raw['mime'] != input.mime ||
-        raw['size_bytes'] is! int ||
-        raw['size_bytes'] != input.bytes.length) {
+        CsDirectAssetSession.positiveInteger(raw['size_bytes']) !=
+            input.bytes.length) {
       _stage(CsAssetUploadStage.unknown);
       throw const CsAssetOperationException(
         CsAssetOperationFailure.confirmationRejected,
@@ -289,7 +426,7 @@ class CsAssetUploadOperation {
     }
     // Organization is the frozen authenticated request scope, not a server view field.
     return EnterpriseAsset(
-      id: ticket.assetId,
+      id: rawId.toString(),
       organizationId: input.org,
       conversationId: input.conversation,
       status: 'active',
@@ -320,17 +457,23 @@ class CsAssetUploadOperation {
     final retriable =
         status != 400 && status != 404 && status != 415 && status != 422;
     _retryable =
-        definite &&
+        (_current &&
+            (definite ||
+                error is CsAssetPutException ||
+                error is DioException)) &&
         retriable &&
         status != 401 &&
         status != 403 &&
-        stage != CsAssetUploadStage.confirming &&
         _current;
     lastFailure = error is CsAssetPutException
         ? CsAssetOperationFailure.putRejected
         : CsAssetOperationFailure.requestFailed;
     lastStatus = status;
-    _stage(definite ? CsAssetUploadStage.failed : CsAssetUploadStage.unknown);
+    _stage(
+      definite || _retryable
+          ? CsAssetUploadStage.failed
+          : CsAssetUploadStage.unknown,
+    );
     throw CsAssetOperationException(
       error is CsAssetPutException
           ? CsAssetOperationFailure.putRejected
@@ -338,42 +481,6 @@ class CsAssetUploadOperation {
       status: status,
       requestStarted: requestStarted,
     );
-  }
-
-  Future<void> _put(
-    EnterpriseApi api,
-    CsAssetPutTransport Function() factory,
-    EnterprisePresignResult ticket,
-    String org,
-    String workspace,
-    String mime,
-    Uint8List bytes,
-    String hash,
-  ) async {
-    check();
-    final transport = factory();
-    try {
-      _request(CsAssetUploadStage.uploading);
-      await transport.putMember(
-        url: ticket.uploadUrl,
-        apiOrigin: Uri.parse(api.dio.options.baseUrl),
-        organizationId: org,
-        workspaceId: workspace,
-        uploadRef: ticket.uploadRef,
-        assetId: ticket.assetId,
-        mime: mime,
-        bytes: bytes,
-        objectHash: hash,
-        authenticatedHeaders: Map<String, dynamic>.from(
-          api.dio.options.headers,
-        ),
-        cancelToken: _cancel,
-        onSendProgress: progress,
-        beforeDispatch: kIsWeb ? check : null,
-      );
-    } finally {
-      transport.close();
-    }
   }
 }
 

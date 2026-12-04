@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/config/const.dart';
 import 'package:imboy/page/chat/chat/services/chat_network_service.dart';
 import 'package:imboy/service/encryption_mode.dart';
+import 'package:imboy/service/e2ee/outbound_encryption_policy.dart';
 import 'package:imboy/service/event_bus.dart';
 import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/service/message_retry.dart';
@@ -295,6 +296,12 @@ void main() {
           mode: EncryptionMode.plaintext,
           initialized: true,
         );
+        // 明文部署群门可用（见 encryption_mode.debugSet 默认语义）：C2G
+        // 出站前经权威群详情判定；测试固定返回 e2ee_mode=0（未开启）。
+        debugOutboundGroupDetailLoader = (gid) async => {
+          'id': gid,
+          'e2ee_mode': 0,
+        };
         try {
           final network = _CaptureNetwork();
           final result = await network.sendWsMsg(
@@ -318,6 +325,7 @@ void main() {
             kIsWeb && peer != '200' ? peer : int.parse(peer),
           );
         } finally {
+          debugOutboundGroupDetailLoader = null;
           EncryptionModeService.debugSet(mode: mode, initialized: initialized);
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
               .setMockMethodCallHandler(secureChannel, null);
@@ -703,7 +711,9 @@ void main() {
             .setMockMethodCallHandler(secureChannel, (call) async {
               final key = (call.arguments as Map)['key'];
               if (call.method == 'read' && key == 'group_e2ee_mode_200') {
-                entered.complete();
+                // 权威拉取路径会对同一 key 读两次（本地→复核），completed
+                // 后再 complete 会以 StateError 干扰取数。
+                if (!entered.isCompleted) entered.complete();
                 return release.future;
               }
               if (call.method == 'read' && key == 'secure_token') return token;
@@ -718,6 +728,12 @@ void main() {
           mode: EncryptionMode.plaintext,
           initialized: true,
         );
+        // fe66b35f5 语义：本地 group 关闭态不作数，出站前须权威拉取
+        // 群详情（测试经 debug seam 返回 e2ee_mode=0）。
+        debugOutboundGroupDetailLoader = (gid) async => {
+          'id': gid,
+          'e2ee_mode': 0,
+        };
         SqliteService.setDbForTest(_EmptyDatabase());
         WebSocketService.resetForTest();
         final svc = WebSocketService.to;
@@ -790,6 +806,7 @@ void main() {
           svc.dispose();
           WebSocketService.resetForTest();
           PersistentMessageQueue.to.dispose();
+          debugOutboundGroupDetailLoader = null;
           EncryptionModeService.debugSet(mode: mode, initialized: initialized);
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
               .setMockMethodCallHandler(secureChannel, null);

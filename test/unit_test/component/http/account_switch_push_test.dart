@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 import 'package:imboy/config/init.dart';
+import 'package:imboy/service/sqflite_init.dart'
+    show debugIsEncryptionSupportedOverride;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
@@ -14,7 +16,6 @@ import 'package:imboy/config/const.dart';
 import 'package:imboy/config/env.dart';
 import 'package:imboy/store/api/user_api.dart';
 import 'package:imboy/service/login_account_history_service.dart';
-import 'package:imboy/service/sqflite_init.dart' show isEncryptionSupported;
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
@@ -48,6 +49,7 @@ class _ResponseAdapter implements HttpClientAdapter {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  debugIsEncryptionSupportedOverride = true;
   const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
   final repo = UserRepoLocal.to;
   Map<String, String> secure = {};
@@ -180,6 +182,5 @@ void main() {
       expect(await repo.loginAfter('B', {...payload(), 'uid': '2002'}), isTrue);
       expect(await repo.accessToken, payload()['token']);
     },
-    skip: !isEncryptionSupported,
   );
 }

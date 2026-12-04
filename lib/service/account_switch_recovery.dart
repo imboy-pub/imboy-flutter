@@ -94,12 +94,36 @@ class AccountSwitchRecovery {
     }
   }
 
+  /// Stale parked material from another deployment (same uid, different
+  /// environment/endpoint digest) can neither be restored nor block logout:
+  /// purgeAll no longer clears the marker (DF-01 exemption), so leaving it
+  /// behind would brick every subsequent login. The marker's value IS the
+  /// digest it was parked under, so the stale bucket can be dropped
+  /// precisely under its own digest.
+  static Future<void> discardStaleDeployment(
+    AccountLocalTaskOwner owner,
+  ) async {
+    final storage = StorageSecureService.to;
+    final markerKey = manifestKey(owner.uid);
+    final marker = await storage.read(key: markerKey);
+    if (marker == null || marker == owner.storageDigest) return;
+    final stalePrefix = 'account_switch_keys_v1:$marker:';
+    for (final key
+        in (await storage.readAll()).keys
+            .where((key) => key.startsWith(stalePrefix))
+            .toList()) {
+      await _deleteAndVerify(key);
+    }
+    await _deleteAndVerify(markerKey);
+  }
+
   static Future<void> discard(AccountLocalTaskOwner owner) async {
     final storage = StorageSecureService.to;
     final markerKey = manifestKey(owner.uid);
     final marker = await storage.read(key: markerKey);
     if (marker != null && marker != owner.storageDigest) {
-      throw StateError('Account recovery deployment changed');
+      await discardStaleDeployment(owner);
+      return;
     }
     for (final key in (await storage.readAll()).keys.where(
       (key) => key.startsWith(_prefix(owner)),

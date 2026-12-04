@@ -660,10 +660,6 @@ class UserRepoLocal extends ChangeNotifier {
       final logoutUid = switching?.uid ?? currentUid;
       final logoutOwner =
           switching ?? AccountLocalTaskOwner.capture(uid: logoutUid);
-      // Keep the owner available for a retry if parked material cannot be deleted.
-      if (switching == null && logoutUid.isNotEmpty && isEncryptionSupported) {
-        await AccountSwitchRecovery.discard(logoutOwner);
-      }
       AppFeatureRegistry.bindScope(endpoint: Env().apiBaseUrl, uid: '');
       RuntimeFeatureRecovery.dispose();
       iPrint("> quitLogin: Starting logout process");
@@ -811,6 +807,24 @@ class UserRepoLocal extends ChangeNotifier {
       var purgeFailed = !databaseClosed;
       if (databaseClosed) {
         iPrint("> quitLogin: Purging E2EE secret inventory");
+        // Parked-material discard enumerates secure storage (readAll), so it
+        // must run only after the database is closed — the lifecycle contract
+        // forbids secret reads while the DB is still open. Failure keeps the
+        // owner retryable via the purge marker, same as a purge failure.
+        if (switching == null &&
+            logoutUid.isNotEmpty &&
+            isEncryptionSupported) {
+          try {
+            await AccountSwitchRecovery.discard(logoutOwner);
+          } on Object catch (error, stack) {
+            AppLogger.error(
+              '[user_repo_local] parked material discard failed',
+              error,
+              stack,
+            );
+            purgeFailed = true;
+          }
+        }
         try {
           await StorageSecureService.to.delete(key: oaLoginAttemptKey);
         } on Object catch (error, stack) {

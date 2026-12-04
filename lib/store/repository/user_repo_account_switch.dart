@@ -123,9 +123,23 @@ extension NativeAccountSwitch on UserRepoLocal {
       environment: loginScope.environment,
       endpoint: loginScope.endpoint,
     );
-    final restoring =
-        isEncryptionSupported &&
-        await AccountSwitchRecovery.hasParkedAccount(owner);
+    var restoring = false;
+    if (isEncryptionSupported) {
+      try {
+        restoring = await AccountSwitchRecovery.hasParkedAccount(owner);
+      } on StateError {
+        // A stale parked deployment for this uid must never brick a fresh
+        // login: drop the stale bucket and continue without restoring. The
+        // cleanup is best effort — test/platform storage may refuse deletes.
+        try {
+          await AccountSwitchRecovery.discardStaleDeployment(owner);
+        } on Object {
+          AppLogger.warning(
+            '[user_repo_account_switch] stale parked deployment cleanup failed',
+          );
+        }
+      }
+    }
     final loginIdentity = await LoginAccountHistoryService().rememberLogin(
       account: account,
       profile: payload,

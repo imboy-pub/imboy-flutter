@@ -11,7 +11,7 @@
 ///   合规（可审计）   = e2ee_mode:compliance  + storage_mode:compliance_e2ee
 ///   强制（纯端到端） = e2ee_mode:required    + storage_mode:secure_e2ee
 /// 本服务解析优先级：storage_mode=disabled（硬闸）> e2ee_mode > storage_mode；
-/// 非标准/未知组合一律回落 plaintext（见 _doRefresh）。
+/// 未知或缺失字段按拉取失败处理。
 /// 真源：imboyadmin policy.ts ENCRYPTION_TIERS / imboy_policy_catalog.erl 注释。
 library;
 
@@ -117,6 +117,7 @@ class EncryptionModeService {
 
   static EncryptionMode _current = EncryptionMode.plaintext;
   static bool _initialized = false;
+  static bool _groupEncryptionAvailable = false;
 
   /// 拉取失败后的退避序列，末位为稳态间隔。
   ///
@@ -140,7 +141,9 @@ class EncryptionModeService {
     if (_scope == FeatureScope.key && _epoch == FeatureScope.epoch) return;
     _scope = FeatureScope.key;
     _epoch = FeatureScope.epoch;
+    _current = EncryptionMode.plaintext;
     _initialized = false;
+    _groupEncryptionAvailable = false;
     _consecutiveFailures = 0;
     _nextAttemptAt = null;
     _inFlight = null;
@@ -150,6 +153,12 @@ class EncryptionModeService {
   static EncryptionMode get current {
     _ensureScope();
     return _current;
+  }
+
+  /// 部署允许群级端到端加密。可选档允许群开启，无须强制普通会话加密。
+  static bool get groupEncryptionAvailable {
+    _ensureScope();
+    return _initialized && _groupEncryptionAvailable;
   }
 
   /// 是否已初始化
@@ -205,6 +214,20 @@ class EncryptionModeService {
       if (!currentScope()) return;
       final storageMode = capabilities['storage_mode']?.toString() ?? '';
       final e2eeMode = capabilities['e2ee_mode']?.toString() ?? '';
+      if (!const {
+            'disabled',
+            'archived',
+            'compliance_e2ee',
+            'secure_e2ee',
+          }.contains(storageMode) ||
+          !const {
+            'disabled',
+            'optional',
+            'compliance',
+            'required',
+          }.contains(e2eeMode)) {
+        throw const FormatException('invalid_encryption_policy');
+      }
 
       // 决定加密模式。
       // storage_mode=disabled 是服务端的 E2EE 全局硬闸（imboy_policy:e2ee_disabled/0）：
@@ -218,10 +241,12 @@ class EncryptionModeService {
       } else if (e2eeMode == 'compliance' || storageMode == 'compliance_e2ee') {
         _current = EncryptionMode.complianceE2ee;
       } else {
-        // 含未知取值：一律按明文（老版本 App 拿到新枚举值也不会被卡死）
         _current = EncryptionMode.plaintext;
       }
 
+      // 服务端群级明文门只认 storage_mode=disabled。archived/disabled
+      // 虽然停用密钥端点，已有加密群也不能降级发送明文。
+      _groupEncryptionAvailable = storageMode != 'disabled';
       _initialized = true;
       _consecutiveFailures = 0;
       _nextAttemptAt = null;
@@ -269,11 +294,19 @@ class EncryptionModeService {
   static void debugSet({
     required EncryptionMode mode,
     required bool initialized,
+    bool? groupEncryptionAvailable,
   }) {
     _scope = FeatureScope.key;
     _epoch = FeatureScope.epoch;
     _current = mode;
     _initialized = initialized;
+    // 默认镜像生产语义：任何未禁用 storage 的部署（含明文档）群级
+    // E2EE 门都可用（_doRefresh: storage_mode != 'disabled'）。按 mode
+    // 推导会让明文档默认关闭群门，C2G 发送跳过 per-group 检查直发明文。
+    // 默认镜像生产语义：任何未禁用 storage 的部署（含明文档）群级
+    // E2EE 门都可用（_doRefresh: storage_mode != 'disabled'）。按 mode
+    // 推导会让明文档默认关闭群门，C2G 发送跳过 per-group 检查直发明文。
+    _groupEncryptionAvailable = groupEncryptionAvailable ?? true;
     _consecutiveFailures = 0;
     _nextAttemptAt = null;
     _inFlight = null;
