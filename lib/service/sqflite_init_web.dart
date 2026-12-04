@@ -19,8 +19,11 @@ void initSqfliteFactory() {
   databaseFactory = browserSqliteStorageBridge.factory;
 }
 
-/// Web 平台不支持数据库加密
-bool get isEncryptionSupported => false;
+/// Web 平台不支持数据库加密。
+/// 与 native stub 同名测试缝保持 API 对齐（Web 恒 false）。
+bool? debugIsEncryptionSupportedOverride;
+
+bool get isEncryptionSupported => debugIsEncryptionSupportedOverride ?? false;
 
 /// Web 平台打开数据库（忽略 password 参数）
 ///

@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 import 'package:imboy/config/init.dart';
+import 'package:imboy/service/sqflite_init.dart'
+    show debugIsEncryptionSupportedOverride;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
@@ -47,6 +49,7 @@ class _ResponseAdapter implements HttpClientAdapter {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  debugIsEncryptionSupportedOverride = true;
   const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
   final repo = UserRepoLocal.to;
   Map<String, String> secure = {};

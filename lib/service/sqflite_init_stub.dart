@@ -37,9 +37,15 @@ void initSqfliteFactory() {
 /// - iOS/Android/macOS：支持（sqflite_sqlcipher）
 /// - Windows/Linux：暂不支持（需要 SQLite3MultipleCiphers，Phase 2+）
 /// - Web：不支持
+/// 测试缝：宿主 runners（linux CI）物理上不支持 SQLCipher，而
+/// zero-skip CI 政策禁止测试跳过。需要「加密平台语义」的测试在此
+/// 置 true 以便与 macOS 执行同路径；生产代码永远走 Platform 判定。
+bool? debugIsEncryptionSupportedOverride;
+
 bool get isEncryptionSupported {
   if (kIsWeb) return false;
-  return Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+  return debugIsEncryptionSupportedOverride ??
+      (Platform.isAndroid || Platform.isIOS || Platform.isMacOS);
 }
 
 /// 打开加密数据库
