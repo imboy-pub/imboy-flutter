@@ -11,7 +11,6 @@ import 'dart:async';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:geo_regions/geo_regions.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
@@ -31,6 +30,8 @@ import 'package:imboy/service/cache/region_cache.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/service/geo_regions/geo_regions_host.dart';
 import 'package:imboy/store/repository/user_repo_provider.dart';
+
+import '../../../../secure_storage_test_pin.dart';
 
 class RejectLoginRegistry extends InMemorySharedPreferencesStore {
   RejectLoginRegistry()
@@ -141,11 +142,15 @@ class LocaleRebuildHarnessState extends State<LocaleRebuildHarness> {
 /// timeout. Linux hosts report no encryption support and skip the probe
 /// entirely, so the stub is what keeps both platforms on the same branch.
 void _stubSecureStorage() {
-  final messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
-  messenger.setMockMethodCallHandler(channel, (call) async => null);
-  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  // 复用 test/secure_storage_test_pin.dart 的惰性空存储（read→null、
+  // readAll→空表、写删成功），避免在本文件复制通道名与语义。
+  // unit_test 域的全局 config 有意不装该钉（migration_atomic_failure_test 等
+  // 依赖 MissingPluginException 语义），所以由本套件自行按需安装并在收尾摘除。
+  pinInertSecureStorage();
+  addTearDown(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureStorageChannel, null),
+  );
 }
 
 Future<void> pumpEditorHarness(
