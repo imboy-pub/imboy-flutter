@@ -20,7 +20,7 @@
 801	lib/page/channel/widgets/channel_message_feed.dart
 804	lib/page/channel/widgets/channel_publish_bar.dart
 1807	lib/page/chat/chat/attachment_handler.dart
-2885	lib/page/chat/chat/chat_page.dart
+2891	lib/page/chat/chat/chat_page.dart
 1626	lib/page/chat/chat/chat_provider.dart
 825	lib/page/chat/chat/mixin/chat_event_subscription_manager.dart
 932	lib/page/chat/chat/services/chat_archive_service.dart
