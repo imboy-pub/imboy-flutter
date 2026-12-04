@@ -369,6 +369,35 @@ class E2eeSecretInventory {
           '账号级秘密：持久键经前缀清理，内存副本经 clearMemoryCaches 丢弃；'
           '重登后本设备无 CK，须经跨设备同步协议取回（无本地降级）',
     ),
+    SecretCategory(
+      id: 'account-switch-parked-manifest',
+      keyPrefix: 'account_switch_v1:',
+      storageLocation: 'secure storage',
+      derivation:
+          'AccountSwitchRecovery 停靠清单 marker：'
+          'account_switch_v1:<owner.storageDigest 哈希>（INT-04）',
+      inOsBackup: false,
+      clearedOnLogout: true,
+      clearedOnAccountSwitch: true,
+      note:
+          '停靠会话归属 marker：记录当前停靠桶的 storageDigest，'
+          '误删仅导致重登后全量重停靠',
+    ),
+    SecretCategory(
+      id: 'account-switch-parked-keys',
+      keyPrefix: 'account_switch_keys_v1:',
+      storageLocation: 'secure storage',
+      derivation:
+          'AccountSwitchRecovery 停靠密钥族：'
+          'account_switch_keys_v1:<owner.storageDigest>:<原键>（INT-04），'
+          '键体为切号时暂存的 E2EE 安全存储键值',
+      inOsBackup: false,
+      clearedOnLogout: true,
+      clearedOnAccountSwitch: true,
+      note:
+          '停靠桶本体：换号时暂存的 E2EE 秘密键值对；'
+          '切回原号恢复，删除账号时必须清（C05 盲区补登）',
+    ),
   ];
 
   /// 生成 inventory 文本报告（C05 证据产物；测试断言报告与前缀清单一致）。
