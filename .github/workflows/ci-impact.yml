@@ -1,0 +1,47 @@
+name: CI Impact Analysis
+on:
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
+permissions:
+  contents: read
+concurrency:
+  group: ci-impact-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  impact:
+    name: Conservative change impact report
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Resolve base
+        id: range
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            echo "base=${{ github.event.pull_request.base.sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "base=${{ github.event.before || github.sha }}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Analyze impact (report-only)
+        run: python3 scripts/ci/impact_analysis.py --repo-family flutter --base "${{ steps.range.outputs.base }}" --head "${{ github.sha }}" --output ci-impact.json
+      - name: Publish report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-impact-${{ github.sha }}
+          path: ci-impact.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Summary
+        if: always()
+        run: |
+          if [[ -f ci-impact.json ]]; then
+            echo '### CI impact report' >> "$GITHUB_STEP_SUMMARY"
+            cat ci-impact.json >> "$GITHUB_STEP_SUMMARY"
+          fi
