@@ -28,6 +28,8 @@ jobs:
           else
             echo "base=${{ github.event.before || github.sha }}" >> "$GITHUB_OUTPUT"
           fi
+      - name: Test impact and evidence helpers
+        run: python3 -m unittest discover -s test/ci -p 'test_*.py' -v
       - name: Analyze impact (report-only)
         run: python3 scripts/ci/impact_analysis.py --repo-family flutter --base "${{ steps.range.outputs.base }}" --head "${{ github.sha }}" --output ci-impact.json
       - name: Publish report
