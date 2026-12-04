@@ -4237,6 +4237,26 @@
       "basis": [
         "Package marker so CPython stdlib 'test' does not shadow the repo test/ package for 'python3 -m unittest test.tooling.*'; contains no test declarations and is inert to flutter test."
       ]
+    },
+    "test/ci/test_evidence_gate.py": {
+      "suite": "tooling",
+      "runner": "python-unittest",
+      "source_dependencies": [
+        "scripts/ci/evidence_gate.py"
+      ],
+      "basis": [
+        "#123 follow-up: stdlib unittest for the fail-closed evidence gate; imports scripts/ci/evidence_gate.py and writes only to TemporaryDirectory, no service or device."
+      ]
+    },
+    "test/ci/test_impact_analysis.py": {
+      "suite": "tooling",
+      "runner": "python-unittest",
+      "source_dependencies": [
+        "scripts/ci/impact_analysis.py"
+      ],
+      "basis": [
+        "#123 follow-up: stdlib unittest for path-scope classification; imports scripts/ci/impact_analysis.py only and performs no I/O beyond module load."
+      ]
     }
   },
   "profiles": {

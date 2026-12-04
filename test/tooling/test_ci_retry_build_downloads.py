@@ -113,8 +113,34 @@ GIT_CURL18_EOF_ERROR = '\n'.join([
     'fatal: early EOF',
     'fatal: fetch-pack: invalid index-pack output',
 ])
+# 2026-12-04 PR #121 macos sqlite-ffi：gitee 先 DNS 失败两轮，第三轮 clone 卡到
+# recv 超时并留下截断字节数——与 reset 同属传输截断，必须落在同一重试预算内。
+GIT_RECV_TIMEOUT_ERROR = '\n'.join([
+    'Git error. Command: `git clone --mirror '
+    'https://gitee.com/imboy-tripartite-deps/feedback.git /tmp/pub-git-fixture`',
+    'error: RPC failed; curl 56 Recv failure: Operation timed out',
+    'error: 1965 bytes of body are still expected',
+    'fetch-pack: unexpected disconnect while reading sideband packet',
+    'fatal: early EOF',
+    'fatal: fetch-pack: invalid index-pack output',
+])
+# 2026-12-04 PR #124：pub 的 git clone 在建连阶段就被 reset/超时时，只有
+# `fatal: unable to access ...` 一行，没有 pack 截断的字节数/Early EOF；
+# 同属可自愈的传输中断，必须落在同一重试预算内。
+GIT_ACCESS_RECV_ERROR = '\n'.join([
+    'Git error. Command: `git clone --mirror -- '
+    'https://gitee.com/imboy-tripartite-deps/flutter_wechat_picker_library.git '
+    '/tmp/pub-cache/_temp/fixture`',
+    'stdout: ',
+    "stderr: Cloning into bare repository '/tmp/pub-cache/_temp/fixture'...",
+    "fatal: unable to access 'https://gitee.com/imboy-tripartite-deps/"
+    "flutter_wechat_picker_library.git/': Recv failure: Connection reset by peer",
+    'exit code: 128',
+    'Failed to update packages.',
+])
 GIT_TRANSPORT_ERRORS = (GIT_DNS_ERROR, GIT_TLS_ERROR, GIT_OPENSSL_TLS_ERROR,
-                        GIT_EOF_ERROR, GIT_CURL18_EOF_ERROR)
+                        GIT_EOF_ERROR, GIT_CURL18_EOF_ERROR, GIT_RECV_TIMEOUT_ERROR,
+                        GIT_ACCESS_RECV_ERROR)
 COMMAND = r'''#!/usr/bin/env python3
 import json
 import os
@@ -459,6 +485,8 @@ class BuildDownloadRetryTest(unittest.TestCase):
                 'error:0A000126:SSL routines::unexpected eof while reading',
                 'error:0A000086:SSL routines::certificate verify failed'),
             "fatal: could not read Username for 'https://gitee.com': terminal prompts disabled",
+            "fatal: unable to access 'https://gitee.com/imboy-tripartite-deps/"
+            "fixture.git/': The requested URL returned error: 403",
             'Could not resolve dependencies: incompatible package versions',
         ):
             with self.subTest(error=error):
@@ -507,6 +535,11 @@ class BuildDownloadRetryTest(unittest.TestCase):
             GIT_CURL18_EOF_ERROR.replace(
                 'transfer closed with outstanding read data remaining',
                 'SSL certificate verification failed'),
+            # A recv timeout without the truncated-body evidence is a different
+            # (unobserved) failure class, as is a different curl code.
+            GIT_RECV_TIMEOUT_ERROR.replace(
+                'error: 1965 bytes of body are still expected', ''),
+            GIT_RECV_TIMEOUT_ERROR.replace('curl 56', 'curl 28'),
         ])
         for error in errors:
             with self.subTest(error=error):
