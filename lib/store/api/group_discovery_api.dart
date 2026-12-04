@@ -6,6 +6,7 @@ import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/component/ui/app_loading.dart';
 import 'package:imboy/config/const.dart';
+import 'package:imboy/i18n/strings.g.dart';
 
 /// 群组发现 API Provider
 final groupDiscoveryApiProvider = Provider<GroupDiscoveryApi>((ref) {
@@ -69,6 +70,10 @@ class GroupDiscoveryApi extends HttpClient {
       ),
     );
     iPrint("> on GroupDiscoveryApi $path resp: ${resp.payload.toString()}");
+    if (resp.degraded) {
+      AppLoading.showError(t.common.errorServerDown);
+      return null;
+    }
     if (!resp.ok) {
       // fail-open 改造：页面层（group_discovery_provider）无 catch 分支，
       // 不能抛异常；透出后端错误消息，null 返回驱动页面 error 态。

@@ -9,6 +9,14 @@ class IMBoyHttpResponse {
   late String msg;
   dynamic payload;
 
+  /// Transport and envelope metadata remain separate from business payloads.
+  int? httpStatus;
+  int? businessCode;
+  int? retryAfterMs;
+  Map<String, dynamic> metadata = const {};
+
+  bool get degraded => metadata['degraded'] == true;
+
   HttpException? error;
 
   // IMBoyHttpResponse._internal({this.ok = false});

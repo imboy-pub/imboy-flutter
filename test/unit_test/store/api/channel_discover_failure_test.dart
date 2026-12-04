@@ -8,6 +8,7 @@ import 'package:imboy/component/http/http_exceptions.dart' as errors;
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/api/channel_api.dart';
 import 'package:imboy/store/model/channel_model.dart';
+import 'package:imboy/i18n/strings.g.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Adapter implements HttpClientAdapter {
@@ -109,7 +110,7 @@ void main() {
         throwsA(
           isA<errors.BadRequestException>()
               .having((e) => e.code, 'code', 503)
-              .having((e) => e.message, 'message', 'synthetic unavailable'),
+              .having((e) => e.message, 'message', t.common.errorServerDown),
         ),
       );
       expect(adapter.requests.single.path, path);
@@ -121,6 +122,25 @@ void main() {
       );
       imboy.HttpClient.adapterForTest = adapter;
       expect(await _load(ChannelApi(), search), isEmpty);
+      expect(adapter.requests.single.path, path);
+    });
+
+    test('$endpoint reports degraded empty data as temporarily unavailable', () async {
+      final adapter = _Adapter(
+        body:
+            '{"code":0,"msg":"success","payload":{"list":[],"total":0},'
+            '"meta":{"degraded":true,"feature":"channel_discovery",'
+            '"reason":"circuit_open","source":"empty","retry_after_ms":5000}}',
+      );
+      imboy.HttpClient.adapterForTest = adapter;
+      await expectLater(
+        _load(ChannelApi(), search),
+        throwsA(
+          isA<errors.BadServiceException>()
+              .having((e) => e.code, 'code', 503)
+              .having((e) => e.message, 'message', t.common.errorServerDown),
+        ),
+      );
       expect(adapter.requests.single.path, path);
     });
 
@@ -162,4 +182,50 @@ void main() {
       expect(adapter.requests.single.path, path);
     });
   }
+
+  test(
+    'categories distinguishes a degraded empty list from a normal empty list',
+    () async {
+      imboy.HttpClient.adapterForTest = _Adapter(
+        body: '{"code":0,"payload":{"list":[]}}',
+      );
+      expect(await ChannelApi().channelCategories(), isEmpty);
+
+      final degraded = _Adapter(
+        body:
+            '{"code":0,"payload":{"list":[]},"meta":'
+            '{"degraded":true,"feature":"channel_discovery","retry_after_ms":5000}}',
+      );
+      imboy.HttpClient.adapterForTest = degraded;
+      await expectLater(
+        ChannelApi().channelCategories(),
+        throwsA(
+          isA<errors.BadServiceException>().having(
+            (e) => e.message,
+            'message',
+            t.common.errorServerDown,
+          ),
+        ),
+      );
+      expect(degraded.requests.single.path, '/api/v1/channels/categories');
+    },
+  );
+
+  test(
+    'categories preserves HTTP failures for the existing page catch',
+    () async {
+      imboy.HttpClient.adapterForTest = _Adapter(
+        statusCode: 503,
+        body: '{"code":1,"msg":"service_unavailable","payload":{}}',
+      );
+      await expectLater(
+        ChannelApi().channelCategories(),
+        throwsA(
+          isA<errors.BadRequestException>()
+              .having((e) => e.code, 'code', 503)
+              .having((e) => e.message, 'message', t.common.errorServerDown),
+        ),
+      );
+    },
+  );
 }

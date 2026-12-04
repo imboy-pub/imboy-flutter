@@ -7,9 +7,14 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:imboy/component/ui/app_loading.dart';
+import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/service/events/events.dart';
 import 'package:imboy/service/protocol/imboy_frame.dart';
 import 'package:imboy/service/websocket.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -17,12 +22,15 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 /// 捕获所有写入的数据
 class _CapturingSink implements WebSocketSink {
   final List<dynamic> sent = [];
+  int closeCalls = 0;
 
   @override
   void add(dynamic data) => sent.add(data);
 
   @override
-  Future<dynamic> close([int? closeCode, String? closeReason]) async => null;
+  Future<dynamic> close([int? closeCode, String? closeReason]) async {
+    closeCalls++;
+  }
 
   @override
   Future<dynamic> get done => Future.value();
@@ -78,6 +86,62 @@ void main() {
       svc.framingForTest = FramingMode.none;
       WebSocketService.resetForTest();
     });
+
+    for (final action in ['rate_limited', 'service_unavailable']) {
+      for (final binary in [false, true]) {
+        testWidgets(
+          '$action ${binary ? 'v2' : 'JSON'} notice preserves connection and pending sends',
+          (tester) async {
+            final removed = <RemoveFromRetryQueueRequestedEvent>[];
+            final subscription =
+                AppEventBus.on<RemoveFromRetryQueueRequestedEvent>().listen(
+                  removed.add,
+                );
+            addTearDown(subscription.cancel);
+            await tester.pumpWidget(
+              MaterialApp(builder: AppLoading.init(), home: const Scaffold()),
+            );
+            svc.statusForTest = SocketStatus.connected;
+            final json = jsonEncode({
+              'id': '',
+              'type': 'S2C',
+              'action': action,
+              'payload': {'reason': 'synthetic server notice'},
+              'server_ts': 1764806400000,
+            });
+            svc.handleInboundForTest(
+              binary
+                  ? ImboyFrame.encode(
+                      type: FrameType.msgS2C,
+                      flags: 0,
+                      payload: Uint8List.fromList(utf8.encode(json)),
+                    )
+                  : json,
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 300));
+            expect(
+              find.text(
+                action == 'rate_limited'
+                    ? t.common.throttleWarning
+                    : t.common.errorServerDown,
+              ),
+              findsOneWidget,
+            );
+            expect(svc.status, SocketStatus.connected);
+            expect(fake._sink.closeCalls, 0);
+            expect(fake._sink.sent, isEmpty);
+            expect(
+              removed,
+              isEmpty,
+              reason: 'An uncorrelated notice cannot settle any pending send.',
+            );
+            await tester.pump(const Duration(seconds: 4));
+            await tester.pumpAndSettle();
+          },
+        );
+      }
+    }
 
     test('C2C JSON 消息编码为 v2 frame (magic IB, type msgC2C)', () {
       const json =
