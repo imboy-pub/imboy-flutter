@@ -13,6 +13,7 @@ import 'generated_product_features.dart';
 import 'feature_scope.dart';
 import 'app_feature_registry.dart';
 import 'scoped_preference_writer.dart';
+import 'journal_message_contract.dart';
 
 // W04.d：合同能力门判定（create_receipt_contract_enabled）。
 import 'package:imboy/service/creation_receipt/creation_receipt_contract.dart';
@@ -49,6 +50,9 @@ class AppManifest {
   /// W07.c（C2 清单 cursor 协议）合同。缺失折叠空 map（未启用）。
   final Map<String, dynamic> listContracts;
 
+  /// Optional, versioned message protocol. Missing or malformed means disabled.
+  final Map<String, dynamic> messageContracts;
+
   const AppManifest({
     required this.manifestHash,
     required this.manifestSchemaVersion,
@@ -62,7 +66,11 @@ class AppManifest {
     this.groupContracts = const {},
     this.channelContracts = const {},
     this.listContracts = const {},
+    this.messageContracts = const {},
   });
+
+  JournalMessageContract? get journalC2cTextContract =>
+      JournalMessageContract.fromMap(messageContracts);
 
   /// 群创建受理合同（`group_contracts.create_request_id`）：恰为整数 1
   /// 才启用；缺失/true/"1"/2 均不启用（J27.d/e 精度）。
@@ -115,6 +123,9 @@ class AppManifest {
       listContracts: raw['list_contracts'] is Map
           ? Map<String, dynamic>.from(raw['list_contracts'] as Map)
           : const {},
+      messageContracts: raw['message_contracts'] is Map
+          ? Map<String, dynamic>.from(raw['message_contracts'] as Map)
+          : const {},
       channelContracts: raw['channel_contracts'] is Map
           ? Map<String, dynamic>.from(raw['channel_contracts'] as Map)
           : const {},
@@ -134,6 +145,7 @@ class AppManifest {
     'generated_at': generatedAt,
     'group_contracts': groupContracts,
     'list_contracts': listContracts,
+    'message_contracts': messageContracts,
     'channel_contracts': channelContracts,
   };
 
@@ -176,6 +188,22 @@ class AppManifestService {
     _checkScope();
     return _cache;
   }
+
+  /// Resolve the scoped contract only when creating a new message. Retrying
+  /// a persisted draft must use its stored ID instead of calling this method.
+  static String newTextMessageId(
+    String candidate, {
+    required String type,
+    required bool burnEnabled,
+    required bool isQuote,
+  }) =>
+      manifest?.journalC2cTextContract?.newTextMessageId(
+        candidate,
+        type: type,
+        burnEnabled: burnEnabled,
+        isQuote: isQuote,
+      ) ??
+      candidate;
 
   static void _checkScope() {
     if (_scope == FeatureScope.key && _epoch == FeatureScope.epoch) return;
