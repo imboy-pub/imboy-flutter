@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:geo_regions/geo_regions.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
@@ -133,6 +134,20 @@ class LocaleRebuildHarnessState extends State<LocaleRebuildHarness> {
 /// [editorBuilder] 构造的 SetRegionPage。fixture provider 默认注入；
 /// [useProductionProvider] 走生产 Notifier（缓存损坏负例用真实资产回源）。
 /// 不依赖 rootBundle/缓存回填；真实资产加载由 AT-MF06 集成验收覆盖。
+/// Host widget tests have no keychain. The login path probes parked
+/// deployments through flutter_secure_storage (`hasParkedAccount`); with no
+/// channel handler on macOS the call never answers, and because `testWidgets`
+/// runs in fake async the await never resolves — the suite hangs until its
+/// timeout. Linux hosts report no encryption support and skip the probe
+/// entirely, so the stub is what keeps both platforms on the same branch.
+void _stubSecureStorage() {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+  messenger.setMockMethodCallHandler(channel, (call) async => null);
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+}
+
 Future<void> pumpEditorHarness(
   WidgetTester tester, {
   required SetRegionPage Function() editorBuilder,
@@ -144,6 +159,7 @@ Future<void> pumpEditorHarness(
   bool rejectLegacyProvider = false,
   bool noCurrentAccount = false,
 }) async {
+  _stubSecureStorage();
   // 前一测试可能仍停留在递归子页面。显式卸载 Navigator 和
   // autoDispose Provider，避免第二、第三个 Widget 测试复用旧状态。
   await tester.pumpWidget(const SizedBox.shrink());
