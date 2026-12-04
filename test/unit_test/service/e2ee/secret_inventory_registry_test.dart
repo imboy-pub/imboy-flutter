@@ -50,8 +50,9 @@ void main() {
     // E2EE 收藏 CK 版本链（CollectKeychain，PLAN 2026-10-24 §6）
     '_kCollectKeychainStorageKey': const {'prefix': 'collect_ck_'},
     // 跨账号切换停靠清单 marker（AccountSwitchRecovery，INT-04；
-    // manifestKey(owner.uid) => account_switch_v1:<digest 哈希>）
-    'manifestKey(owner.uid': const {'prefix': 'account_switch_v1:'},
+    // manifestKey(owner.uid) => account_switch_v1:<digest 哈希>）。
+    // 按 owner 定向清理，不进全局 purgeAll 前缀集（避免跨号误删）。
+    'manifestKey(owner.uid': const {'exempt': 'account_switch_v1:'},
     '_tokenKey': const {'exempt': 'secure_token'},
     '_refreshTokenKey': const {'exempt': 'secure_refresh_token'},
     'oaLoginAttemptKey': const {'exempt': 'oa_inbound_login_attempt'},
