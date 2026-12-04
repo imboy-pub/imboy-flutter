@@ -65,13 +65,8 @@ extension NativeAccountSwitch on UserRepoLocal {
     return true;
   }
 
-  Future<bool> switchAccount() async {
-    if (!isEncryptionSupported ||
-        _pendingAuthTransitions > 0 ||
-        _isClearingAccountData ||
-        currentUid.isEmpty) {
-      return false;
-    }
+  LoginAccountIdentity? _switchableIdentity() {
+    if (!isEncryptionSupported) return null;
     final owner = AccountLocalTaskOwner.capture();
     final identity = LoginAccountIdentity.fromJson(
       StorageService.getMap(
@@ -82,9 +77,54 @@ extension NativeAccountSwitch on UserRepoLocal {
         identity.uid != owner.uid ||
         identity.environment != owner.environment ||
         identity.endpoint != owner.endpoint) {
+      return null;
+    }
+    return identity;
+  }
+
+  Future<bool> switchAccount() async {
+    if (_pendingAuthTransitions > 0 ||
+        _isClearingAccountData ||
+        currentUid.isEmpty) {
       return false;
     }
+    final identity = _switchableIdentity();
+    if (identity == null) return false;
     LoginAccountHistoryService().requireIndependentStorage(identity);
+    return _parkCurrentAccount(identity);
+  }
+
+  /// Revoke the active session, making local recovery material available only
+  /// after the same native owner authenticates again.
+  Future<bool> requireReauthentication({
+    required int expectedGeneration,
+  }) async {
+    if (!isCurrentSession(expectedGeneration) ||
+        isAuthTransitioning ||
+        _isClearingAccountData ||
+        _isSwitchingEnvironment ||
+        !isLoggedIn) {
+      return false;
+    }
+    final identity = kIsWeb ? null : _switchableIdentity();
+    if (identity == null) {
+      return quitLogin(expectedGeneration: expectedGeneration);
+    }
+    try {
+      LoginAccountHistoryService().requireIndependentStorage(identity);
+    } catch (error) {
+      if (error is! LoginAccountIdentityUnavailableException &&
+          error is! LoginAccountSharedDataException &&
+          error is! AccountLocalDataOwnershipException) {
+        rethrow;
+      }
+      return quitLogin(expectedGeneration: expectedGeneration);
+    }
+    return _parkCurrentAccount(identity);
+  }
+
+  Future<bool> _parkCurrentAccount(LoginAccountIdentity identity) async {
+    final owner = AccountLocalTaskOwner.capture();
     final tasks = AccountLocalTaskRegistry.instance.beginCleanup(owner);
     _isClearingAccountData = true;
     _sessionGeneration++;

@@ -2,8 +2,8 @@
 ///
 /// 企业 content 端点只签发 `{url (S3 presigned GET), expires_at, sha256,
 /// size, content_type}`；字节一律无凭据直取（不发 JWT/Cookie）；
-/// 完整性锚定服务端 sha256+size；任意 S3 4xx（含 Garage 过期 400 "Date
-/// is too old"）→ 重新 mint 一次（服务端重验 ACL）。
+/// 完整性锚定服务端 sha256+size；可恢复的 S3 GET 4xx（含 Garage 过期 400
+/// "Date is too old"）→ 重新 mint 一次；404 对象不存在不重签。
 library;
 
 import 'dart:convert';
@@ -203,12 +203,27 @@ void main() {
         assetId,
         workspaceId: wsId,
       );
-      // GAP-1：任意 4xx = URL 失效 → 立即重新 mint（共 2 次）→ 第二次成功。
+      // GAP-1：Garage 400 属于签名失效 → 重新 mint 一次（共 2 次）→ 第二次成功。
       expect(grant.grantCalls, 2);
       expect(s3.fetches, 2);
       expect(content.bytes, bytes);
     },
   );
+
+  test('S3 404 means object missing and does not re-mint', () async {
+    final grant = _GrantAdapter([
+      grantPayload([1]),
+    ]);
+    final s3 = _S3Adapter([404], <int>[]);
+    HttpClient.adapterForTest = grant;
+    S3DirectHttp.adapterOverride = s3;
+    await expectLater(
+      CsApi().fetchAssetContent(orgId, assetId, workspaceId: wsId),
+      throwsA(isA<EnterpriseApiException>().having((e) => e.code, 'code', 404)),
+    );
+    expect(grant.grantCalls, 1);
+    expect(s3.fetches, 1);
+  });
 
   test(
     'persistent 4xx after re-mint surfaces the enterprise error contract',

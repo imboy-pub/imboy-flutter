@@ -434,8 +434,8 @@ class CsApi extends HttpClient {
           maxBytes: 25 * 1024 * 1024,
         );
       } on S3DirectHttpException catch (e) {
-        // 403/410（签名过期/撤权）→ 重新 mint 一次（服务端重验 ACL）；
-        // 撤权仍拒/其他状态 → 按企业错误合同抛出。
+        // 可恢复的签名失效 4xx（含 Garage 400）→ 重新 mint 一次并重验 ACL；
+        // 404 对象不存在不重签；撤权仍拒/其他状态按企业错误合同抛出。
         if (attempt == 1 || !e.isUrlInvalid) {
           throw _assetDownloadException(e.statusCode);
         }

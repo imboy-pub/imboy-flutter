@@ -14,13 +14,16 @@ library;
 
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
 
-import 'package:imboy/config/const.dart' show Keys;
+import 'package:imboy/component/http/http_client.dart' as imboy_http;
+import 'package:imboy/config/const.dart' show API, Keys;
+import 'package:imboy/config/init.dart' as app;
 import 'package:imboy/service/e2ee/crypto_store.dart';
 import 'package:imboy/service/e2ee/vodozemac_session_config.dart';
 import 'package:imboy/service/olm_session_service.dart';
@@ -28,6 +31,27 @@ import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 
 import '../../vodozemac_native_lib.dart';
+
+class _IdentityTransport implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    expect(options.path, endsWith(API.olmReportIdentity));
+    return ResponseBody.fromString(
+      '{"code":0,"payload":{}}',
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -73,12 +97,15 @@ void main() {
     await StorageService.init();
     // _loadSession 的 requireCurrent() 账号归属守卫要求非空当前账号
     await StorageService.to.setString(Keys.currentUid, '100');
+    app.deviceId = 'a-1';
 
     const storageChannel = MethodChannel(
       'plugins.it_nomads.com/flutter_secure_storage',
     );
     final secureStore = <String, String>{};
     secureStore['olm_pickle_key'] = base64.encode(pickleKey);
+    secureStore['secure_token'] =
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjQxMDI0NDQ4MDB9.sig';
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(storageChannel, (call) async {
           final args = call.arguments as Map?;
@@ -100,6 +127,7 @@ void main() {
   });
 
   setUp(() async {
+    imboy_http.HttpClient.adapterForTest = _IdentityTransport();
     OlmSessionService.to.resetForTest();
     OlmSessionService.debugMarkVodReady();
     db = await databaseFactory.openDatabase(inMemoryDatabasePath);
@@ -110,6 +138,7 @@ void main() {
   });
 
   tearDown(() async {
+    imboy_http.HttpClient.adapterForTest = null;
     SqliteService.setDbForTest(null);
     await db.close();
     OlmSessionService.to.resetForTest();

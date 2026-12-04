@@ -69,17 +69,31 @@ void main() {
     });
 
     Future<void> open(WidgetTester tester) async {
-      await tester.scrollUntilVisible(
-        find.text(t.account.logOut),
-        220,
-        scrollable: find
-            .descendant(
-              of: find.byType(SettingPage),
-              matching: find.byType(Scrollable),
-            )
-            .first,
+      final logOut = find.text(t.account.logOut);
+      final scrollable = find
+          .descendant(
+            of: find.byType(SettingPage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+
+      // scrollUntilVisible 只在 finder「找不到」时才滚；设置页是常驻构建的
+      // SingleChildScrollView，磁贴一开始就能匹配到、只是落在视口外，于是它
+      // 一次都不滚。CI 的 macOS 字体度量让磁贴比画布底边低几像素（实测
+      // y=1225 / 画布 1200），tap 便打在树外、对话框没弹出，后续 tap("确认")
+      // 报「Found 0 widgets」。先 ensureVisible 真正把它推进视口。
+      // 若日后改成惰性构建的列表，磁贴可能尚未构建，先滚出来再 ensureVisible。
+      if (logOut.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(logOut, 220, scrollable: scrollable);
+      }
+      await tester.ensureVisible(logOut);
+      await tester.pumpAndSettle();
+      expect(
+        logOut.hitTestable(),
+        findsOneWidget,
+        reason: '退出登录 磁贴必须可命中，否则说明它仍在视口外或已被遮挡',
       );
-      await tester.tap(find.text(t.account.logOut));
+      await tester.tap(logOut);
       await tester.pumpAndSettle();
     }
 

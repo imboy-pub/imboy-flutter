@@ -115,7 +115,7 @@ class UserApi extends HttpClient {
 
     if (!current()) return '';
     if (strEmpty(refreshToken)) {
-      await repo.quitLogin(expectedGeneration: generation);
+      await repo.requireReauthentication(expectedGeneration: generation);
       if (repo.isLoggedOutAfter(generation) &&
           currentEnv == environment &&
           Env().apiBaseUrl == endpoint) {
@@ -172,7 +172,11 @@ class UserApi extends HttpClient {
       final newToken = resp.payload?['token'] as String? ?? '';
       if (flight.checkNewToken && strEmpty(newToken)) {
         if (!current()) return '';
-        await repo.quitLogin(expectedGeneration: generation);
+        if (resp.code == ErrorCode.LOGIN_ELSEWHERE) {
+          await repo.quitLogin(expectedGeneration: generation);
+        } else {
+          await repo.requireReauthentication(expectedGeneration: generation);
+        }
         if (repo.isLoggedOutAfter(generation) &&
             currentEnv == environment &&
             Env().apiBaseUrl == endpoint) {

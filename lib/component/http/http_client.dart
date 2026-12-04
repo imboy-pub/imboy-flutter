@@ -480,8 +480,9 @@ class HttpClient {
     _loginExpiredGeneration = generation;
 
     try {
-      // 执行登出操作
-      await UserRepoLocal.to.quitLogin(expectedGeneration: generation);
+      await UserRepoLocal.to.requireReauthentication(
+        expectedGeneration: generation,
+      );
 
       // 获取当前 context（用于显示 SnackBar）
       final context = navigatorKey.currentState?.overlay?.context;
@@ -558,7 +559,13 @@ class HttpClient {
         UserRepoLocal.to.isClearingSession) {
       return;
     }
-    await UserRepoLocal.to.quitLogin(expectedGeneration: generation);
+    if (resp.code == ErrorCode.LOGIN_ELSEWHERE) {
+      await UserRepoLocal.to.quitLogin(expectedGeneration: generation);
+    } else {
+      await UserRepoLocal.to.requireReauthentication(
+        expectedGeneration: generation,
+      );
+    }
     if (UserRepoLocal.to.isLoggedOutAfter(generation)) {
       _notifyAuthExpired(reason: 'api_relogin_required');
     }

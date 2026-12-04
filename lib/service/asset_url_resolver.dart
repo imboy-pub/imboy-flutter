@@ -449,15 +449,17 @@ class S3DirectHttp {
 /// 直连获取的非 2xx 状态。
 ///
 /// B4 Garage 实桶探针修正（GAP-1）：过期 presigned URL 返回 **400 "Date
-/// is too old"**（非 AWS 式 403）→ 任意 4xx（400/403/404/410…）都视为
-/// URL 失效 → 立即重新 mint（服务端重验 ACL）→ 按需恢复；不逐码匹配。
+/// is too old"**（非 AWS 式 403）→ 下载 URL 的可恢复 4xx（400/403/410…）
+/// 视为 URL 失效并重新 mint；404 表示对象不存在/已删除，不重签。
 class S3DirectHttpException implements Exception {
   const S3DirectHttpException(this.statusCode);
 
   final int statusCode;
 
-  /// URL 失效族：任意 4xx（签名过期 400/拒绝 403/缺失 404/过期 410 等）。
-  bool get isUrlInvalid => statusCode >= 400 && statusCode < 500;
+  /// URL 失效族：400（签名过期）、403（拒绝/撤权）、410（过期等）。
+  /// 404 表示对象不存在或已删除，重签不会使对象恢复。
+  bool get isUrlInvalid =>
+      statusCode >= 400 && statusCode < 500 && statusCode != 404;
 
   @override
   String toString() => 'S3DirectHttpException($statusCode)';

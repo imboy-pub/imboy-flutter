@@ -180,7 +180,7 @@ void main() {
     () => databaseRoot,
     requests,
   );
-  test('verified account switches retain only owner-bound upload materials', () async {
+  test('verified account switches restore owner-bound upload and Olm identity', () async {
     final priorEnv = currentEnv;
     currentEnv = 'local';
     addTearDown(() => currentEnv = priorEnv);
@@ -212,12 +212,16 @@ void main() {
     final a = SecureUploadKeyStore();
     await a.write('same-task', {'content_key': 'A key'});
     secure['db_cipher_key_1001'] = 'A db';
+    secure['olm_pickle_key'] = 'A pickle key';
+    secure['olm_account_pickle'] = 'A account pickle';
     secure['olm_session_current'] = 'A session';
     secure[Keys.uploadKey] = 'A grant';
     expect(await repo.switchAccount(), isTrue);
     expect(secure.containsKey('secure_token'), isFalse);
     expect(secure.containsKey('secure_refresh_token'), isFalse);
     expect(secure.containsKey('olm_session_current'), isFalse);
+    expect(secure.containsKey('olm_pickle_key'), isFalse);
+    expect(secure.containsKey('olm_account_pickle'), isFalse);
     expect(secure.containsKey(Keys.uploadKey), isFalse);
     expect(secure.containsKey('db_cipher_key_1001'), isFalse);
     expect(await bytes.exists(), isFalse);
@@ -231,6 +235,7 @@ void main() {
       throwsStateError,
     );
     await authenticate('2002');
+    expect(secure.containsKey('olm_account_pickle'), isFalse);
     expect(await SecureUploadKeyStore().read('same-task'), isNull);
     await expectLater(a.read('same-task'), throwsStateError);
     expect(await bytes.exists(), isFalse);
@@ -242,12 +247,17 @@ void main() {
       'content_key': 'A key',
     });
     expect(secure['db_cipher_key_1001'], 'A db');
+    expect(secure['olm_pickle_key'], 'A pickle key');
+    expect(secure['olm_account_pickle'], 'A account pickle');
+    expect(secure.containsKey('olm_session_current'), isFalse);
     expect(await bytes.readAsString(), 'synthetic A bytes');
     expect(await repo.quitLogin(), isTrue);
     expect(await bytes.exists(), isFalse);
     await authenticate('1001');
     expect(await SecureUploadKeyStore().read('same-task'), isNull);
     expect(secure.containsKey('db_cipher_key_1001'), isFalse);
+    expect(secure.containsKey('olm_pickle_key'), isFalse);
+    expect(secure.containsKey('olm_account_pickle'), isFalse);
     expect(
       await AccountSwitchRecovery.parkedCache(cache, owner).exists(),
       isFalse,
@@ -545,6 +555,63 @@ void main() {
       expect(secure['secure_token'], 'new-session-token');
     },
   );
+  test(
+    'auth expiry restores the same native account Olm and upload state',
+    () async {
+      final priorEnv = currentEnv;
+      currentEnv = 'local';
+      addTearDown(() => currentEnv = priorEnv);
+      SqliteService.setDbUnavailableForTest();
+      final profile = payload();
+      final tokenExpiry = base64Url
+          .encode(utf8.encode('{"exp":4102444800}'))
+          .replaceAll('=', '');
+      profile['token'] = 'e30.$tokenExpiry.signature';
+      await LoginAccountHistoryService().rememberLogin(
+        account: '1001',
+        profile: profile,
+        environment: currentEnv,
+        endpoint: Env().apiBaseUrl,
+        storageWasUnusedAtStartup: true,
+      );
+      expect(await repo.loginAfter('1001', profile), isTrue);
+      final oldGeneration = repo.sessionGeneration;
+      secure['olm_account_pickle'] = 'synthetic account pickle';
+      secure['olm_pickle_key'] = 'synthetic pickle key';
+      await SecureUploadKeyStore().write('paused', {'content_key': 'fixture'});
+      transport = () async => ResponseBody.fromString(
+        '{"code":401,"msg":"synthetic expired"}',
+        200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+      var notifications = 0;
+      HttpClient.onAuthExpired = () => notifications++;
+      final client = HttpClient(
+        options: BaseOptions(baseUrl: 'http://127.0.0.1'),
+      );
+      expect((await client.get('/synthetic-protected')).code, 401);
+      expect(repo.isLoggedOutAfter(oldGeneration), isTrue);
+      expect(secure['secure_token'], isNull);
+      expect(secure['secure_refresh_token'], isNull);
+      expect(secure['olm_account_pickle'], isNull);
+      expect(secure['olm_pickle_key'], isNull);
+      expect(notifications, 1);
+
+      expect(await repo.loginAfter('1001', profile), isTrue);
+      expect(
+        await repo.requireReauthentication(expectedGeneration: oldGeneration),
+        isFalse,
+      );
+      expect(secure['olm_account_pickle'], 'synthetic account pickle');
+      expect(secure['olm_pickle_key'], 'synthetic pickle key');
+      expect(await SecureUploadKeyStore().read('paused'), {
+        'content_key': 'fixture',
+      });
+    },
+  );
+
   test('auth expiry still notifies when secret purge needs recovery', () async {
     await StorageService.to.setString(Keys.currentUid, '1001');
     final part = base64Url

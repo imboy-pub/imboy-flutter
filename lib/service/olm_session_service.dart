@@ -45,7 +45,13 @@ const int _otkTargetCount = 50;
 const String _pickleKeyStorageKey = 'olm_pickle_key';
 
 /// Account pickle 存储键（每设备一份长期身份）
-const String _accountPickleStorageKey = 'olm_account_pickle';
+const String olmAccountPickleStorageKey = 'olm_account_pickle';
+
+/// Complete native identity to retain during a verified account switch.
+const olmIdentityStorageKeys = {
+  _pickleKeyStorageKey,
+  olmAccountPickleStorageKey,
+};
 
 /// fallback key 上次轮换时刻（epoch ms）的存储键。
 /// 与 account pickle 同放 SecureStorage，保持 Olm 状态存储一致。
@@ -54,6 +60,13 @@ const String _lastFallbackRotationKey = 'olm_fallback_rotated_at';
 /// Session pickle 存储键前缀：`olm_session_<peerUid>:<peerDeviceId>`
 const String _sessionPicklePrefix = 'olm_session_';
 const String _sessionInvalidatedPrefix = 'olm_session_invalidated_';
+
+typedef _OlmIdentityScope = ({
+  AuthSessionScope session,
+  AccountLocalTaskOwner owner,
+  String did,
+  int keyGeneration,
+});
 
 /// Olm（X3DH + Double Ratchet）单聊 E2EE 服务。
 ///
@@ -99,6 +112,7 @@ class OlmSessionService {
   /// Account 操作串行锁（identity 上报、OTK 补传等）
   final Lock _accountLock = Lock();
   final Lock _accountLoadLock = Lock();
+  (_OlmIdentityScope, vod.Account)? _acceptedOutboundIdentity;
 
   /// S2.3: 事务性密码存储（SQLCipher DB）。懒加载，DB 不可用时回退 SecureStorage。
   CryptoStore? _cryptoStore;
@@ -116,6 +130,7 @@ class OlmSessionService {
   void debugResetAccountCache() {
     _account = null;
     _accountCreatedThisLoad = false;
+    _acceptedOutboundIdentity = null;
   }
 
   /// 测试专用（AC-16 原子性观测）：内存中是否驻留着该对端的 Session 缓存。
@@ -132,7 +147,7 @@ class OlmSessionService {
       final session = authSessionReader.current;
       if (session.uid.isEmpty || session.transitioning) return null;
     }
-    final guard = _captureWebSessionGuard();
+    final guard = _captureSessionGuard();
     guard();
     // 登出旁路防御：底层 DB 已被关闭（purgeAll/迁移回滚）而本缓存未清时，
     // 丢弃缓存让下次访问走 SqliteService.to.db 的 isOpen 自动重开——
@@ -167,23 +182,25 @@ class OlmSessionService {
   final _pickleKeyLock = Lock();
   (AccountLocalTaskOwner, int, String)? _webOlmOwner;
 
-  void Function() _captureWebSessionGuard([AuthSessionScope? expected]) {
-    if (!kIsWeb) return () {};
+  _OlmIdentityScope _identityScope([AuthSessionScope? expected]) {
     final session = expected ?? authSessionReader.current;
-    final owner = AccountLocalTaskOwner.capture(uid: session.uid);
-    final instance = deviceId;
-    final storage = StorageSecureService.to;
-    final generation = storage.e2eeKeyGeneration;
+    return (
+      session: session,
+      owner: AccountLocalTaskOwner.capture(uid: session.uid),
+      did: deviceId,
+      keyGeneration: StorageSecureService.to.e2eeKeyGeneration,
+    );
+  }
+
+  void Function() _captureSessionGuard([AuthSessionScope? expected]) {
+    final captured = _identityScope(expected);
     return () {
-      if (instance.isEmpty ||
-          instance != deviceId ||
-          !authSessionReader.isCurrent(session) ||
-          authSessionReader.transitionFailed ||
-          owner != AccountLocalTaskOwner.capture() ||
-          generation != storage.e2eeKeyGeneration) {
-        throw StateError('Web Olm session changed');
+      if (_identityScope() != captured) {
+        throw StateError('Olm session changed');
       }
-      final scope = (owner, session.generation, instance);
+      if (!kIsWeb) return;
+      _requireIdentitySession(captured);
+      final scope = (captured.owner, captured.session.generation, captured.did);
       if (_webOlmOwner != scope) {
         _clearOlmMemoryAfterLocalDataRemoval(this);
         _webOlmOwner = scope;
@@ -191,12 +208,24 @@ class OlmSessionService {
     };
   }
 
+  void _requireIdentitySession(_OlmIdentityScope scope) {
+    if (scope.did.isEmpty ||
+        !authSessionReader.isCurrent(scope.session) ||
+        authSessionReader.transitionFailed ||
+        scope != _identityScope()) {
+      throw const OlmOutboundIdentityException();
+    }
+  }
+
   Future<Uint8List> _pickleKey([void Function()? sessionGuard]) {
-    final guard = sessionGuard ?? _captureWebSessionGuard();
+    final guard = sessionGuard ?? _captureSessionGuard();
     return _pickleKeyLock.synchronized(() => _loadPickleKey(guard));
   }
 
-  Future<Uint8List> _loadPickleKey(void Function() guard) async {
+  Future<Uint8List> _loadPickleKey(
+    void Function() guard, {
+    bool allowCreate = true,
+  }) async {
     guard();
     final existing = await StorageSecureService.to.read(
       key: _pickleKeyStorageKey,
@@ -207,13 +236,13 @@ class OlmSessionService {
       // Olm pickle key 固定 32 字节
       if (bytes.length == 32) return Uint8List.fromList(bytes);
     }
+    if (!allowCreate || existing != null) {
+      throw const OlmOutboundIdentityException();
+    }
     // CSPRNG 生成 32 字节主钥（ADR 07 §2：Olm pickle key 是 Critical 级 secret，
     // 必须密码学随机；禁止时间戳/计数器等可预测源，否则 pickle 静态加密可被预测破解 T5）。
     final key = _secureBytes(32);
-    await StorageSecureService.to.write(
-      key: _pickleKeyStorageKey,
-      value: base64.encode(key),
-    );
+    await _writeIdentitySecret(_pickleKeyStorageKey, base64.encode(key), guard);
     guard();
     return key;
   }
@@ -238,20 +267,23 @@ class OlmSessionService {
   /// 加载或创建本设备的 Olm Account。
   /// 首次调用会生成新身份键并触发服务端上报。
   Future<vod.Account> _loadOrCreateAccount([void Function()? sessionGuard]) {
-    final guard = sessionGuard ?? _captureWebSessionGuard();
+    final guard = sessionGuard ?? _captureSessionGuard();
     return _accountLoadLock.synchronized(() => _loadAccount(guard));
   }
 
   Future<vod.Account> _loadAccount(void Function() guard) async {
     guard();
     if (_account != null) return _account!;
-    final pickleKey = await _pickleKey(guard);
     final stored = await StorageSecureService.to.read(
-      key: _accountPickleStorageKey,
+      key: olmAccountPickleStorageKey,
     );
     guard();
     if (stored != null && stored.isNotEmpty) {
       try {
+        final pickleKey = await _pickleKeyLock.synchronized(
+          () => _loadPickleKey(guard, allowCreate: false),
+        );
+        guard();
         _account = vod.Account.fromPickleEncrypted(
           pickle: stored,
           pickleKey: pickleKey,
@@ -261,14 +293,14 @@ class OlmSessionService {
       } catch (e) {
         // Finding 014：不输出异常对象/stackTrace（Rust 层错误可能回显 pickle 片段）
         AppLogger.error(
-          '[olm] account unpickle failed (errType=${e.runtimeType}), '
-          'regenerating',
+          '[olm] account unpickle failed (errType=${e.runtimeType})',
         );
-        // pickle 损坏：重建身份（旧 Session 因依赖旧身份将失效，符合密钥重置语义）
+        throw const OlmOutboundIdentityException();
       }
     }
     // A new local identity cannot be used or published before its encrypted
     // pickle commits. A failed write leaves no provisional cached identity.
+    final pickleKey = await _pickleKey(guard);
     final account = vod.Account();
     await _writeAccountPickle(account, pickleKey, guard);
     guard();
@@ -281,7 +313,7 @@ class OlmSessionService {
     Uint8List pickleKey, [
     void Function()? sessionGuard,
   ]) async {
-    final guard = sessionGuard ?? _captureWebSessionGuard();
+    final guard = sessionGuard ?? _captureSessionGuard();
     guard();
     final account = _account;
     if (account == null) return;
@@ -295,10 +327,19 @@ class OlmSessionService {
   ) async {
     guard();
     final pickle = account.toPickleEncrypted(pickleKey);
-    await StorageSecureService.to.write(
-      key: _accountPickleStorageKey,
-      value: pickle,
-    );
+    await _writeIdentitySecret(olmAccountPickleStorageKey, pickle, guard);
+  }
+
+  Future<void> _writeIdentitySecret(
+    String key,
+    String value,
+    void Function() guard,
+  ) async {
+    final storage = StorageSecureService.to;
+    await storage.writeE2eeKeys(storage.e2eeKeyGeneration, () async {
+      guard();
+      await storage.write(key: key, value: value);
+    });
     guard();
   }
 
@@ -341,32 +382,70 @@ class OlmSessionService {
     });
   }
 
+  /// Device identity must be accepted for this account and key generation
+  /// before using even a cached outbound session.
+  Future<void> ensureOutboundIdentity() async {
+    final scope = _identityScope();
+    final guard = _captureSessionGuard(scope.session);
+    _requireIdentitySession(scope);
+    await ensureInitialized();
+    await _accountLock.synchronized(() async {
+      _requireIdentitySession(scope);
+      final account = await _loadOrCreateAccount(guard);
+      if (_acceptedOutboundIdentity == (scope, account)) return;
+      try {
+        await _reportIdentity(account, scope, OlmApi());
+      } on Object {
+        // The regular login reporter logs the rejection. Sending exposes a
+        // typed failure without forwarding network responses or key material.
+        throw const OlmOutboundIdentityException();
+      }
+    });
+  }
+
+  bool get hasAcceptedOutboundIdentity =>
+      _account != null &&
+      !authSessionReader.transitionFailed &&
+      _acceptedOutboundIdentity == (_identityScope(), _account);
+
+  Future<void> _reportIdentity(
+    vod.Account account,
+    _OlmIdentityScope scope,
+    OlmApi api, {
+    String? deviceType,
+  }) async {
+    _requireIdentitySession(scope);
+    _acceptedOutboundIdentity = null;
+    final identity = account.identityKeys;
+    final curve25519 = identity.curve25519.toBase64();
+    final accepted = await api.reportIdentity(
+      deviceId: scope.did,
+      deviceType:
+          deviceType ??
+          (kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase()),
+      ed25519Key: identity.ed25519.toBase64(),
+      curve25519Key: curve25519,
+      signature: account.sign(curve25519).toBase64(),
+    );
+    _requireIdentitySession(scope);
+    if (!accepted) throw const OlmOutboundIdentityException();
+    _acceptedOutboundIdentity = (scope, account);
+  }
+
   /// 上报设备 Olm 身份键 + 首批 prekey 到服务端（登录/换设备后调用）。
   Future<void> publishIdentityAndPrekeys({
     String? deviceType,
     @visibleForTesting OlmApi? api,
     AuthSessionScope? expectedWebSession,
   }) async {
-    final guard = _captureWebSessionGuard(expectedWebSession);
+    final scope = _identityScope(expectedWebSession);
+    final guard = _captureSessionGuard(scope.session);
+    _requireIdentitySession(scope);
     await ensureInitialized();
     final olm = api ?? OlmApi();
     await _accountLock.synchronized(() async {
       final account = await _loadOrCreateAccount(guard);
-      guard();
-      final identityKeys = account.identityKeys;
-      final ed25519 = identityKeys.ed25519.toBase64();
-      final curve25519 = identityKeys.curve25519.toBase64();
-      // 用 Ed25519 私钥对 curve25519 公钥签名（防服务端篡改，对端可验签）
-      final signature = account.sign(curve25519).toBase64();
-
-      // 上报身份键
-      await olm.reportIdentity(
-        deviceId: deviceId,
-        deviceType: deviceType ?? 'unknown',
-        ed25519Key: ed25519,
-        curve25519Key: curve25519,
-        signature: signature,
-      );
+      await _reportIdentity(account, scope, olm, deviceType: deviceType);
       guard();
 
       // ⚠️ 本函数**每次登录都会被调用**（passport_notifier + olm_protocol），
@@ -428,7 +507,7 @@ class OlmSessionService {
     OlmApi? api,
     void Function()? sessionGuard,
   }) async {
-    final guard = sessionGuard ?? _captureWebSessionGuard();
+    final guard = sessionGuard ?? _captureSessionGuard();
     guard();
     final olm = api ?? OlmApi();
     // 查询剩余（服务端计数，确保多端一致）。null = 未知，**不是** 0。
@@ -491,7 +570,7 @@ class OlmSessionService {
     OlmApi? api,
     void Function()? sessionGuard,
   }) async {
-    final guard = sessionGuard ?? _captureWebSessionGuard();
+    final guard = sessionGuard ?? _captureSessionGuard();
     final account = await _loadOrCreateAccount(guard);
     final lastMs = await _readLastFallbackRotation();
     guard();
@@ -566,7 +645,7 @@ class OlmSessionService {
   }
 
   Future<vod.Session?> _loadSession(String peerUid, String peerDeviceId) async {
-    _captureWebSessionGuard()();
+    _captureSessionGuard()();
     final user = UserRepoLocal.to;
     final owner = user.currentUid;
     final generation = user.sessionGeneration;
@@ -757,8 +836,8 @@ class OlmSessionService {
   /// ⚠️ 副作用：对某设备**首次**发消息时，claim prekey 的网络请求会发生在
   /// 本方法内（而非 encrypt 内），时序比改动前提前一步。
   Future<String> ensureSessionId(String peerUid, String peerDeviceId) async {
-    final guard = _captureWebSessionGuard();
-    await ensureInitialized();
+    final guard = _captureSessionGuard();
+    await ensureOutboundIdentity();
     final lockKey = '$peerUid:$peerDeviceId';
     final lock = _sessionLocks.putIfAbsent(lockKey, () => Lock());
     return lock.synchronized(() async {
@@ -800,8 +879,8 @@ class OlmSessionService {
     String? outboxId,
     String? outboxPayload,
   }) async {
-    final guard = _captureWebSessionGuard();
-    await ensureInitialized();
+    final guard = _captureSessionGuard();
+    await ensureOutboundIdentity();
     final lockKey = '$peerUid:$peerDeviceId';
     final lock = _sessionLocks.putIfAbsent(lockKey, () => Lock());
     return lock.synchronized(() async {
@@ -863,6 +942,8 @@ class OlmSessionService {
         plaintext: exportedKey,
       );
       return (type: r.messageType, body: r.ciphertext);
+    } on OlmOutboundIdentityException {
+      rethrow;
     } on Object catch (e) {
       // Finding 014：异常可能携带 room key 密文/底层 Olm 错误原文，只记类型
       iPrint(

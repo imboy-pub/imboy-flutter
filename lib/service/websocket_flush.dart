@@ -48,6 +48,11 @@ extension WebSocketQueueFlush on WebSocketService {
             final outbound = OutboundMessage.parse(queued.data);
             final decoded = outbound.data;
             final queuedId = outbound.isControlAck ? null : outbound.id;
+            if (!await _acceptOlmSender(outbound)) {
+              deferred.add(queued);
+              continue;
+            }
+            if (!current()) break;
             if (queuedId != null && queuedId.isNotEmpty) {
               final uploads = AttachmentUploadTaskRepo();
               await uploads.claimOutboxDispatch(
@@ -161,6 +166,7 @@ extension WebSocketQueueFlush on WebSocketService {
               message: queued.data,
               messageId: queuedId,
               ownerUid: ownerUid,
+              requiresOlmIdentity: outbound.requiresOlmIdentity,
               current: () =>
                   current() &&
                   _status == SocketStatus.connected &&

@@ -6,10 +6,13 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'account_local_task_registry.dart';
+import 'olm_session_service.dart'
+    show olmAccountPickleStorageKey, olmIdentityStorageKeys;
 import 'storage_secure.dart';
 
 /// Native account switching parks only the SQLCipher opening key, upload
-/// material and the owner's upload directory. Login secrets never enter it.
+/// material, the owner's upload directory and the Olm device identity.
+/// Authentication tokens and peer ratchets never enter it.
 /// The manifest address protects the UID-only legacy database namespace across
 /// deployments; only the same authenticated endpoint can unpark that UID.
 class AccountSwitchRecovery {
@@ -24,9 +27,17 @@ class AccountSwitchRecovery {
 
   static bool ownsActiveSecret(AccountLocalTaskOwner owner, String key) =>
       key == 'db_cipher_key_${owner.uid}' ||
+      olmIdentityStorageKeys.contains(key) ||
       key.startsWith(
         'utk_${Uri.encodeComponent(owner.environment)}:${Uri.encodeComponent(owner.uid)}:',
       );
+
+  static void _requireCompleteOlmIdentity(Set<String> keys) {
+    final present = keys.intersection(olmIdentityStorageKeys);
+    if (present.isNotEmpty && present.length != olmIdentityStorageKeys.length) {
+      throw StateError('Incomplete Olm identity for account recovery');
+    }
+  }
 
   static Directory parkedCache(Directory root, AccountLocalTaskOwner owner) =>
       Directory(
@@ -74,11 +85,25 @@ class AccountSwitchRecovery {
       throw StateError('Account recovery deployment changed');
     }
     final prefix = _prefix(owner);
-    for (final entry in (await storage.readAll()).entries) {
-      if (ownsActiveSecret(owner, entry.key)) {
-        await _store('$prefix${entry.key}', entry.value);
+    await storage.writeE2eeKeys(storage.e2eeKeyGeneration, () async {
+      final active = await storage.readAll();
+      final retainedOlm = olmIdentityStorageKeys
+          .where(
+            (key) =>
+                active.containsKey(key) || active.containsKey('$prefix$key'),
+          )
+          .toSet();
+      // The standalone pickle key may remain after a first identity write
+      // failed. It represents no registered identity and is purged as usual.
+      final hasAccount = retainedOlm.contains(olmAccountPickleStorageKey);
+      if (hasAccount) _requireCompleteOlmIdentity(retainedOlm);
+      for (final entry in active.entries) {
+        if (ownsActiveSecret(owner, entry.key) &&
+            (hasAccount || !olmIdentityStorageKeys.contains(entry.key))) {
+          await _store('$prefix${entry.key}', entry.value);
+        }
       }
-    }
+    });
     // The active originals survive until logout's verified purge. Retrying the
     // exact interrupted park is safe, including after the directory rename.
     await _store(manifestKey(owner.uid), owner.storageDigest);
@@ -163,9 +188,22 @@ class AccountSwitchRecovery {
     if (!await hasParkedAccount(owner)) return;
     final storage = StorageSecureService.to;
     final prefix = _prefix(owner);
-    final saved = (await storage.readAll()).entries
+    final available = await storage.readAll();
+    final saved = available.entries
         .where((entry) => entry.key.startsWith(prefix))
         .toList();
+    final savedOlm = olmIdentityStorageKeys
+        .where((key) => available.containsKey('$prefix$key'))
+        .toSet();
+    // Restoration writes the complete pair before deleting its parked copies.
+    // After interrupted deletion, already restored copies can complete it.
+    _requireCompleteOlmIdentity(
+      savedOlm.isEmpty
+          ? savedOlm
+          : savedOlm.union(
+              olmIdentityStorageKeys.where(available.containsKey).toSet(),
+            ),
+    );
     for (final entry in saved) {
       final key = entry.key.substring(prefix.length);
       if (!ownsActiveSecret(owner, key)) {
