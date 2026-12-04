@@ -18,7 +18,7 @@ import 'dart:convert';
 import 'dart:async';
 
 import 'package:dio/dio.dart'
-    show DioException, HttpClientAdapter, RequestOptions, ResponseBody;
+    show DioException, Headers, HttpClientAdapter, RequestOptions, ResponseBody;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -46,6 +46,44 @@ import 'package:imboy/store/repository/user_repo_local.dart';
 import '../../vodozemac_native_lib.dart';
 import '../../../fixtures/sqlite_migration/sqlite_migration_fixtures.dart';
 
+/// INT-02 起发送路径先上报 Olm 身份（POST /api/v1/e2ee/olm/identity），
+/// 上报未被接受会以 OlmOutboundIdentityException 阻断加密。测试环境
+/// 默认接受上报；claim 场景 adapter 只对 claim 端点保持原失败行为
+/// （响应形状与 olm_pfs_production_path_test 同款）。
+ResponseBody _olmIdentityAccepted() => ResponseBody.fromString(
+  jsonEncode({'code': 0, 'msg': 'success', 'payload': <String, dynamic>{}}),
+  200,
+  headers: {
+    Headers.contentTypeHeader: ['application/json'],
+  },
+);
+
+bool _isOlmIdentityReport(RequestOptions options) =>
+    options.path.endsWith('/e2ee/olm/identity');
+
+/// 默认 adapter：接受身份上报；其余请求视为意外网络调用（fail loud），
+/// 与各用例依赖的本地 key cache 注入语义一致。
+class _IdentityAcceptAdapter implements HttpClientAdapter {
+  final requests = <Uri>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(options.uri);
+    if (_isOlmIdentityReport(options)) return _olmIdentityAccepted();
+    throw DioException.connectionError(
+      requestOptions: options,
+      reason: 'unexpected network call in test: ${options.uri}',
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 /// claim 连接层失败 adapter：模拟离线设备 claim 不上 OTK 的瞬态网络错误
 /// （避免测试环境真实网络请求触发 token 过期登出等副作用）。
 class _ClaimConnFailAdapter implements HttpClientAdapter {
@@ -58,6 +96,7 @@ class _ClaimConnFailAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options.uri);
+    if (_isOlmIdentityReport(options)) return _olmIdentityAccepted();
     throw DioException.connectionError(
       requestOptions: options,
       reason: 'connection refused (test)',
@@ -80,6 +119,7 @@ class _ClaimRejectedAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options.uri);
+    if (_isOlmIdentityReport(options)) return _olmIdentityAccepted();
     return ResponseBody.fromString(
       jsonEncode({'code': 404, 'msg': reason, 'payload': <String, dynamic>{}}),
       200,
@@ -184,6 +224,8 @@ void main() {
 
   setUp(() async {
     app_init.deviceId = myDid;
+    // INT-02：加密路径会先上报 Olm 身份；默认接受上报，场景用例可覆盖。
+    HttpClient.adapterForTest = _IdentityAcceptAdapter();
     senderAccount = vod.Account();
     targetInbound.clear();
     OlmSessionService.to.resetForTest();

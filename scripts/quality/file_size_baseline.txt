@@ -97,7 +97,7 @@
 985	test/unit_test/service/e2ee/ai_plaintext_identity_gate_test.dart
 802	test/unit_test/service/e2ee/group_revocation_semantics_test.dart
 810	test/unit_test/service/e2ee/olm_pfs_production_path_test.dart
-1167	test/unit_test/service/group_session_service_test.dart
+1174	test/unit_test/service/group_session_service_test.dart
 1281	test/unit_test/service/message_reaction_session_test.dart
 1147	test/unit_test/service/message_retry_terminal_state_test.dart
 859	test/unit_test/service/migration_v38_fts_draft_test.dart
