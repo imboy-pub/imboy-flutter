@@ -5,8 +5,7 @@
 /// 2. 账号切换 clearAll 全清。
 /// 3. S3DirectHttp：仅接受 presigned URL；裸请求**无任何凭据头**
 ///    （Authorization/Cookie/JWT 不发往 S3 host，credentials omit 合同
-///    B01 §3）；任意 4xx（Garage 过期 = 400 "Date is too old"）→ URL
-///    失效语义（isUrlInvalid），不逐码匹配。
+///    B01 §3）；可恢复 4xx（400/403/410）→ URL 失效；404 不重签。
 library;
 
 import 'dart:typed_data';
@@ -164,8 +163,8 @@ void main() {
       }
     });
 
-    test('任意 4xx（400/403/410）均为 URL 失效语义（GAP-1）', () async {
-      for (final code in <int>[400, 403, 404, 410]) {
+    test('可恢复 4xx（400/403/410）为 URL 失效；404 不重签', () async {
+      for (final code in <int>[400, 403, 410]) {
         final adapter = _CapturingAdapter(code, <int>[]);
         S3DirectHttp.adapterOverride = adapter;
         try {
@@ -174,6 +173,14 @@ void main() {
         } on S3DirectHttpException catch (e) {
           expect(e.isUrlInvalid, isTrue, reason: 'status $code');
         }
+      }
+      final missing = _CapturingAdapter(404, <int>[]);
+      S3DirectHttp.adapterOverride = missing;
+      try {
+        await S3DirectHttp.getBytes(presigned, maxBytes: 1024);
+        fail('expected S3DirectHttpException for 404');
+      } on S3DirectHttpException catch (e) {
+        expect(e.isUrlInvalid, isFalse, reason: 'missing object must not remint');
       }
       // 5xx 不属于 URL 失效族。
       final adapter = _CapturingAdapter(503, <int>[]);
