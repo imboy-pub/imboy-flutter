@@ -346,6 +346,9 @@ void main() {
       final echoes = <Message>[];
       await ResumableAttachmentUploader(repo: repo).recoverBusinessOutbox(
         '101',
+        anchorMsgId: messageId,
+        explicitChat: true,
+        verifyGroupSend: () async => true,
         prepareMessage: (_, message) async =>
             MessageModel.fromMessage(message, currentUid: '101')
               ..type = 'C2G'

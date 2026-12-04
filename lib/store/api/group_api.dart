@@ -9,6 +9,7 @@ import 'package:imboy/component/http/http_exceptions.dart';
 import 'package:imboy/service/creation_receipt/creation_receipt_contract.dart';
 import 'package:imboy/service/group_session_service.dart';
 import 'package:imboy/component/http/http_response.dart';
+import 'package:imboy/component/http/http_request_policy.dart';
 import 'package:imboy/store/api/list_cursor_client.dart';
 import 'package:imboy/store/model/channel_decimal_id.dart';
 import 'package:imboy/store/model/workspace_model.dart' show EntityId;
@@ -151,6 +152,33 @@ class GroupApi extends HttpClient {
       );
     }
     return payload;
+  }
+
+  Future<bool> canSendRecoveredAttachment({
+    required EntityId gid,
+    required EntityId uid,
+    required void Function() requireCurrent,
+  }) async {
+    requireCurrent();
+    final response = await get(
+      API.groupDetail,
+      queryParameters: {'gid': gid, 'include_send_permission': '1'},
+      options: Options(
+        extra: {httpRequestGuard: requireCurrent, httpNoAutoRetry: true},
+        responseDecoder: channelIdResponseDecoder(
+          ChannelResponseShape.groupDetail,
+        ),
+      ),
+    );
+    requireCurrent();
+    if (!response.ok) return false;
+    final payload = IMBoyHttpResponse.payloadAsMap(response.payload);
+    final permission = payload['send_permission'];
+    return channelDecimalId(payload['id']) == gid &&
+        permission is Map &&
+        channelDecimalId(permission['gid']) == gid &&
+        channelDecimalId(permission['self_uid']) == uid &&
+        permission['send_allowed'] == true;
   }
 
   /// Existing group notice read endpoint, shared by management and read-only UI.

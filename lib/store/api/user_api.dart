@@ -68,7 +68,7 @@ class UserApi extends HttpClient {
     bool checkNewToken = true,
   }) {
     final repo = UserRepoLocal.to;
-    if (repo.isAuthTransitioning) return Future.value('');
+    if (!repo.isLoggedIn || repo.isAuthTransitioning) return Future.value('');
     final session = (
       uid: repo.currentUid,
       generation: repo.sessionGeneration,
@@ -100,6 +100,7 @@ class UserApi extends HttpClient {
     final refreshToken = session.refreshToken;
     bool current() =>
         isWebWriterReady &&
+        repo.isLoggedIn &&
         !repo.isAuthTransitioning &&
         repo.currentUid == session.uid &&
         repo.isCurrentSession(generation) &&

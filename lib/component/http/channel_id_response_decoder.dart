@@ -384,6 +384,11 @@ class _Scanner {
                       _matches(path, ['payload', 'list', '*', key]) ||
                       _matches(path, ['payload', 'member_list', '*', key]),
                 ) ||
+                (shape == ChannelResponseShape.groupDetail &&
+                    ['gid', 'self_uid'].any(
+                      (key) =>
+                          _matches(path, ['payload', 'send_permission', key]),
+                    )) ||
                 (shape == ChannelResponseShape.groupWorkspace &&
                     _matches(path, const ['payload', 'next_cursor']))
           : shape == ChannelResponseShape.unread

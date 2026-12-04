@@ -15,6 +15,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/config/const.dart';
+import 'package:crypto/crypto.dart';
+import 'package:imboy/config/env.dart';
+import 'package:imboy/store/api/user_api.dart';
+import 'package:imboy/service/account_local_task_registry.dart';
+import 'package:imboy/service/account_switch_recovery.dart';
+import 'package:imboy/service/login_account_history_service.dart';
+import 'package:imboy/service/sqflite_init.dart' show isEncryptionSupported;
+import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/service/push_notification_service.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
@@ -62,6 +70,8 @@ void main() {
       );
   Future<void> Function()? beforeWrite;
   Future<void> Function(String?)? beforeDelete;
+  Future<void> Function(String?)? beforeRead;
+  String? ignoredDeleteKey;
   Map<String, dynamic> payload() => {
     'uid': '1001',
     'token': 'synthetic-token-long',
@@ -95,6 +105,8 @@ void main() {
     );
     beforeWrite = null;
     beforeDelete = null;
+    beforeRead = null;
+    ignoredDeleteKey = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('com.davidmartos96.sqflite_sqlcipher'),
@@ -111,6 +123,7 @@ void main() {
           final key = args['key'] as String?;
           switch (call.method) {
             case 'read':
+              await beforeRead?.call(key);
               return secure[key];
             case 'write':
               await beforeWrite?.call();
@@ -118,7 +131,7 @@ void main() {
               return null;
             case 'delete':
               await beforeDelete?.call(key);
-              secure.remove(key);
+              if (key != ignoredDeleteKey) secure.remove(key);
               return null;
             case 'readAll':
               return secure;
@@ -142,6 +155,281 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
   });
+  test('verified account switches retain only owner-bound upload materials', () async {
+    final priorEnv = currentEnv;
+    currentEnv = 'local';
+    addTearDown(() => currentEnv = priorEnv);
+    SqliteService.setDbUnavailableForTest();
+    Future<void> authenticate(String uid) async {
+      final profile = {
+        ...payload(),
+        'uid': uid,
+        'token': 'synthetic-token-$uid',
+      };
+      await LoginAccountHistoryService().rememberLogin(
+        account: uid,
+        profile: profile,
+        environment: currentEnv,
+        endpoint: Env().apiBaseUrl,
+        storageWasUnusedAtStartup: true,
+      );
+      expect(await repo.loginAfter(uid, profile), isTrue);
+    }
+
+    await authenticate('1001');
+    final owner = AccountLocalTaskOwner.capture();
+    final cacheDir = Directory(
+      '${cache.path}/attachment_uploads/${sha256.convert(utf8.encode('local:1001'))}',
+    );
+    await cacheDir.create(recursive: true);
+    final bytes = File('${cacheDir.path}/task.source');
+    await bytes.writeAsString('synthetic A bytes');
+    final a = SecureUploadKeyStore();
+    await a.write('same-task', {'content_key': 'A key'});
+    secure['db_cipher_key_1001'] = 'A db';
+    secure['olm_session_current'] = 'A session';
+    secure[Keys.uploadKey] = 'A grant';
+    expect(await repo.switchAccount(), isTrue);
+    expect(secure.containsKey('secure_token'), isFalse);
+    expect(secure.containsKey('secure_refresh_token'), isFalse);
+    expect(secure.containsKey('olm_session_current'), isFalse);
+    expect(secure.containsKey(Keys.uploadKey), isFalse);
+    expect(secure.containsKey('db_cipher_key_1001'), isFalse);
+    expect(await bytes.exists(), isFalse);
+    final wrongEndpoint = AccountLocalTaskOwner(
+      uid: owner.uid,
+      environment: owner.environment,
+      endpoint: 'https://other.invalid',
+    );
+    await expectLater(
+      AccountSwitchRecovery.restoreAfterAuthentication(wrongEndpoint),
+      throwsStateError,
+    );
+    await authenticate('2002');
+    expect(await SecureUploadKeyStore().read('same-task'), isNull);
+    await expectLater(a.read('same-task'), throwsStateError);
+    expect(await bytes.exists(), isFalse);
+    final b = SecureUploadKeyStore();
+    await b.write('same-task', {'content_key': 'B key'});
+    expect(await repo.switchAccount(), isTrue);
+    await authenticate('1001');
+    expect(await SecureUploadKeyStore().read('same-task'), {
+      'content_key': 'A key',
+    });
+    expect(secure['db_cipher_key_1001'], 'A db');
+    expect(await bytes.readAsString(), 'synthetic A bytes');
+    expect(await repo.quitLogin(), isTrue);
+    expect(await bytes.exists(), isFalse);
+    await authenticate('1001');
+    expect(await SecureUploadKeyStore().read('same-task'), isNull);
+    expect(secure.containsKey('db_cipher_key_1001'), isFalse);
+    expect(
+      await AccountSwitchRecovery.parkedCache(cache, owner).exists(),
+      isFalse,
+    );
+  }, skip: !isEncryptionSupported);
+
+  test('interrupted switch blocks stale credentials and completes before another login', () async {
+    final oldEnvironment = currentEnv;
+    currentEnv = 'local';
+    addTearDown(() => currentEnv = oldEnvironment);
+    SqliteService.setDbUnavailableForTest();
+    await LoginAccountHistoryService().rememberLogin(
+      account: '1001',
+      profile: payload(),
+      environment: currentEnv,
+      endpoint: Env().apiBaseUrl,
+      storageWasUnusedAtStartup: true,
+    );
+    expect(await repo.loginAfter('1001', payload()), isTrue);
+    await SecureUploadKeyStore().write('same-task', {'content_key': 'A'});
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    beforeDelete = (key) async {
+      if (key != 'secure_refresh_token') return;
+      if (!entered.isCompleted) entered.complete();
+      await release.future;
+      throw PlatformException(code: 'synthetic-refusal');
+    };
+    final switching = repo.switchAccount();
+    final failed = expectLater(switching, throwsA(isA<PlatformException>()));
+    await entered.future;
+    expect(repo.isLoggedIn, isFalse);
+    expect(await repo.accessToken, isEmpty);
+    expect(
+      () => repo.loginAfter('B', {...payload(), 'uid': '2002'}),
+      throwsA(isA<LoginAccountCleanupBusyException>()),
+    );
+    release.complete();
+    await failed;
+    expect(repo.isLoggedIn, isFalse);
+    expect(repo.isAuthTransitioning, isTrue);
+    beforeDelete = null;
+    expect(await repo.loginAfter('B', {...payload(), 'uid': '2002'}), isTrue);
+    expect(await SecureUploadKeyStore().read('same-task'), isNull);
+    expect(repo.currentUid, '2002');
+    expect(secure['utk_local:1001:same-task'], isNull);
+  }, skip: !isEncryptionSupported);
+
+  test('cold start after interrupted switch never refreshes against a different endpoint', () async {
+    const marker = 'account_switch_pending_v1';
+    const oldEndpoint = 'https://old-account-endpoint.invalid';
+    final currentEndpoint = Env().apiBaseUrl;
+    expect(currentEndpoint, isNot(oldEndpoint));
+    SharedPreferences.setMockInitialValues({
+      Keys.currentUid: '1001',
+      marker: jsonEncode({
+        'uid': '1001',
+        'environment': 'local',
+        'endpoint': oldEndpoint,
+      }),
+    });
+    await StorageService.init();
+    repo.clearAuthTransitionFailureForTest();
+    expect(
+      repo.isAuthTransitioning,
+      isFalse,
+      reason: 'no in-memory switch on cold start',
+    );
+    secure['secure_token'] = 'old-access';
+    secure['secure_refresh_token'] = 'old-refresh';
+    var sent = 0;
+    UserApi.refreshAdapterForTest = _ResponseAdapter(() async {
+      sent++;
+      return ResponseBody.fromString('{}', 200);
+    });
+    addTearDown(() => UserApi.refreshAdapterForTest = null);
+    expect(repo.isLoggedIn, isFalse);
+    expect(await repo.accessToken, isEmpty);
+    expect(await repo.refreshToken, isEmpty);
+    expect(await UserApi.to.refreshAccessTokenApi('old-refresh'), isEmpty);
+    expect(
+      await UserApi.to.refreshAccessTokenApi(await repo.refreshToken),
+      isEmpty,
+    );
+    expect(sent, 0);
+  });
+
+  test('parked cleanup verifies no-op key and manifest deletes before reporting success', () async {
+    final owner = AccountLocalTaskOwner(
+      uid: '1001',
+      environment: 'local',
+      endpoint: Env().apiBaseUrl,
+    );
+    final manifest = AccountSwitchRecovery.manifestKey(owner.uid);
+    secure['db_cipher_key_1001'] = 'synthetic database key';
+    await AccountSwitchRecovery.park(owner);
+    final parkedKey = secure.keys.singleWhere(
+      (key) => key.startsWith('account_switch_keys_v1:'),
+    );
+    final parkedDir = await AccountSwitchRecovery.parkedCache(
+      cache,
+      owner,
+    ).create(recursive: true);
+
+    ignoredDeleteKey = parkedKey;
+    await expectLater(AccountSwitchRecovery.discard(owner), throwsStateError);
+    expect(secure[manifest], owner.storageDigest);
+    expect(secure[parkedKey], isNotNull);
+    expect(await parkedDir.exists(), isTrue);
+
+    ignoredDeleteKey = manifest;
+    await expectLater(AccountSwitchRecovery.discard(owner), throwsStateError);
+    expect(secure[manifest], owner.storageDigest);
+    expect(secure[parkedKey], isNull);
+    expect(await parkedDir.exists(), isFalse);
+
+    ignoredDeleteKey = null;
+    await AccountSwitchRecovery.discard(owner);
+    expect(await AccountSwitchRecovery.hasParkedAccount(owner), isFalse);
+  });
+
+  for (final failManifest in [false, true]) {
+    test(
+      'incomplete restore keeps the intent until retry (manifest: $failManifest)',
+      () async {
+        final priorEnv = currentEnv;
+        currentEnv = 'local';
+        addTearDown(() => currentEnv = priorEnv);
+        SqliteService.setDbUnavailableForTest();
+        await LoginAccountHistoryService().rememberLogin(
+          account: '1001',
+          profile: payload(),
+          environment: currentEnv,
+          endpoint: Env().apiBaseUrl,
+          storageWasUnusedAtStartup: true,
+        );
+        expect(await repo.loginAfter('1001', payload()), isTrue);
+        final owner = AccountLocalTaskOwner.capture();
+        await SecureUploadKeyStore().write('retry-task', {'content_key': 'A'});
+        final active = Directory(
+          '${cache.path}/attachment_uploads/${sha256.convert(utf8.encode('local:1001'))}',
+        );
+        await active.create(recursive: true);
+        final bytes = await File('${active.path}/retry.source')
+            .writeAsString('synthetic upload bytes');
+        expect(await repo.switchAccount(), isTrue);
+        final parked = AccountSwitchRecovery.parkedCache(cache, owner);
+        expect(await parked.exists(), isTrue);
+        ignoredDeleteKey = failManifest
+            ? AccountSwitchRecovery.manifestKey(owner.uid)
+            : secure.keys.singleWhere(
+                (key) =>
+                    key.startsWith('account_switch_keys_v1:') &&
+                    key.endsWith('retry-task'),
+              );
+
+        await expectLater(repo.loginAfter('1001', payload()), throwsStateError);
+        expect(repo.isLoggedIn, isFalse);
+        expect(await repo.accessToken, isEmpty);
+        expect(await AccountSwitchRecovery.hasParkedAccount(owner), isTrue);
+
+        ignoredDeleteKey = null;
+        expect(await repo.loginAfter('1001', payload()), isTrue);
+        expect(await bytes.readAsString(), 'synthetic upload bytes');
+        expect(await SecureUploadKeyStore().read('retry-task'), {
+          'content_key': 'A',
+        });
+        expect(await AccountSwitchRecovery.hasParkedAccount(owner), isFalse);
+        expect(await parked.exists(), isFalse);
+        expect(
+          secure.keys.where((key) => key.startsWith('account_switch_keys_v1:')),
+          isEmpty,
+        );
+      },
+      skip: !isEncryptionSupported,
+    );
+  }
+
+  for (final key in ['secure_token', 'secure_refresh_token']) {
+    test(
+      'failed stale read of $key cannot flag a newly logged in session',
+      () async {
+        expect(await repo.loginAfter('A', payload()), isTrue);
+        final entered = Completer<void>();
+        final released = Completer<void>();
+        beforeRead = (readKey) async {
+          if (readKey != key || entered.isCompleted) return;
+          entered.complete();
+          await released.future;
+          throw PlatformException(code: 'synthetic-failed-read');
+        };
+        final oldRead = key == 'secure_token'
+            ? repo.accessToken
+            : repo.refreshToken;
+        await entered.future;
+        expect(
+          await repo.loginAfter('B', {...payload(), 'uid': '2002'}),
+          isTrue,
+        );
+        released.complete();
+        expect(await oldRead, isEmpty);
+        expect(repo.currentUid, '2002');
+        expect(repo.hasTokenDecryptionFailure, isFalse);
+      },
+    );
+  }
+
   test(
     'upload secret write and logout purge serialize without late recreation',
     () async {

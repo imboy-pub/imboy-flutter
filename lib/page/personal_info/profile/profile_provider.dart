@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +6,9 @@ import 'package:imboy/capabilities/contracts/media_picker_capability.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:imboy/component/helper/func.dart';
+import 'package:imboy/component/upload/business_attachment_recovery_button.dart';
+import 'package:imboy/component/upload/resumable_attachment_uploader.dart';
+import 'package:imboy/store/model/attachment_recovery_origin.dart';
 import 'package:imboy/store/api/attachment_api.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/store/service/user_profile_service.dart';
@@ -230,14 +232,28 @@ class ProfileNotifier extends _$ProfileNotifier {
   }
 
   /// 更新用户信息
-  Future<bool> updateUserInfo(String field, dynamic value) async {
+  Future<bool> updateUserInfo(String field, dynamic value) =>
+      _updateUserInfo(field, value);
+
+  Future<bool> _updateUserInfo(
+    String field,
+    dynamic value, {
+    UserProfileSessionSnapshot? expectedSession,
+  }) async {
     try {
       state = state.copyWith(isLoading: true);
 
       // 统一走 UserProfileService：PUT 更新 + 本地缓存同步（含 setting 字段归属处理），
       // 与 PersonalInfoPage 共用同一实现，避免双入口逻辑漂移。
-      final ok = await UserProfileService.updateField(field, value);
+      final ok = await UserProfileService.updateField(
+        field,
+        value,
+        expectedSession: expectedSession,
+      );
 
+      if (expectedSession != null && !_ownsProfileMedia(expectedSession)) {
+        return false;
+      }
       if (ok) {
         // 更新内存状态
         switch (field) {
@@ -323,7 +339,9 @@ class ProfileNotifier extends _$ProfileNotifier {
       iPrint('更新用户信息失败: ${e.runtimeType}');
       return false;
     } finally {
-      state = state.copyWith(isLoading: false);
+      if (expectedSession == null || _ownsProfileMedia(expectedSession)) {
+        state = state.copyWith(isLoading: false);
+      }
     }
   }
 
@@ -369,119 +387,23 @@ class ProfileNotifier extends _$ProfileNotifier {
     }
   }
 
-  /// 上传头像
-  Future<bool> uploadAvatar(File imageFile) async {
-    try {
-      state = state.copyWith(isUploading: true);
+  Future<bool> uploadAvatar(File imageFile) =>
+      _uploadProfileMedia(imageFile, AttachmentRecoverySurface.profileAvatar);
 
-      final Completer<bool> completer = Completer<bool>();
-      String? avatarUrl;
+  Future<bool> uploadBackground(String imagePath) => _uploadProfileMedia(
+    File(imagePath),
+    AttachmentRecoverySurface.profileBackground,
+  );
 
-      await AttachmentApi.uploadFileViaPresignCompat(
-        'avatar',
-        imageFile,
-        (Map<String, dynamic> resp, String url) async {
-          final status = resp['status'] ?? '';
-          if (status == 'ok') {
-            // 头像为公共资源（scope=public），url 为 object_key（方案 B，
-            // 见 resource-access-control.md §9），直接作为 user.avatar 值。
-            avatarUrl = url;
-          }
-          completer.complete(status == 'ok');
-        },
-        (Object e) {
-          iPrint('上传头像失败: ${e.runtimeType}');
-          completer.complete(false);
-        },
-        process: true,
-        // 头像走公开读桶：scope=public，无 scope_ref。
-        scope: 'public',
-      );
-
-      final uploaded = await completer.future;
-      if (!uploaded || avatarUrl == null) return false;
-
-      // 统一走 confirm 链路落库 + 更新 user.avatar，禁止旁路写 avatar。
-      return await updateUserInfo('avatar', avatarUrl!);
-    } catch (e) {
-      iPrint('上传头像失败: ${e.runtimeType}');
-      return false;
-    } finally {
-      state = state.copyWith(isUploading: false);
-    }
-  }
-
-  /// 上传背景图片
-  ///
-  /// [imagePath] 图片本地路径
-  /// Returns: 上传成功返回 true，否则返回 false
-  Future<bool> uploadBackground(String imagePath) async {
-    try {
-      state = state.copyWith(isUploading: true);
-
-      final imageFile = File(imagePath);
-      if (!await imageFile.exists()) {
-        iPrint('背景图片文件不存在');
-        return false;
-      }
-
-      // 使用 AttachmentApi 上传文件
-      Completer<bool> completer = Completer<bool>();
-      String? backgroundUrl;
-
-      await AttachmentApi.uploadFileViaPresignCompat(
-        'background',
-        imageFile,
-        (Map<String, dynamic> resp, String url) {
-          String status = resp['status'] as String? ?? '';
-          if (status == 'ok') {
-            backgroundUrl = url;
-            iPrint('背景图片上传成功');
-            completer.complete(true);
-          } else {
-            iPrint('背景图片上传失败');
-            completer.complete(false);
-          }
-        },
-        (Object error) {
-          iPrint('背景图片上传异常: ${error.runtimeType}');
-          completer.complete(false);
-        },
-        process: true,
-        // 背景图为公共资源（scope=public），url 为 object_key（方案 B），
-        // 与 avatar 同机制：他人查看资料页时经 AssetsService.viewUrl 授权渲染。
-        // 若走 private 桶，他人侧 presign 无法授权（仅 owner 可）。
-        scope: 'public',
-      );
-
-      // 等待上传完成
-      final uploadSuccess = await completer.future;
-
-      if (!uploadSuccess || backgroundUrl == null) {
-        return false;
-      }
-
-      // 更新背景图片字段到用户信息
-      bool success = await changeInfo({
-        "field": "background",
-        "value": backgroundUrl,
-      });
-
-      if (success) {
-        // 更新本地用户信息
-        final payload = UserRepoLocal.to.current.toMap();
-        payload['background'] = backgroundUrl;
-        UserRepoLocal.to.changeInfo(payload);
-      }
-
-      return success;
-    } catch (e) {
-      iPrint('上传背景图片失败: ${e.runtimeType}');
-      return false;
-    } finally {
-      state = state.copyWith(isUploading: false);
-    }
-  }
+  Future<bool> applyRecoveredProfileMedia(
+    RecoveredBusinessAttachment value,
+    UserProfileSessionSnapshot session,
+  ) => _applyProfileMedia(
+    value.origin.surface,
+    value.objectKey,
+    value.task.userId,
+    session,
+  );
 
   /// 获取性别文本
   String getGenderText(int gender) {
@@ -524,6 +446,109 @@ class ProfileNotifier extends _$ProfileNotifier {
       if (state.birthday.isEmpty)
         (key: 'birthday', label: t.account.setBirthday),
     ];
+  }
+
+  bool _ownsProfileMedia(UserProfileSessionSnapshot session) =>
+      ref.mounted &&
+      session.uid.isNotEmpty &&
+      !UserRepoLocal.to.isAuthTransitioning &&
+      UserProfileService.readSessionSnapshot() == session;
+
+  Future<bool> _uploadProfileMedia(
+    File file,
+    AttachmentRecoverySurface surface,
+  ) async {
+    final session = UserProfileService.readSessionSnapshot();
+    if (!_ownsProfileMedia(session) || state.isUploading) return false;
+    state = state.copyWith(isUploading: true);
+    try {
+      String? objectKey;
+      await AttachmentApi.uploadFileViaPresignCompat(
+        surface.profileField!,
+        file,
+        (Map<String, dynamic> result, String key) {
+          if (result['status'] == 'ok') objectKey = key;
+        },
+        (Object error) => iPrint('资料图片上传失败: ${error.runtimeType}'),
+        scope: surface.scope,
+        recoveryOrigin: AttachmentRecoveryOrigin(surface),
+      );
+      final key = objectKey;
+      if (key == null || key.isEmpty || !_ownsProfileMedia(session)) {
+        return false;
+      }
+      return await _bindProfileMedia(surface, key, session);
+    } on Object {
+      return false;
+    } finally {
+      if (_ownsProfileMedia(session)) {
+        state = state.copyWith(isUploading: false);
+      }
+    }
+  }
+
+  Future<bool> _applyProfileMedia(
+    AttachmentRecoverySurface surface,
+    String key,
+    String ownerUid,
+    UserProfileSessionSnapshot session,
+  ) async {
+    if (!_ownsProfileMedia(session) ||
+        session.uid != ownerUid ||
+        state.isUploading) {
+      return false;
+    }
+    state = state.copyWith(isUploading: true);
+    try {
+      return await _bindProfileMedia(surface, key, session);
+    } on Object {
+      return false;
+    } finally {
+      if (_ownsProfileMedia(session)) {
+        state = state.copyWith(isUploading: false);
+      }
+    }
+  }
+
+  Future<bool> _bindProfileMedia(
+    AttachmentRecoverySurface surface,
+    String key,
+    UserProfileSessionSnapshot session,
+  ) async {
+    final field = surface.profileField;
+    if (field == null || !_ownsProfileMedia(session)) return false;
+    final settle = await reserveRecoveredAttachmentDispatch(
+      surface: surface,
+      scopeRef: null,
+      keys: [key],
+      isCurrent: () => _ownsProfileMedia(session),
+    );
+    final submitted = await submitReservedProfileMedia(
+      settle: settle,
+      bind: () async =>
+          _ownsProfileMedia(session) &&
+          await _updateUserInfo(field, key, expectedSession: session),
+    );
+    return submitted && _ownsProfileMedia(session);
+  }
+}
+
+/// Applying the same object to the same profile field is idempotent. Keep
+/// the confirmed object available for another explicit attempt on failure.
+Future<bool> submitReservedProfileMedia({
+  required SettleAttachmentRecoveryDispatch settle,
+  required Future<bool> Function() bind,
+}) async {
+  var submitted = false;
+  try {
+    submitted = await bind();
+    return submitted;
+  } finally {
+    if (submitted) {
+      await settleRecoveredAttachmentSubmission(settle);
+    } else {
+      await settle(submitted: false);
+    }
   }
 }
 

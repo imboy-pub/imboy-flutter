@@ -20,6 +20,8 @@ import 'package:imboy/component/helper/image_dimensions.dart';
 import 'package:imboy/component/ui/app_loading.dart';
 import 'package:imboy/component/upload/upload_mime.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/page/chat/chat/legacy_upload_recovery.dart'
+    show confirmChatAttachmentAction;
 import 'package:imboy/page/chat/chat/attachment_handler.dart';
 import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/auth_session_scope.dart';
@@ -35,6 +37,8 @@ import 'web_attachment_input_events_stub.dart'
     if (dart.library.js_interop) 'web_attachment_input_events_web.dart';
 import 'web_group_composer_gate.dart';
 import 'web_shell_state.dart';
+
+part 'web_attachment_recovery.dart';
 
 typedef _SelectedAttachment = ({
   String name,
@@ -681,25 +685,6 @@ class _WebAttachmentInputState extends State<WebAttachmentInput> {
           });
         }
       },
-    );
-  }
-
-  Future<bool> _recoverConfirmedUpload(
-    ChatAttachmentHandler handler,
-    String anchor,
-  ) async {
-    if (!await handler.recoverUpload(anchor)) return false;
-    handler.requireCurrent?.call();
-    return const ChatNetworkService().presentAttachmentOutbox(
-      type: handler.type,
-      peerId: handler.peerId,
-      conversationUk3: handler.conversationUk3,
-      messageId: anchor,
-      isCurrent: () {
-        handler.requireCurrent?.call();
-        return _active && _ready;
-      },
-      present: handler.onMessagePersisted!,
     );
   }
 

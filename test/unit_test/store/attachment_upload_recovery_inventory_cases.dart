@@ -52,6 +52,8 @@ void _registerRecoveryInventoryTests(
     expect(keys.store[id], isNotNull);
   });
 
+  _registerChatAttachmentRecoveryTests(repository, keyStore, fakes);
+
   test(
     'business recovery restores only the selected original upload',
     () async {

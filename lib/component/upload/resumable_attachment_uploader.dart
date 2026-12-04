@@ -184,6 +184,7 @@ class ResumableAttachmentUploader {
             .map((b) => b.toRadixString(16).padLeft(2, '0'))
             .join() ??
         '';
+    recoveryOrigin ??= chatRecoveryOrigin(scope, messageIntent);
     final digest = sha256.convert(bytes).toString();
     final rows = await _repo.listResumable(userId);
     final matches = rows
@@ -662,186 +663,107 @@ class ResumableAttachmentUploader {
     return _recovering!;
   }
 
-  Future<void> reconcileMessages(String uid, {MsgApi? api}) => _runOwned(
-    uid,
-    () async {
-      for (final row in await _repo.listBusinessPending(uid)) {
-        if (_usesBrowserMaterials && !await _browserOwnsBusinessRow(row, uid)) {
-          continue; // 未证明归属的旧/其他 endpoint 任务保持只读，不发消息。
-        }
-        _requireSession(uid);
-        if (row.stage != AttachmentUploadStage.confirmed) continue;
-        final intent = jsonDecode(row.businessIntent!) as Map<String, dynamic>;
-        if (intent['author_id'] != uid || intent['state'] == 'committed') {
-          continue;
-        }
-        if (intent['state'] == 'outbox_ready' ||
-            intent['state'] == 'dispatch_reserved_v2') {
-          continue;
-        }
-        if (intent['state'] == 'uploading' &&
-            intent['message_template'] != null) {
-          continue;
-        }
-        if (intent['message'] == null && intent['message_template'] == null) {
-          await _repo.saveBusinessIntent(
-            row.anchorMsgId!,
-            uid,
-            jsonEncode({...intent, 'state': 'unknown_business_intent'}),
-          );
-          continue;
-        }
-        final type = intent['chat_type'].toString();
-        if (type != 'c2c' && type != 'c2g') {
-          continue;
-        }
-        final committed = await (api ?? MsgApi()).isCommitted(
-          chatType: type,
-          peerId: intent['peer_id'].toString(),
-          messageId: row.anchorMsgId!,
-        );
-        _requireSession(uid);
-        if ({'dispatch_intent', 'commit_unknown'}.contains(intent['state'])) {
-          Future<void> reconcile() async {
-            _requireSession(uid);
-            final changed = committed
-                ? await _repo.reconcileOutboxCommitted(
-                    row.anchorMsgId!,
-                    uid,
-                    isCurrent: () => _isSessionCurrent(uid),
-                  )
-                : await _repo.markOutboxUnknown(
-                    row.anchorMsgId!,
-                    uid,
-                    type,
-                    isCurrent: () => _isSessionCurrent(uid),
-                  );
-            if (changed && committed) {
-              final messages = MessageRepo(
-                tableName: MessageRepo.getTableName(type.toUpperCase()),
-              );
-              final message = await messages.find(row.anchorMsgId!);
-              if (message != null && _isSessionCurrent(uid)) {
-                ServerAckReceipts.announceVerified(
-                  message: message,
-                  ownerUid: uid,
-                  generation: _generation,
-                  isCurrent: () => _isSessionCurrent(uid),
-                );
-              }
-            }
-          }
-
-          if (type == 'c2g') {
-            await C2gSendGate.run(uid, row.anchorMsgId!, reconcile);
-          } else {
-            await reconcile();
-          }
-          continue;
-        }
-        if (committed) {
-          final repo = MessageRepo(
-            tableName: MessageRepo.getTableName(type.toUpperCase()),
-          );
-          if (await repo.find(row.anchorMsgId!) != null) {
-            await repo.update({
-              'id': row.anchorMsgId,
-              'status': IMBoyMessageStatus.sent,
-            });
-          }
-        }
-        await _repo.saveBusinessIntent(
-          row.anchorMsgId!,
-          uid,
-          jsonEncode({
-            ...intent,
-            'state': committed ? 'committed' : 'commit_unknown',
-          }),
-        );
-      }
-    },
-  );
-
-  Future<void> recoverBusinessOutbox(
+  Future<void> reconcileMessages(
     String uid, {
-    String? anchorMsgId,
-    Future<MessageModel> Function(Map<String, dynamic>, Message)?
-    prepareMessage,
-    void Function(String, String)? notifyRetry,
-    void Function(Message)? notifyEcho,
+    MsgApi? api,
   }) => _runOwned(uid, () async {
-    final seen = <String>{};
     for (final row in await _repo.listBusinessPending(uid)) {
-      if (anchorMsgId != null && row.anchorMsgId != anchorMsgId) continue;
       if (_usesBrowserMaterials && !await _browserOwnsBusinessRow(row, uid)) {
         continue; // 未证明归属的旧/其他 endpoint 任务保持只读，不发消息。
       }
       _requireSession(uid);
-      if (row.anchorMsgId == null || !seen.add(row.anchorMsgId!)) continue;
-      final intent = jsonDecode(row.businessIntent!) as Map<String, dynamic>;
-      if (intent['author_id'] != uid ||
-          !{
-            'uploading',
-            'outbox_ready',
-            'dispatch_reserved_v2',
-          }.contains(intent['state'])) {
+      if (row.stage != AttachmentUploadStage.confirmed ||
+          row.hasUnverifiedChatRecoveryIdentity) {
         continue;
       }
-      try {
-        MessageModel? queued;
-        Message? localMessage;
-        if (intent['state'] == 'uploading') {
-          final message = messageFromPendingTemplate(
-            await restoreMessageTemplate(row),
-          );
-          final model =
-              await (prepareMessage?.call(intent, message) ??
-                  const ChatNetworkService().prepareAttachmentOutboxMessage(
-                    type: intent['chat_type'].toString().toUpperCase(),
-                    conversationUk3: intent['conversation_uk3'].toString(),
-                    message: message,
-                  ));
-          _requireSession(uid);
-          if (!await _repo.enqueueBusinessOutbox(
-            model,
-            userId: uid,
-            isCurrent: () => _isSessionCurrent(uid),
-            projectionTemplate: message.toJson(),
-          )) {
-            continue;
-          }
-          queued = model;
-          localMessage = message;
-        }
-        _requireSession(uid);
-        try {
-          if (queued != null && localMessage != null) {
-            // Reuse the exact restored template that was sealed and committed.
-            final echo = MessageModel.fromMessage(localMessage, currentUid: uid)
-              ..type = queued.type
-              ..toId = queued.toId
-              ..conversationUk3 = queued.conversationUk3
-              ..status = queued.status
-              ..e2ee = null;
-            final projected = await echo.toTypeMessage();
-            _requireSession(uid);
-            (notifyEcho ?? (m) => AppEventBus.fireData(m, 'Message'))(
-              projected,
-            );
-          }
-        } on Object {
-          debugPrint('[attachment_upload] local echo unavailable');
-        }
-        _requireSession(uid);
-        (notifyRetry ?? MessageRetry.instance.addToRetryQueue)(
-          row.anchorMsgId!,
-          intent['chat_type'].toString(),
-        );
-      } on Object {
-        debugPrint(
-          '[attachment_upload] business outbox blocked; original template retained',
-        );
+      final intent = jsonDecode(row.businessIntent!) as Map<String, dynamic>;
+      if (intent['author_id'] != uid || intent['state'] == 'committed') {
+        continue;
       }
+      if (_isPreDispatchIntent(intent)) {
+        await _reconcileLegacyChatReservation(row, intent, uid, api);
+        continue;
+      }
+      if (intent['state'] == 'uploading' &&
+          intent['message_template'] != null &&
+          !(row.isLegacyChatIntent && await _repo.legacyOutboxMayExist(row))) {
+        continue;
+      }
+      if (intent['message'] == null && intent['message_template'] == null) {
+        await _repo.saveBusinessIntent(
+          row.anchorMsgId!,
+          uid,
+          jsonEncode({...intent, 'state': 'unknown_business_intent'}),
+        );
+        continue;
+      }
+      final type = intent['chat_type'].toString();
+      if (type != 'c2c' && type != 'c2g') {
+        continue;
+      }
+      final committed = await (api ?? MsgApi()).isCommitted(
+        chatType: type,
+        peerId: intent['peer_id'].toString(),
+        messageId: row.anchorMsgId!,
+      );
+      _requireSession(uid);
+      if ({'dispatch_intent', 'commit_unknown'}.contains(intent['state'])) {
+        Future<void> reconcile() async {
+          _requireSession(uid);
+          final changed = committed
+              ? await _repo.reconcileOutboxCommitted(
+                  row.anchorMsgId!,
+                  uid,
+                  isCurrent: () => _isSessionCurrent(uid),
+                )
+              : await _repo.markOutboxUnknown(
+                  row.anchorMsgId!,
+                  uid,
+                  type,
+                  isCurrent: () => _isSessionCurrent(uid),
+                );
+          if (changed && committed) {
+            final messages = MessageRepo(
+              tableName: MessageRepo.getTableName(type.toUpperCase()),
+            );
+            final message = await messages.find(row.anchorMsgId!);
+            if (message != null && _isSessionCurrent(uid)) {
+              ServerAckReceipts.announceVerified(
+                message: message,
+                ownerUid: uid,
+                generation: _generation,
+                isCurrent: () => _isSessionCurrent(uid),
+              );
+            }
+          }
+        }
+
+        if (type == 'c2g') {
+          await C2gSendGate.run(uid, row.anchorMsgId!, reconcile);
+        } else {
+          await reconcile();
+        }
+        continue;
+      }
+      if (committed) {
+        final repo = MessageRepo(
+          tableName: MessageRepo.getTableName(type.toUpperCase()),
+        );
+        if (await repo.find(row.anchorMsgId!) != null) {
+          await repo.update({
+            'id': row.anchorMsgId,
+            'status': IMBoyMessageStatus.sent,
+          });
+        }
+      }
+      await _repo.saveBusinessIntent(
+        row.anchorMsgId!,
+        uid,
+        jsonEncode({
+          ...intent,
+          'state': committed ? 'committed' : 'commit_unknown',
+        }),
+      );
     }
   });
 
@@ -1013,7 +935,7 @@ class ResumableAttachmentUploader {
       anchorMsgId: anchorMsgId,
       businessIntent: messageIntent == null ? null : jsonEncode(messageIntent),
       recoveryOrigin: recoveryOrigin,
-      lastError: null,
+      lastError: profileRecoveryCheckpoint(recoveryOrigin),
       createdAt: now,
       updatedAt: now,
     );
@@ -1083,19 +1005,14 @@ class ResumableAttachmentUploader {
     String userId, {
     String? anchorMsgId,
     Future<Uint8List?> Function(AttachmentUploadTask task)? bytesProvider,
+    bool explicitChat = false,
     PresignFn? presignFn,
     PutFn? putFn,
     ConfirmFn? confirmFn,
     UploadSessionFn? sessionFn,
   }) => _runOwned(userId, () async {
     _requireSession(userId);
-    final rows = (await _repo.listResumable(userId))
-        .where(
-          (row) =>
-              row.recoveryOrigin == null &&
-              (anchorMsgId == null || row.anchorMsgId == anchorMsgId),
-        )
-        .toList();
+    final rows = await _resumableRows(userId, anchorMsgId, explicitChat);
     if (_usesBrowserMaterials) {
       if (bytesProvider != null ||
           presignFn != null ||
@@ -1706,7 +1623,8 @@ class ResumableAttachmentUploader {
       directSessionFn: _directSessionFor(task.userId),
       directPutFn: directPutFn,
       directSourcePutFn: directSourcePutFn,
-      allowAutomaticDirectRetries: task.recoveryOrigin == null,
+      allowAutomaticDirectRetries:
+          task.recoveryOrigin == null && !task.isLegacyChatIntent,
       persistTask: false,
       cancelToken: _cancel,
     );

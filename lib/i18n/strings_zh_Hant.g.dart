@@ -201,6 +201,7 @@ class Translations$account$zh_Hant extends Translations$account$zh_CN {
 	@override String get loginHistoryCleanupBusy => '請先登出目前帳號，並等待登入或清理作業結束後重試。';
 	@override String get loginHistorySharedData => '此帳號與其他登入環境共用本機資料，暫時無法單獨清理。';
 	@override String get loginHistoryOwnershipUnavailable => '此裝置有無法確認帳號歸屬的舊版共用資料，本次未清理。為避免影響其他帳號，請先處理舊資料後重試。';
+	@override String get switchAccount => '切換帳號';
 }
 
 // Path: agent
@@ -4286,6 +4287,7 @@ extension on TranslationsZhHant {
 			'account.loginHistoryCleanupBusy' => '請先登出目前帳號，並等待登入或清理作業結束後重試。',
 			'account.loginHistorySharedData' => '此帳號與其他登入環境共用本機資料，暫時無法單獨清理。',
 			'account.loginHistoryOwnershipUnavailable' => '此裝置有無法確認帳號歸屬的舊版共用資料，本次未清理。為避免影響其他帳號，請先處理舊資料後重試。',
+			'account.switchAccount' => '切換帳號',
 			'agent.plazaTitle' => 'AI 助手廣場',
 			'agent.transparencyBanner' => '這裡的成員都是 AI 助手，身分會明確標註；加密聊天裡，只有真人。',
 			'agent.searchHint' => '搜尋助手',
@@ -4671,9 +4673,9 @@ extension on TranslationsZhHant {
 			'chat.groupFileUnnamed' => '未命名檔案',
 			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}暫無檔案',
 			'chat.groupFileEmpty' => '暫無群檔案',
-			'chat.groupFileCategoryDoc' => '文件',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryDoc' => '文件',
 			'chat.groupFileCategoryImage' => '圖片',
 			'chat.groupFileCategoryVideo' => '影片',
 			'chat.groupFileCategoryAudio' => '音訊',
@@ -5185,9 +5187,9 @@ extension on TranslationsZhHant {
 			'common.tipConnectDesc' => '無網路',
 			'common.tipConnectDescWithParen' => ({required Object param}) => '（${param}）',
 			'common.tipDeleteContact' => ({required Object param}) => '將聯絡人「${param}」刪除，同時刪除與該聯絡人的聊天記錄',
-			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => '佔裝置 ${param1}% 儲存空間（${param2}）',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => '佔裝置 ${param1}% 儲存空間（${param2}）',
 			'common.tipDraft' => '草稿內容',
 			'common.tipFailed' => '操作失敗！',
 			'common.tipSuccess' => '操作已完成！',
@@ -5699,9 +5701,9 @@ extension on TranslationsZhHant {
 			'common.imageLoadFailed' => '載入失敗',
 			'common.loadFailedWithError' => ({required Object error}) => '載入失敗: ${error}',
 			'common.webAudioNotSupported' => 'Web 平臺暫不支援語音訊息播放',
-			'common.e2eeKeyRecreationFailed' => ({required Object error}) => '金鑰建立失敗: ${error}',
 			_ => null,
 		} ?? switch (path) {
+			'common.e2eeKeyRecreationFailed' => ({required Object error}) => '金鑰建立失敗: ${error}',
 			'common.redPacket' => '紅包',
 			'common.transfer' => '轉賬',
 			'common.withdraw' => '提現',
@@ -6213,9 +6215,9 @@ extension on TranslationsZhHant {
 			'group.groupLeave' => '退出群組',
 			'group.groupMembers' => '群組成員',
 			'group.groupName' => '群組名稱',
-			'group.mutualGroupsWithHer' => '我和他的共同群組',
 			_ => null,
 		} ?? switch (path) {
+			'group.mutualGroupsWithHer' => '我和他的共同群組',
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => '嘉賓',
@@ -6727,9 +6729,9 @@ extension on TranslationsZhHant {
 			'organization.departments.statusLine' => ({required Object status}) => '狀態：${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => '成員 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '無權查看該部門（僅限本企業在職成員）',
-			'organization.departments.viewForbidden' => '無權查看（僅限本企業在職成員）',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.viewForbidden' => '無權查看（僅限本企業在職成員）',
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '載入部門失敗：${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '載入部門失敗：${err}',
 			'organization.departments.createSubHere' => '在其下新增子部門',
@@ -7241,9 +7243,9 @@ extension on TranslationsZhHant {
 			'talkRecord.grantEditCandidatesUnavailable' => '候選目錄暫不可用，請稍後重試。',
 			'talkRecord.grantEditConflict' => '授權已被他人更新，請返回重新整理名單後重試；你的設定已保留。',
 			'talkRecord.grantEditExpiresHint' => '可選；設定後對方到期自動失去存取權。',
-			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} 到期',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} 到期',
 			'talkRecord.grantEditExpiresSectionTitle' => '到期時間',
 			'talkRecord.grantEditExportBlockedOrg' => '匯出已被企業策略停用，不能在授權中開啟。',
 			'talkRecord.grantEditExportBlockedUnknown' => '未能確認目前匯出策略，暫不能開啟匯出。',

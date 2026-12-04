@@ -438,6 +438,9 @@ class Translations$account$zh_CN {
 
 	/// zh-CN: '此设备有无法确认账号归属的旧版共享数据，本次未清理。为避免影响其他账号，请先处理旧数据后重试。'
 	String get loginHistoryOwnershipUnavailable => '此设备有无法确认账号归属的旧版共享数据，本次未清理。为避免影响其他账号，请先处理旧数据后重试。';
+
+	/// zh-CN: '切换账号'
+	String get switchAccount => '切换账号';
 }
 
 // Path: agent
@@ -11381,6 +11384,7 @@ extension on Translations {
 			'account.loginHistoryCleanupBusy' => '请先退出当前登录账号，并等待登录或清理操作结束后重试。',
 			'account.loginHistorySharedData' => '此账号与其他登录环境共用本机数据，暂无法单独清理。',
 			'account.loginHistoryOwnershipUnavailable' => '此设备有无法确认账号归属的旧版共享数据，本次未清理。为避免影响其他账号，请先处理旧数据后重试。',
+			'account.switchAccount' => '切换账号',
 			'agent.plazaTitle' => 'AI 助手广场',
 			'agent.transparencyBanner' => '这里的成员都是 AI 助手，身份会明确标注；加密聊天里，只有真人。',
 			'agent.searchHint' => '搜索助手',
@@ -11766,9 +11770,9 @@ extension on Translations {
 			'chat.groupFilePreview' => '文件预览',
 			'chat.groupFileUnnamed' => '未命名文件',
 			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}暂无文件',
-			'chat.groupFileEmpty' => '暂无群文件',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileEmpty' => '暂无群文件',
 			'chat.groupFileCategoryDoc' => '文档',
 			'chat.groupFileCategoryImage' => '图片',
 			'chat.groupFileCategoryVideo' => '视频',
@@ -12280,9 +12284,9 @@ extension on Translations {
 			'common.switchEnvironment' => '切换环境',
 			'common.timeDaysAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}天前', ), 
 			'common.timeHoursAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}小时前', ), 
-			'common.timeJustNow' => '刚刚',
 			_ => null,
 		} ?? switch (path) {
+			'common.timeJustNow' => '刚刚',
 			'common.timeMinutesAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}分钟前', ), 
 			'common.tipConnectDesc' => '无网络',
 			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
@@ -12794,9 +12798,9 @@ extension on Translations {
 			'common.e2eeBackupSetupLater' => '稍后再说（下次启动仍会提醒）',
 			'common.e2eeBackupSetupBlockedToast' => '请先完成密钥备份设置',
 			'common.e2eeBackupSetupPostponedToast' => '已稍后，下次启动会再次提醒',
-			'common.e2eeBackupSetupPwdTooShort' => '口令至少 8 位',
 			_ => null,
 		} ?? switch (path) {
+			'common.e2eeBackupSetupPwdTooShort' => '口令至少 8 位',
 			'common.e2eeBackupSetupUploading' => '正在上传…',
 			'common.e2eeBackupSetupBusyHint' => '正在本机加密并上传到云端，请稍候；网络不佳时可以点下方「稍后再说」先跳过',
 			'common.e2eeBackupSetupTimeoutToast' => '上传超时，请检查网络后重试，或稍后再设置',
@@ -13308,9 +13312,9 @@ extension on Translations {
 			'group.groupLeave' => '退出群聊',
 			'group.groupMembers' => '群成员',
 			'group.groupName' => '群聊名称',
-			'group.mutualGroupsWithHer' => '我和他的共同群聊',
 			_ => null,
 		} ?? switch (path) {
+			'group.mutualGroupsWithHer' => '我和他的共同群聊',
 			'group.groupOwner' => '群主',
 			'group.groupAdmin' => '管理员',
 			'group.groupGuest' => '嘉宾',
@@ -13822,9 +13826,9 @@ extension on Translations {
 			'organization.departments.statusLine' => ({required Object status}) => '状态：${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => '成员 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '无权查看该部门（仅限本企业在职成员）',
-			'organization.departments.viewForbidden' => '无权查看（仅限本企业在职成员）',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.viewForbidden' => '无权查看（仅限本企业在职成员）',
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '加载部门失败：${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '加载部门失败：${err}',
 			'organization.departments.createSubHere' => '在其下新建子部门',
@@ -14336,9 +14340,9 @@ extension on Translations {
 			'talkRecord.shareCardSent' => '卡片已发送（示例）',
 			'talkRecord.shareCardSendFailed' => '发送失败，可重试',
 			'talkRecord.shareCardSenderUnavailable' => '暂时无法打开会话选择器，请返回后重试。',
-			'talkRecord.shareRevokeConfirmTitle' => ({required Object name}) => '撤销 ${name} 的访问权限？',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.shareRevokeConfirmTitle' => ({required Object name}) => '撤销 ${name} 的访问权限？',
 			'talkRecord.shareRevokeConfirmBody' => '将无法继续访问原记录。已导出或保存的副本无法收回。',
 			'talkRecord.shareRevokeConfirmAction' => '撤销',
 			'talkRecord.shareRevokeFailedTitle' => '未能撤销',

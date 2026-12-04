@@ -169,6 +169,14 @@ void main() {
           adminNickname: '',
         ),
       );
+    } else if (reason == 'dissolve') {
+      AppEventBus.fire(
+        const GroupMemberUpdateEvent(
+          groupId: '100',
+          userId: '9',
+          changeType: 'dissolve',
+        ),
+      );
     } else {
       AppEventBus.fire(
         const ChatExtendEvent(
@@ -197,7 +205,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  for (final reason in ['mute', 'leave']) {
+  for (final reason in ['mute', 'leave', 'dissolve']) {
     for (final restoreEarly in [false, true]) {
       testWidgets(
         '$reason cancels a real pending-save lease (restoreBeforeSave=$restoreEarly)',

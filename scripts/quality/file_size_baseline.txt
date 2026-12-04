@@ -23,12 +23,12 @@
 1173	lib/page/channel/channel_provider.dart
 801	lib/page/channel/widgets/channel_message_feed.dart
 852	lib/page/channel/widgets/channel_publish_bar.dart
-1819	lib/page/chat/chat/attachment_handler.dart
+1828	lib/page/chat/chat/attachment_handler.dart
 2892	lib/page/chat/chat/chat_page.dart
 1626	lib/page/chat/chat/chat_provider.dart
 825	lib/page/chat/chat/mixin/chat_event_subscription_manager.dart
 932	lib/page/chat/chat/services/chat_archive_service.dart
-1507	lib/page/chat/chat/services/chat_network_service.dart
+1525	lib/page/chat/chat/services/chat_network_service.dart
 1358	lib/page/chat/p2p_call_screen/p2p_call_screen_page.dart
 1492	lib/page/chat/widget/chat_input.dart
 917	lib/page/conversation/conversation_page.dart
@@ -104,5 +104,5 @@
 1037	test/unit_test/service/qr_login_persistence_test.dart
 1392	test/unit_test/service/websocket_send_session_test.dart
 5057	test/unit_test/store/attachment_upload_task_recovery_test.dart
-
+825	test/unit_test/service/browser_attachment_materials_chrome_test.dart
 825	test/unit_test/service/browser_attachment_materials_chrome_test.dart

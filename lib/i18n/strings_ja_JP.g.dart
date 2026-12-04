@@ -201,6 +201,7 @@ class _Translations$account$ja_JP extends Translations$account$zh_CN {
 	@override String get loginHistoryCleanupBusy => '現在のアカウントからログアウトし、ログインや消去処理の完了を待ってから再試行してください。';
 	@override String get loginHistorySharedData => 'このアカウントは別のログイン環境と端末データを共有しているため、個別に消去できません。';
 	@override String get loginHistoryOwnershipUnavailable => 'この端末には、どのアカウントに属するか確認できない旧バージョンの共有データがあります。データは消去されていません。他のアカウントに影響しないよう、古いデータを処理してから再試行してください。';
+	@override String get switchAccount => 'アカウントを切り替える';
 }
 
 // Path: agent
@@ -4286,6 +4287,7 @@ extension on TranslationsJaJp {
 			'account.loginHistoryCleanupBusy' => '現在のアカウントからログアウトし、ログインや消去処理の完了を待ってから再試行してください。',
 			'account.loginHistorySharedData' => 'このアカウントは別のログイン環境と端末データを共有しているため、個別に消去できません。',
 			'account.loginHistoryOwnershipUnavailable' => 'この端末には、どのアカウントに属するか確認できない旧バージョンの共有データがあります。データは消去されていません。他のアカウントに影響しないよう、古いデータを処理してから再試行してください。',
+			'account.switchAccount' => 'アカウントを切り替える',
 			'agent.plazaTitle' => 'AI アシスタント広場',
 			'agent.transparencyBanner' => 'ここにいるのはすべて AI アシスタントで、身元は明確に表示されます。暗号化チャットには本物の人間しかいません。',
 			'agent.searchHint' => 'アシスタントを検索',
@@ -4671,9 +4673,9 @@ extension on TranslationsJaJp {
 			'chat.groupFileUnnamed' => '無題のファイル',
 			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}にファイルはありません',
 			'chat.groupFileEmpty' => 'グループファイルはありません',
-			'chat.groupFileCategoryDoc' => 'ドキュメント',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryDoc' => 'ドキュメント',
 			'chat.groupFileCategoryImage' => '画像',
 			'chat.groupFileCategoryVideo' => '動画',
 			'chat.groupFileCategoryAudio' => '音声',
@@ -5185,9 +5187,9 @@ extension on TranslationsJaJp {
 			'common.tipDeleteContact' => ({required Object param}) => '連絡先「${param}」を削除し、同時にその連絡先とのチャット履歴を削除します',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'デバイスの${param1}%ストレージ容量を占めています(${param2})',
 			'common.tipDraft' => '下書き',
-			'common.tipFailed' => '操作に失敗しました！',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipFailed' => '操作に失敗しました！',
 			'common.tipSuccess' => '操作が成功しました！',
 			'common.tipTips' => 'ヒント',
 			'common.titleContact' => '連絡先',
@@ -5699,9 +5701,9 @@ extension on TranslationsJaJp {
 			'common.redPacket' => 'お年玉',
 			'common.transfer' => '送金',
 			'common.withdraw' => '出金',
-			'common.redPacketSend' => 'お年玉を送る',
 			_ => null,
 		} ?? switch (path) {
+			'common.redPacketSend' => 'お年玉を送る',
 			'common.redPacketDetail' => 'お年玉の詳細',
 			'common.transferSend' => '送金を開始',
 			'common.greetingDefault' => '謹賀新年',
@@ -6213,9 +6215,9 @@ extension on TranslationsJaJp {
 			'group.groupLeave' => 'グループを退出',
 			'group.groupMembers' => 'グループメンバー',
 			'group.groupName' => 'グループ名',
-			'group.mutualGroupsWithHer' => '相手との共通グループチャット',
 			_ => null,
 		} ?? switch (path) {
+			'group.mutualGroupsWithHer' => '相手との共通グループチャット',
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => 'ゲスト',
@@ -6727,9 +6729,9 @@ extension on TranslationsJaJp {
 			'organization.departments.statusLine' => ({required Object status}) => '状態：${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'メンバー ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'この部門を閲覧する権限がありません（本企業の在籍メンバーのみ）',
-			'organization.departments.viewForbidden' => '閲覧権限がありません（本企業の在籍メンバーのみ）',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.viewForbidden' => '閲覧権限がありません（本企業の在籍メンバーのみ）',
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '部門の読み込みに失敗：${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '部門の読み込みに失敗：${err}',
 			'organization.departments.createSubHere' => 'この下に子部門を作成',
@@ -7241,9 +7243,9 @@ extension on TranslationsJaJp {
 			'talkRecord.grantEditCandidatesUnavailable' => '候補ディレクトリは現在利用できません。しばらくしてからもう一度お試しください。',
 			'talkRecord.grantEditConflict' => '許可が他の人によって更新されました。戻って名簿を更新してから再試行してください。設定は保持されています。',
 			'talkRecord.grantEditExpiresHint' => '任意。設定すると相手は期限後に自動的にアクセスを失います。',
-			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} に期限切れ',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} に期限切れ',
 			'talkRecord.grantEditExpiresSectionTitle' => '有効期限',
 			'talkRecord.grantEditExportBlockedOrg' => '書き出しは企業ポリシーで無効化されているため、許可で有効にできません。',
 			'talkRecord.grantEditExportBlockedUnknown' => '現在の書き出しポリシーを確認できないため、書き出しを有効にできません。',

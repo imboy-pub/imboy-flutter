@@ -201,6 +201,7 @@ class _Translations$account$en_US extends Translations$account$zh_CN {
 	@override String get loginHistoryCleanupBusy => 'Sign out of the current account and wait for any sign-in or cleanup operation to finish, then try again.';
 	@override String get loginHistorySharedData => 'This account shares local data with another sign-in environment and cannot currently be cleared separately.';
 	@override String get loginHistoryOwnershipUnavailable => 'This device has older shared data whose account ownership cannot be determined. No data was cleared. To avoid affecting other accounts, address the older data before trying again.';
+	@override String get switchAccount => 'Switch account';
 }
 
 // Path: agent
@@ -4289,6 +4290,7 @@ extension on TranslationsEnUs {
 			'account.loginHistoryCleanupBusy' => 'Sign out of the current account and wait for any sign-in or cleanup operation to finish, then try again.',
 			'account.loginHistorySharedData' => 'This account shares local data with another sign-in environment and cannot currently be cleared separately.',
 			'account.loginHistoryOwnershipUnavailable' => 'This device has older shared data whose account ownership cannot be determined. No data was cleared. To avoid affecting other accounts, address the older data before trying again.',
+			'account.switchAccount' => 'Switch account',
 			'agent.plazaTitle' => 'AI Assistants',
 			'agent.transparencyBanner' => 'Everyone here is an AI assistant, clearly labeled as such. In encrypted chats, there are only real people.',
 			'agent.searchHint' => 'Search assistants',
@@ -4674,9 +4676,9 @@ extension on TranslationsEnUs {
 			'chat.groupFileCategoryImage' => 'Images',
 			'chat.groupFileCategoryVideo' => 'Videos',
 			'chat.groupFileCategoryAudio' => 'Audio',
-			'chat.groupFileCategoryOther' => 'Other',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryOther' => 'Other',
 			'chat.groupChat' => 'Group chat',
 			'chat.image' => 'Image',
 			'chat.imageMessage' => '[Image]',
@@ -5188,9 +5190,9 @@ extension on TranslationsEnUs {
 			'common.tipFailed' => 'Operation failed!',
 			'common.tipSuccess' => 'Operation successful!',
 			'common.tipTips' => 'Tips',
-			'common.titleContact' => 'Contacts',
 			_ => null,
 		} ?? switch (path) {
+			'common.titleContact' => 'Contacts',
 			'common.today' => 'Today',
 			'common.unknown' => 'Unknown',
 			'common.unknownMessage' => 'Unknown message',
@@ -5702,9 +5704,9 @@ extension on TranslationsEnUs {
 			'common.webAudioNotSupported' => 'Voice messages are not supported on the web platform',
 			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'Key creation failed: ${error}',
 			'common.redPacket' => 'Red Packet',
-			'common.transfer' => 'Transfer',
 			_ => null,
 		} ?? switch (path) {
+			'common.transfer' => 'Transfer',
 			'common.withdraw' => 'Withdraw',
 			'common.redPacketSend' => 'Send Red Packet',
 			'common.redPacketDetail' => 'Red Packet Details',
@@ -6216,9 +6218,9 @@ extension on TranslationsEnUs {
 			'group.groupLeave' => 'Leave group',
 			'group.groupMembers' => 'Group members',
 			'group.groupName' => 'Group chat name',
-			'group.mutualGroupsWithHer' => 'Groups in common',
 			_ => null,
 		} ?? switch (path) {
+			'group.mutualGroupsWithHer' => 'Groups in common',
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
 			'group.groupGuest' => 'Guest',
@@ -6730,9 +6732,9 @@ extension on TranslationsEnUs {
 			'organization.departments.statusLine' => ({required Object status}) => 'Status: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Member ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'Not allowed to view this department (active members of this organization only)',
-			'organization.departments.viewForbidden' => 'No access (active members of this organization only)',
 			_ => null,
 		} ?? switch (path) {
+			'organization.departments.viewForbidden' => 'No access (active members of this organization only)',
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => 'Failed to load department: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => 'Failed to load department: ${err}',
 			'organization.departments.createSubHere' => 'Create sub-department here',
@@ -7244,9 +7246,9 @@ extension on TranslationsEnUs {
 			'talkRecord.shareCardSent' => 'Card sent (sample)',
 			'talkRecord.shareCardSendFailed' => 'Send failed, retry available',
 			'talkRecord.shareCardSenderUnavailable' => 'Conversation selector unavailable. Go back and try again.',
-			'talkRecord.shareRevokeConfirmTitle' => ({required Object name}) => 'Revoke access for ${name}?',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.shareRevokeConfirmTitle' => ({required Object name}) => 'Revoke access for ${name}?',
 			'talkRecord.shareRevokeConfirmBody' => 'They will no longer be able to access this note. Copies already exported or saved cannot be taken back.',
 			'talkRecord.shareRevokeConfirmAction' => 'Revoke',
 			'talkRecord.shareRevokeFailedTitle' => 'Could not revoke',

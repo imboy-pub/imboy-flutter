@@ -221,6 +221,7 @@ class UserProfileService {
     Map<String, dynamic> Function()? readCurrent,
     Future<bool> Function(Map<String, dynamic> payload)? saveLocal,
     UserProfileSessionSnapshot Function()? readSession,
+    UserProfileSessionSnapshot? expectedSession,
     bool requireAuthoritativeRegion = false,
   }) async {
     if (requireAuthoritativeRegion &&
@@ -234,6 +235,9 @@ class UserProfileService {
 
     // 发起 PUT 前捕获归属；默认本地写透传同一快照给 changeInfo 围栏。
     final session = readSes();
+    if (expectedSession != null && !_sameSession(expectedSession, session)) {
+      return false;
+    }
     final save =
         saveLocal ??
         (p) => UserRepoLocal.to.changeInfo(
