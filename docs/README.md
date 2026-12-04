@@ -11,7 +11,8 @@
 | 使用 ECC 工程提示词 | [Flutter ECC 案例库](./prompts/ECC_USE_CASES.zh-CN.md) · [四仓统一索引](https://github.com/imboy-pub/imboy/blob/main/docs/prompts/README.md) |
 | 找代码入口 | [代码地图](./codemaps/index.md)（2026-06-18 生成快照，文件路径以实际代码为准） |
 | 写 UI | 先读 [DESIGN.md](../DESIGN.md) |
-| 查脚本分类、稳定入口和执行风险 | [Scripts 使用说明](../scripts/README.md) · [脚本 Agent 规则](../scripts/AGENTS.md) |\n| 做单元 / Widget / 真机测试 | [测试源码](../test/) · [原生集成测试](../integration_test/) · [运行命令](../README.md) |
+| 查脚本分类、稳定入口和执行风险 | [Scripts 使用说明](../scripts/README.md) · [脚本 Agent 规则](../scripts/AGENTS.md) |
+| 做单元 / Widget / 真机测试 | [测试源码](../test/) · [原生集成测试](../integration_test/) · [运行命令](../README.md) |
 | 构建正式包 / 发布 Play | [构建与发布](./build-and-release.md) · [客户白标构建](./build/customer-build.md) |
 | 查功能状态 | [功能状态](./reference/feature-status.md) |
 | 查用户可见帮助 | [FAQ](./FAQ.md) |
