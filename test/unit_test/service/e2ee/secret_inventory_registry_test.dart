@@ -49,6 +49,9 @@ void main() {
     '_storageKey(ref': const {'prefix': 'utk_'},
     // E2EE 收藏 CK 版本链（CollectKeychain，PLAN 2026-10-24 §6）
     '_kCollectKeychainStorageKey': const {'prefix': 'collect_ck_'},
+    // 跨账号切换停靠清单 marker（AccountSwitchRecovery，INT-04；
+    // manifestKey(owner.uid) => account_switch_v1:<digest 哈希>）
+    'manifestKey(owner.uid': const {'prefix': 'account_switch_v1:'},
     '_tokenKey': const {'exempt': 'secure_token'},
     '_refreshTokenKey': const {'exempt': 'secure_refresh_token'},
     'oaLoginAttemptKey': const {'exempt': 'oa_inbound_login_attempt'},

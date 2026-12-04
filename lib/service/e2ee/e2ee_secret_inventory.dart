@@ -186,6 +186,8 @@ class E2eeSecretInventory {
     'mls_', // MLS 预留
     'talk_record_ai_v1_', // talk_record AI provider BYOK 凭据（账号 digest 派生）
     'collect_ck_', // E2EE 收藏密钥链 CK 版本链（账号级，PLAN 2026-10-24 §6）
+    'account_switch_v1:', // 跨账号切换停靠清单 marker（INT-04，digest 派生）
+    'account_switch_keys_v1:', // 跨账号切换停靠密钥族（INT-04）
   ];
 
   /// 有意**不**纳入 purge 清单的 secure storage 键（及其理由）。
