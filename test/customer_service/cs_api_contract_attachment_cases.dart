@@ -1,6 +1,6 @@
 part of 'cs_api_contract_test.dart';
 
-_RecordingAdapter useAdapter(int statusCode, Map<String, dynamic> body) {
+_RecordingAdapter _useAdapter(int statusCode, Map<String, dynamic> body) {
   final adapter = _RecordingAdapter(statusCode, body);
   HttpClient.adapterForTest = adapter;
   addTearDown(() => HttpClient.adapterForTest = null);
@@ -35,7 +35,7 @@ void registerApiAttachmentContractCases() {
     };
 
     test('presign 请求体键白名单 == 冻结契约；object_hash 是字节 SHA-256', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(payload: presignPayload(uploadUrl: null)),
       );
@@ -79,7 +79,7 @@ void registerApiAttachmentContractCases() {
     test(
       '三步顺序：presign → 裸 PUT（嵌套 upload.url，octet-stream）→ confirm（upload_ref）',
       () async {
-        final adapter = useAdapter(
+        final adapter = _useAdapter(
           200,
           okEnvelope(
             payload: presignPayload(
@@ -128,7 +128,7 @@ void registerApiAttachmentContractCases() {
     test(
       'fail-closed：presign 无 upload.url（企业面合同形状）→ 不 PUT、不 confirm',
       () async {
-        final adapter = useAdapter(
+        final adapter = _useAdapter(
           200,
           okEnvelope(payload: presignPayload(uploadUrl: null)),
         );
@@ -157,7 +157,7 @@ void registerApiAttachmentContractCases() {
     );
 
     test('嵌套 upload.url 校验：非 http(s) 目标一律拒绝（fail-closed）', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(payload: presignPayload(uploadUrl: 'ftp://insecure/put')),
       );

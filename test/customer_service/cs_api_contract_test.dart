@@ -151,7 +151,7 @@ void main() {
 
   for (final manual in <String?>['away', null]) {
     test('setSeatPresence wire whitelist manual=$manual', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -182,7 +182,7 @@ void main() {
   }
 
   test('seatReadState exact workspace GET contract and read state', () async {
-    final adapter = useAdapter(
+    final adapter = _useAdapter(
       200,
       okEnvelope(
         payload: {
@@ -210,7 +210,7 @@ void main() {
     expect(read.unreadCount, 2);
   });
   test('seatAckRead exact workspace POST whitelist', () async {
-    final adapter = useAdapter(200, okEnvelope());
+    final adapter = _useAdapter(200, okEnvelope());
     await CsApi().seatAckRead(
       orgId,
       sessionId,
@@ -232,7 +232,7 @@ void main() {
 
   group('APP-M01 坐席上下文（seat-contexts，主体作用域）', () {
     test('seatContexts：GET 无 org 键路径 + 无 query；解析每 Org 投影', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -290,7 +290,7 @@ void main() {
     });
 
     test('seatContexts：payload 缺 contexts 键 → 空列表（fail-closed 不炸）', () async {
-      useAdapter(200, okEnvelope(payload: <String, dynamic>{}));
+      _useAdapter(200, okEnvelope(payload: <String, dynamic>{}));
       final api = CsApi();
 
       final result = await api.seatContexts();
@@ -300,7 +300,7 @@ void main() {
 
   group('APP-M01 org 作用域列表（queue / seats/sessions，键集分页）', () {
     test('queuePage：org 在路径，query 仅含非空 after_id/limit', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -338,7 +338,7 @@ void main() {
     test(
       'seatSessionsPage：seats/sessions 路径 + status 必填（active/closed）',
       () async {
-        final adapter = useAdapter(
+        final adapter = _useAdapter(
           200,
           okEnvelope(
             payload: {
@@ -385,7 +385,7 @@ void main() {
     );
 
     test('transferTargets：transfer-targets 路径 + targets 键解析', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -423,7 +423,7 @@ void main() {
 
   group('APP-M01 org 作用域动作与详情（CAS）', () {
     test('claim/close：org 在路径，CAS POST 带 {workspace_id, expected_version}（close 可选 reason）', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -495,7 +495,7 @@ void main() {
     });
 
     test('claim/transfer/close：workspace_id 条件携带（PR-W2-C01 D5a）', () async {
-      final adapter = useAdapter(200, okEnvelope());
+      final adapter = _useAdapter(200, okEnvelope());
       final api = CsApi();
 
       // 缺省（调用方未接线 workspace 上下文）：透传旧形状发出，键集中
@@ -528,7 +528,7 @@ void main() {
     });
 
     test('sessionDetail：org 在路径，回显投影宽容解析', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -560,7 +560,7 @@ void main() {
     });
 
     test('transfer：org 在路径，CAS body 键白名单 == {workspace_id, to_identity_id, expected_version}', () async {
-      final adapter = useAdapter(200, okEnvelope());
+      final adapter = _useAdapter(200, okEnvelope());
       final api = CsApi();
 
       // CSM-02 §12.5.1：A0 冻结参数表（cs_actions:session_transfer）要求
@@ -595,7 +595,7 @@ void main() {
     test(
       'conversationMessages：A0 坐席读路径 + 冻结 query（org/workspace）+ assets 五键投影',
       () async {
-        final adapter = useAdapter(
+        final adapter = _useAdapter(
           200,
           okEnvelope(
             payload: [
@@ -686,7 +686,7 @@ void main() {
     );
 
     test('sendConversationMessage：EB 写真源提交面键白名单（幂等 client_msg_id）', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -743,7 +743,7 @@ void main() {
     test(
       'ackDelivery：delivery-only，workspace_id 门 + recipient_ref 必填（EB 合同）',
       () async {
-        final adapter = useAdapter(200, okEnvelope());
+        final adapter = _useAdapter(200, okEnvelope());
         final api = CsApi();
 
         await api.ackDelivery(
@@ -771,7 +771,7 @@ void main() {
     );
 
     test('错误映射：401/403/409 镜像 EnterpriseApiException 判定属性', () async {
-      useAdapter(401, {'code': 401, 'msg': 'unauthorized'});
+      _useAdapter(401, {'code': 401, 'msg': 'unauthorized'});
       var api = CsApi();
       var e401 = await _capture(
         () =>
@@ -781,7 +781,7 @@ void main() {
       expect((e401! as CsApiException).isUnauthorized, isTrue);
 
       // 403：坐席被 suspend 后写操作被拒（降级只读）
-      useAdapter(403, {'code': 403, 'msg': 'forbidden'});
+      _useAdapter(403, {'code': 403, 'msg': 'forbidden'});
       api = CsApi();
       var e403 = await _capture(
         () =>
@@ -789,7 +789,7 @@ void main() {
       );
       expect((e403! as CsApiException).isForbidden, isTrue);
 
-      useAdapter(409, {'code': 409, 'msg': 'offboarding_required'});
+      _useAdapter(409, {'code': 409, 'msg': 'offboarding_required'});
       api = CsApi();
       var e409 = await _capture(
         () =>
@@ -804,7 +804,7 @@ void main() {
 
   group('APP-M01 全量提交面负例（新合同防回归钉）', () {
     test('全路径负例：无 org 段的 /api/v1/cs/sessions/... 历史路径不得出现（T-2）', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -841,7 +841,7 @@ void main() {
     });
 
     test('无 rating 提交面（评分是访客面动作，坐席端只展示状态）', () async {
-      final adapter = useAdapter(200, okEnvelope());
+      final adapter = _useAdapter(200, okEnvelope());
       final api = CsApi();
 
       await api.claim(orgId, sessionId, expectedVersion: 2, workspaceId: wsId);
@@ -870,7 +870,7 @@ void main() {
     });
 
     test('全部 CS 动作提交面：无 key_ref / 无任何密文形键 / 无 PATCH 动词', () async {
-      final adapter = useAdapter(200, okEnvelope());
+      final adapter = _useAdapter(200, okEnvelope());
       final api = CsApi();
 
       await api.claim(orgId, sessionId, expectedVersion: 2, workspaceId: wsId);
