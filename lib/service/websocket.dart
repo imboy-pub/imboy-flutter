@@ -42,7 +42,8 @@ import 'package:imboy/service/websocket_message_queue.dart';
 import 'package:imboy/service/websocket_message_parser.dart';
 import 'package:imboy/service/ws_ack_forward_policy.dart';
 import 'package:imboy/service/exponential_backoff.dart';
-import 'package:imboy/config/init.dart' show quitLoginAndNavigateToSignIn;
+import 'package:imboy/config/init.dart'
+    show navigateToSignIn, quitLoginAndNavigateToSignIn;
 
 part 'websocket_flush.dart';
 
@@ -569,7 +570,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     } catch (e) {
       if (isCurrentAttempt()) {
         AppLogger.error('WebSocket 连接失败: ${e.runtimeType}');
-        await _handleConnectionFailure(e);
+        await _handleConnectionFailure(e, sessionGeneration);
         // 【修复】异常发生时确保清理 WebSocket 资源
         _cancelStream();
       } else {
@@ -590,7 +591,10 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
   }
 
   /// 处理连接失败后的操作
-  Future<void> _handleConnectionFailure(Object error) async {
+  Future<void> _handleConnectionFailure(
+    Object error,
+    int sessionGeneration,
+  ) async {
     if (!isWebWriterReady) return;
     // 在调度重连前必须先清零 _connecting，否则 _shouldReconnect() 因 !_connecting==false 而提前终止
     _connecting = false;
@@ -598,9 +602,13 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
 
     final String errorStr = error.toString();
     if (errorStr.contains('401')) {
-      AppLogger.error('> ws: WebSocket 认证失败 (HTTP 401)，正在执行登出并重定向至登录页...');
+      AppLogger.error('> ws: WebSocket 认证失败 (HTTP 401)，需要重新登录');
       _cancelStream();
-      await quitLoginAndNavigateToSignIn(source: 'websocket_unauthorized_401');
+      final repo = UserRepoLocal.to;
+      await repo.requireReauthentication(expectedGeneration: sessionGeneration);
+      if (repo.isLoggedOutAfter(sessionGeneration)) {
+        navigateToSignIn(source: 'websocket_unauthorized_401');
+      }
       return;
     }
 
@@ -1163,6 +1171,9 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
       return await _refreshAccessToken();
     } catch (e) {
       if (!isWebWriterReady) return '';
+      // Native transport errors are handled by the connection retry path.
+      // The refresh API itself handles an authoritative re-login response.
+      if (!kIsWeb) rethrow;
       iPrint('> ws: token refresh failed: ${e.runtimeType}');
       await quitLoginAndNavigateToSignIn(source: 'websocket_relogin');
       return '';

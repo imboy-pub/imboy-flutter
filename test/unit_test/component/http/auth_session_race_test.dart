@@ -555,6 +555,63 @@ void main() {
       expect(secure['secure_token'], 'new-session-token');
     },
   );
+  test(
+    'auth expiry restores the same native account Olm and upload state',
+    () async {
+      final priorEnv = currentEnv;
+      currentEnv = 'local';
+      addTearDown(() => currentEnv = priorEnv);
+      SqliteService.setDbUnavailableForTest();
+      final profile = payload();
+      final tokenExpiry = base64Url
+          .encode(utf8.encode('{"exp":4102444800}'))
+          .replaceAll('=', '');
+      profile['token'] = 'e30.$tokenExpiry.signature';
+      await LoginAccountHistoryService().rememberLogin(
+        account: '1001',
+        profile: profile,
+        environment: currentEnv,
+        endpoint: Env().apiBaseUrl,
+        storageWasUnusedAtStartup: true,
+      );
+      expect(await repo.loginAfter('1001', profile), isTrue);
+      final oldGeneration = repo.sessionGeneration;
+      secure['olm_account_pickle'] = 'synthetic account pickle';
+      secure['olm_pickle_key'] = 'synthetic pickle key';
+      await SecureUploadKeyStore().write('paused', {'content_key': 'fixture'});
+      transport = () async => ResponseBody.fromString(
+        '{"code":401,"msg":"synthetic expired"}',
+        200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+      var notifications = 0;
+      HttpClient.onAuthExpired = () => notifications++;
+      final client = HttpClient(
+        options: BaseOptions(baseUrl: 'http://127.0.0.1'),
+      );
+      expect((await client.get('/synthetic-protected')).code, 401);
+      expect(repo.isLoggedOutAfter(oldGeneration), isTrue);
+      expect(secure['secure_token'], isNull);
+      expect(secure['secure_refresh_token'], isNull);
+      expect(secure['olm_account_pickle'], isNull);
+      expect(secure['olm_pickle_key'], isNull);
+      expect(notifications, 1);
+
+      expect(await repo.loginAfter('1001', profile), isTrue);
+      expect(
+        await repo.requireReauthentication(expectedGeneration: oldGeneration),
+        isFalse,
+      );
+      expect(secure['olm_account_pickle'], 'synthetic account pickle');
+      expect(secure['olm_pickle_key'], 'synthetic pickle key');
+      expect(await SecureUploadKeyStore().read('paused'), {
+        'content_key': 'fixture',
+      });
+    },
+  );
+
   test('auth expiry still notifies when secret purge needs recovery', () async {
     await StorageService.to.setString(Keys.currentUid, '1001');
     final part = base64Url

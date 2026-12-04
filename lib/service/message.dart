@@ -469,7 +469,10 @@ class MessageService with EventSubscriptionManager {
           }
           break;
         case 'ERROR':
-          await _handleError(data);
+          await _handleError(
+            data,
+            sessionGeneration ?? authSessionReader.current.generation,
+          );
           break;
         default:
           iPrint('Unhandled message type: $type');
@@ -1687,13 +1690,19 @@ class MessageService with EventSubscriptionManager {
 
   /// Handle error codes from server
   /// 处理服务端错误通知
-  Future<void> _handleError(Map<String, dynamic> data) async {
+  Future<void> _handleError(Map<String, dynamic> data, int generation) async {
     final code = int.tryParse(data['code']?.toString() ?? '') ?? 0;
     // * Msg2.code = 1 无需弹窗错误，可以记录日志后直接忽略错误 Msg2.payload 可能为空，不需要处理
     // * Msg2.code = 2 带title弹窗，Msg2.payload 不能为空 必须包含 title content 字段
     // * Msg2.code = 3 无title弹窗，Msg2.payload 不能为空 必须包含 content 字段
-    if (ErrorCode.shouldReLogin(code)) {
-      UserRepoLocal.to.quitLogin();
+    if (!ErrorCode.shouldReLogin(code)) return;
+    final repo = UserRepoLocal.to;
+    if (code == ErrorCode.LOGIN_ELSEWHERE) {
+      await repo.quitLogin(expectedGeneration: generation);
+    } else {
+      await repo.requireReauthentication(expectedGeneration: generation);
+    }
+    if (repo.isLoggedOutAfter(generation)) {
       navigateToSignIn(source: 'message_service_relogin');
     }
   }
