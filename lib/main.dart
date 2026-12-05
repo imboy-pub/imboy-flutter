@@ -5,9 +5,9 @@ import 'package:flutter/rendering.dart'
         debugPaintLayerBordersEnabled,
         debugPaintSizeEnabled,
         debugPaintTextLayoutBoxes;
-import 'package:flutter_web_plugins/flutter_web_plugins.dart';
 
 import 'config/init.dart';
+import 'config/web_url_strategy.dart' show useImboyPathUrlStrategy;
 import 'page/error/init_error_page.dart';
 import 'run.dart';
 
@@ -22,8 +22,10 @@ void main() async {
   // 形态原路返回，浏览器以 path 文档直接进入 /oa/login——必须启用 path URL 策略。
   // Flutter Web 缺省为 hash 策略，会把回跳的 path+query 丢在 go_router 之外，
   // 客户端自派生的回跳目标无法被消费（同源代理拓扑回跳环根因之一）。
-  // 非 Web 平台此调用为 no-op（flutter_web_plugins 条件导出）。
-  usePathUrlStrategy();
+  // 非 Web 平台此调用为 no-op。直连 import flutter_web_plugins 会把
+  // dart:ui_web 拖进 VM/原生编译图（PR #127 Build APK/iOS 与 VM 测试连锁
+  // 编译炸的根因），故经 config/web_url_strategy.dart 条件导出门面进入。
+  useImboyPathUrlStrategy();
 
   // 防止 Inspector 的渲染辅助线遗留到真机调试会话中：启动时归零一次即可。
   // 每帧重置会让 DevTools 的对应开关永久失效，故不用 persistentFrameCallback。

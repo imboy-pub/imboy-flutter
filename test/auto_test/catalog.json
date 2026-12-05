@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "generated_from": {
-    "app_head": "deda2b1fb7241169f59d3dc2b7d89dc6b2f8d53f",
+    "app_head": "d23b95e7f2180686059204ce01fac63bdb5a6f82",
     "backend_head": "NOT_A_GIT_REPO",
     "integration_test_count": 213,
     "lib_page_count": 174,
-    "module_page_count": 40,
-    "route_page_component_count": 166,
+    "module_page_count": 41,
+    "route_page_component_count": 167,
     "spec_count": 31
   },
   "entries": [
@@ -3333,6 +3333,16 @@
       "mapped_targets": [],
       "dependency_targets": [],
       "route_registered": false,
+      "in_spec_sources": false,
+      "excluded": false,
+      "exclusion_code": null,
+      "details": ""
+    },
+    {
+      "page": "lib/modules/enterprise_oa/presentation/sso_login_page.dart",
+      "mapped_targets": [],
+      "dependency_targets": [],
+      "route_registered": true,
       "in_spec_sources": false,
       "excluded": false,
       "exclusion_code": null,

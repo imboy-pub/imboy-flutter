@@ -397,9 +397,6 @@ class ErrorCode {
   /// 错误码 5070
   static const int E2EE_APP_VERSION_TOO_LOW = 5070;
 
-  /// 错误码 5071
-  static const int APP_VERSION_TOO_LOW = 5071;
-
   /// 错误码 5100
   static const int DEVICE_SESSION_INVALID = 5100;
 
