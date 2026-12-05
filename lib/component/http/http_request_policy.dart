@@ -85,6 +85,17 @@ const _webPublicAppConfigPaths = <String>{
   '/api/v1/app/policy',
 };
 
+/// FL08（FIND-FL08-2）：OA 入站登录消费三路径。backend 将其挂载为
+/// **根命名空间公开匿名路由**（open() 白名单，浏览器重定向场景无
+/// sign/did 902 签名门），且无 /api/v1/web/* 别名面——Web 侧按原样
+/// **直发**（不经 web 别名重写）。动词逐路径钉死 POST；query 一律拒绝
+/// （消费负载只走请求体），其余路径形态守卫与 token 泄漏防护全部前置。
+const _webHumanDirectPaths = <String, String>{
+  '/api/v1/oa/login/exchange': 'POST',
+  '/api/v1/oa/login/link': 'POST',
+  '/api/v1/oa/login/register': 'POST',
+};
+
 const webHumanPublicPaths = <String>{
   '/api/v1/init',
   '/api/v1/passport/login',
@@ -113,7 +124,9 @@ const webHumanMetadataHeaders = <String>{
   'tz_offset',
 };
 
-/// Explicit control aliases only. Resource/capability URLs use bare transports.
+/// Explicit control aliases only, plus the FL08 OA login consume triple
+/// (public anonymous root routes, forwarded verbatim — see
+/// [_webHumanDirectPaths]). Resource/capability URLs use bare transports.
 Uri webHumanRequestUri(String method, Uri input, Uri apiRoot) {
   const rejected = FormatException('Unsupported Web Human request');
   try {
@@ -156,6 +169,13 @@ Uri webHumanRequestUri(String method, Uri input, Uri apiRoot) {
     }
     final verb = method.toUpperCase();
     if (_webPublicAppConfigPaths.contains(uri.path) && verb == 'GET') {
+      return uri;
+    }
+    final directVerb = _webHumanDirectPaths[uri.path];
+    if (directVerb != null && (verb != directVerb || uri.hasQuery)) {
+      throw rejected;
+    }
+    if (directVerb != null) {
       return uri;
     }
     if (uri.path == webSelfRegionSelectionPath) {

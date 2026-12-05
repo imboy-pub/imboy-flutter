@@ -126,6 +126,49 @@ void main() {
     }
   });
 
+  test('FL08 OA login consume triple forwards verbatim as anonymous POST', () {
+    for (final path in const [
+      '/api/v1/oa/login/exchange',
+      '/api/v1/oa/login/link',
+      '/api/v1/oa/login/register',
+    ]) {
+      // 根命名空间公开匿名路由原样直发：无 /api/v1/web/* 别名重写
+      // （backend 无该别名面；FIND-FL08-2 复现路径转绿锚）。
+      final direct = map('POST', path);
+      expect(direct.path, path);
+      expect(direct.origin, root.origin);
+      final absolute = map('POST', '${root.origin}$path');
+      expect(absolute, direct);
+      expect(webHumanPublicPaths, isNot(contains(path)));
+      // web 别名命名空间无此面：前缀变体必须仍被拒
+      expect(
+        () => map('POST', path.replaceFirst('/api/v1/', '/api/v1/web/')),
+        throwsFormatException,
+      );
+      // 动词逐路径钉死 POST
+      for (final verb in ['GET', 'PUT', 'PATCH', 'DELETE', 'HEAD']) {
+        expect(() => map(verb, path), throwsFormatException);
+      }
+      // 消费负载只走请求体：query 一律拒绝（含 token 形态）
+      expect(() => map('POST', '$path?ticket=x'), throwsFormatException);
+      expect(
+        () => map('POST', '$path?token=synthetic-secret'),
+        throwsFormatException,
+      );
+      // 跨源直发仍被拒
+      expect(
+        () => map('POST', 'https://other.invalid$path'),
+        throwsFormatException,
+      );
+      // 消费面之外的 OA 路径不入直发表
+      expect(() => map('GET', '/api/v1/oa/sso/code'), throwsFormatException);
+      expect(
+        () => map('POST', '/api/v1/oa/workbench/entries'),
+        throwsFormatException,
+      );
+    }
+  });
+
   test('organizations mine is one private exact GET-only Web Human alias', () {
     for (final value in [
       '/api/v1/organizations/mine?page=1&size=10',
