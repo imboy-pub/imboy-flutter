@@ -85,11 +85,14 @@ const _webPublicAppConfigPaths = <String>{
   '/api/v1/app/policy',
 };
 
-/// FL08（FIND-FL08-2）：OA 入站登录消费三路径。backend 将其挂载为
-/// **根命名空间公开匿名路由**（open() 白名单，浏览器重定向场景无
-/// sign/did 902 签名门），且无 /api/v1/web/* 别名面——Web 侧按原样
-/// **直发**（不经 web 别名重写）。动词逐路径钉死 POST；query 一律拒绝
-/// （消费负载只走请求体），其余路径形态守卫与 token 泄漏防护全部前置。
+/// FL08（FIND-FL08-2）：OA 入站登录消费三路径。backend 均无 /api/v1/web/*
+/// 别名面——Web 侧按原样**直发**（不经 web 别名重写）；鉴权姿态由后端门
+/// 裁、逐路径不同（Q1 DISCREPANCY-D 勘误）：`exchange`/`register` 为
+/// open() 公开匿名（浏览器重定向场景无 sign/did 902 签名门）；`link` **不
+/// 在 open()**——verify_sign(902)+JWT 门（Human JWT 保护，handler 自解
+/// Authorization），浏览器场景 fail-closed 902/401（客户端白名单≠后端
+/// 旁路）。动词逐路径钉死 POST；query 一律拒绝（消费负载只走请求体），
+/// 其余路径形态守卫与 token 泄漏防护全部前置。
 const _webHumanDirectPaths = <String, String>{
   '/api/v1/oa/login/exchange': 'POST',
   '/api/v1/oa/login/link': 'POST',

@@ -132,8 +132,10 @@ void main() {
       '/api/v1/oa/login/link',
       '/api/v1/oa/login/register',
     ]) {
-      // 根命名空间公开匿名路由原样直发：无 /api/v1/web/* 别名重写
-      // （backend 无该别名面；FIND-FL08-2 复现路径转绿锚）。
+      // 原样直发：无 /api/v1/web/* 别名重写（backend 无该别名面；
+      // FIND-FL08-2 复现路径转绿锚）。鉴权由后端门逐路径裁：
+      // exchange/register=open() 匿名，link=902+JWT 门
+      // （Q1 DISCREPANCY-D；客户端白名单≠后端旁路）。
       final direct = map('POST', path);
       expect(direct.path, path);
       expect(direct.origin, root.origin);
