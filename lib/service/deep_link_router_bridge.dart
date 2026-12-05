@@ -1,7 +1,5 @@
 import 'package:imboy/app_core/routing/channel_link.dart';
 
-import 'dart:io';
-
 import 'package:imboy/app_core/routing/organization_invite_link.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -31,8 +29,23 @@ class DeepLinkRouterBridge {
   static const _channel = MethodChannel('imboy/deep_link');
 
   /// Dart 侧可消费深链的原生壳平台（Web 恒 no-op；平台面见类注释）。
-  static bool get _supportedShellPlatform =>
-      Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+  ///
+  /// 平台判定用 [defaultTargetPlatform] 而非 `dart:io Platform.isX`：
+  /// 后者读的是**宿主操作系统**（CI Linux 宿主上恒 false → 桥静默 no-op，
+  /// 平台矩阵测试在 flutter test 全数落空；PR #127 run 47485001776 后继
+  /// run 实证），前者尊重 flutter 标准的 debugDefaultTargetPlatformOverride，
+  /// 真机/桌面/测试模拟三态同源。
+  static bool get _supportedShellPlatform {
+    if (kIsWeb) return false;
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+      case TargetPlatform.iOS:
+      case TargetPlatform.macOS:
+        return true;
+      default:
+        return false;
+    }
+  }
 
   /// 冷启动：消费初始深链（App 由外部 VIEW intent/URL 拉起）。
   static Future<void> consumeInitialLink(GoRouter router) async {
