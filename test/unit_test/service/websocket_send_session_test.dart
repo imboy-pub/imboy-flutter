@@ -1429,6 +1429,40 @@ void main() {
       svc.sendDirect(Uint8List.fromList([...ImboyFrame.ack(9), ...business])),
       isFalse,
     );
-    expect(channel._sink.sent, hasLength(4));
+    expect(
+      svc.sendDirect(
+        jsonEncode({
+          'id': 'lease-id',
+          'type': 'C2C',
+          'action': 'journal_c2c_lease',
+          'to': '202',
+          'payload': {'peer_id': '202'},
+        }),
+      ),
+      isTrue,
+    );
+    expect(channel._sink.sent, hasLength(5));
+  });
+
+  test('C2C chat preflight sends a peer-scoped direct control frame', () async {
+    final svc = WebSocketService.to;
+    final channel = _FakeChannel();
+    svc.channelForTest = channel;
+    svc.statusForTest = SocketStatus.connected;
+
+    expect(await svc.prepareJournalC2cLease('202'), isTrue);
+    expect(channel._sink.sent, hasLength(1));
+    final sent = channel._sink.sent.single;
+    final wire = sent is String
+        ? sent
+        : utf8.decode(
+            ImboyFrame.tryDecode(sent as Uint8List)!.frame.payload,
+          );
+    final decoded = jsonDecode(wire) as Map;
+    expect(decoded['type'], 'C2C');
+    expect(decoded['action'], 'journal_c2c_lease');
+    expect(decoded['to'], '202');
+    expect((decoded['payload'] as Map)['peer_id'], '202');
+    expect(decoded['id'], isNotEmpty);
   });
 }
