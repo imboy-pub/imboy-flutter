@@ -1455,9 +1455,7 @@ void main() {
     final sent = channel._sink.sent.single;
     final wire = sent is String
         ? sent
-        : utf8.decode(
-            ImboyFrame.tryDecode(sent as Uint8List)!.frame.payload,
-          );
+        : utf8.decode(ImboyFrame.tryDecode(sent as Uint8List)!.frame.payload);
     final decoded = jsonDecode(wire) as Map;
     expect(decoded['type'], 'C2C');
     expect(decoded['action'], 'journal_c2c_lease');
