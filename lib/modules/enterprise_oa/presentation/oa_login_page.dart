@@ -13,6 +13,7 @@ import 'package:imboy/theme/default/app_spacing.dart';
 import '../data/oa_login_api.dart';
 import '../domain/oa_login_attempt.dart';
 import '../enterprise_oa_runtime_config.dart';
+import 'oa_web_navigation.dart';
 
 class OaLoginPage extends StatefulWidget {
   const OaLoginPage({
@@ -167,8 +168,9 @@ class _OaLoginPageState extends State<OaLoginPage> {
   Future<void> _start() => _run(() async {
     final config = widget.config ?? resolveEnterpriseOaRuntimeConfig();
     // G-8（ADR-000-15 属主拍板 2026-12-03）：入站登录全平台放开，Android-only
-    // 平台门移除（FL09）。跳转统一走 url_launcher（iOS/macOS 外部浏览器，
-    // Web 由 url_launcher_web 新标签页承接）；剩余唯一门=入站配置
+    // 平台门移除（FL09）。非 Web 平台跳转走 url_launcher（外部浏览器）；
+    // Web 起跳改同页顶层导航（FL08-c2 裁定②，见 _start 跳转腿注释）；
+    // 剩余唯一门=入站配置
     // fail-closed（loginStartUri 合法 + applicationKey 合法 + 与 OA origin
     // exact 同源），配置残缺的部署仍诚实失败，不因平台放开而放水。
     // 回跳（imboy:// 深链）各平台可达性见 DeepLinkRouterBridge 类注释。
@@ -204,9 +206,15 @@ class _OaLoginPageState extends State<OaLoginPage> {
       Uri.parse(config.loginStartUri),
       redirectUri: kIsWeb ? OaLoginAttempt.webRedirectUri(Uri.base) : null,
     );
-    final launched = widget.launch == null
-        ? await launchUrl(launchUri, mode: LaunchMode.externalApplication)
-        : await widget.launch!(launchUri);
+    // 跳转腿（FL08-c2 裁定②）：Web（kIsWeb）起跳=同页顶层导航——跨源导航
+    // 销毁旧文档，Web Locks 单写者租约自然释放，回跳重建文档干净取锁；
+    // 非 Web 平台维持 url_launcher 外部浏览器跳转字节不动。注入 launch
+    // 优先（测试锚不走浏览器导航）。
+    final launched = widget.launch != null
+        ? await widget.launch!(launchUri)
+        : usesSameTabNavigation(kIsWeb)
+        ? await navigateSameTab(launchUri)
+        : await launchUrl(launchUri, mode: LaunchMode.externalApplication);
     if (!launched) {
       throw const FormatException('launch failed');
     }
