@@ -13,6 +13,7 @@ import 'generated_product_features.dart';
 import 'feature_scope.dart';
 import 'app_feature_registry.dart';
 import 'scoped_preference_writer.dart';
+import 'journal_device_cursor_contract.dart';
 import 'journal_message_contract.dart';
 
 // W04.d：合同能力门判定（create_receipt_contract_enabled）。
@@ -71,6 +72,12 @@ class AppManifest {
 
   JournalMessageContract? get journalC2cTextContract =>
       JournalMessageContract.fromMap(messageContracts);
+
+  /// M08 GAP-1（device-sync-cursor 合同，T04 §1 + ADR §5）：三水位设备游标
+  /// 合同。缺失/畸形 → null = 整套 L4 模型休眠，legacy 毫秒游标
+  /// （Keys.offlineCursorC2c/S2c）权威不变、零行为变化。
+  JournalDeviceCursorContract? get journalDeviceCursorContract =>
+      JournalDeviceCursorContract.fromMap(messageContracts);
 
   /// 群创建受理合同（`group_contracts.create_request_id`）：恰为整数 1
   /// 才启用；缺失/true/"1"/2 均不启用（J27.d/e 精度）。
