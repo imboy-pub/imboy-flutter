@@ -2081,10 +2081,13 @@ class _Translations$enterpriseApp$ja_JP extends Translations$enterpriseApp$zh_CN
 	@override String get title => '企業アプリ';
 	@override String get badgeAppDelegated => 'アプリ代送';
 	@override String get badgeHumanDelegated => '人がアプリ経由';
+	@override String get badgeSystemSent => 'システム通知';
 	@override String get originTitle => 'メッセージの出所';
 	@override String get originSenderApplication => 'アプリによる代送（Application）';
 	@override String get originSenderHuman => '人による代送（Human sender）';
+	@override String get originSenderSystem => 'システム送信（System）';
 	@override String originApplicationId({required Object id}) => '送信元アプリ ${id}';
+	@override String originSystemId({required Object id}) => '送信元システム ${id}';
 	@override String get originHosted => '企業ホスト（個人チャットではありません）';
 	@override String get originLabelSender => '送信元';
 	@override String get originLabelEncryption => '暗号化';
@@ -2202,6 +2205,8 @@ class _Translations$enterpriseOa$ja_JP extends Translations$enterpriseOa$zh_CN {
 	@override String get useExistingAccount => '既存の IMBoy アカウントにログイン';
 	@override String get confirmCreate => '新しい IMBoy アカウントの作成を確認';
 	@override String get apps => 'アプリ';
+	@override String get ssoInboundTitle => '外部アカウントでログイン';
+	@override String get ssoStartInbound => '企業アカウントでログイン';
 }
 
 // Path: error
@@ -6085,10 +6090,13 @@ extension on TranslationsJaJp {
 			'enterpriseApp.title' => '企業アプリ',
 			'enterpriseApp.badgeAppDelegated' => 'アプリ代送',
 			'enterpriseApp.badgeHumanDelegated' => '人がアプリ経由',
+			'enterpriseApp.badgeSystemSent' => 'システム通知',
 			'enterpriseApp.originTitle' => 'メッセージの出所',
 			'enterpriseApp.originSenderApplication' => 'アプリによる代送（Application）',
 			'enterpriseApp.originSenderHuman' => '人による代送（Human sender）',
+			'enterpriseApp.originSenderSystem' => 'システム送信（System）',
 			'enterpriseApp.originApplicationId' => ({required Object id}) => '送信元アプリ ${id}',
+			'enterpriseApp.originSystemId' => ({required Object id}) => '送信元システム ${id}',
 			'enterpriseApp.originHosted' => '企業ホスト（個人チャットではありません）',
 			'enterpriseApp.originLabelSender' => '送信元',
 			'enterpriseApp.originLabelEncryption' => '暗号化',
@@ -6197,6 +6205,8 @@ extension on TranslationsJaJp {
 			'enterpriseOa.useExistingAccount' => '既存の IMBoy アカウントにログイン',
 			'enterpriseOa.confirmCreate' => '新しい IMBoy アカウントの作成を確認',
 			'enterpriseOa.apps' => 'アプリ',
+			'enterpriseOa.ssoInboundTitle' => '外部アカウントでログイン',
+			'enterpriseOa.ssoStartInbound' => '企業アカウントでログイン',
 			'error.restartRequired' => 'アプリの再起動が必要です',
 			'error.pleaseCheckNetwork' => 'ネットワーク設定を確認してください。',
 			'error.networkTroubleshootingStep1' => '1. スマートフォンの設定を開き、Wi-Fiスイッチをオンにします。',
@@ -6210,13 +6220,13 @@ extension on TranslationsJaJp {
 			'group.enterSameGroup' => '近くの友達と同じグループチャットに入る',
 			'group.enterTheGroup' => 'このグループに入る',
 			'group.groupAlias' => 'グループ内のニックネーム',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupAlbum' => 'グループアルバム',
 			'group.groupDissolve' => 'グループを解散',
 			'group.groupLeave' => 'グループを退出',
 			'group.groupMembers' => 'グループメンバー',
 			'group.groupName' => 'グループ名',
-			_ => null,
-		} ?? switch (path) {
 			'group.mutualGroupsWithHer' => '相手との共通グループチャット',
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
@@ -6724,13 +6734,13 @@ extension on TranslationsJaJp {
 			'organization.invitations.acceptNotice' => '招待をタップするとそのまま受諾できます（トークン不要）；\n受諾後のメンバーシップはサーバーが正となります。',
 			'organization.invitations.revokeAction' => '取り消し',
 			'organization.invitations.acceptAction' => '招待を受諾',
+			_ => null,
+		} ?? switch (path) {
 			'organization.invitations.rejectAction' => '拒否',
 			'organization.departments.title' => '部署管理',
 			'organization.departments.statusLine' => ({required Object status}) => '状態：${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'メンバー ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'この部門を閲覧する権限がありません（本企業の在籍メンバーのみ）',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.viewForbidden' => '閲覧権限がありません（本企業の在籍メンバーのみ）',
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '部門の読み込みに失敗：${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '部門の読み込みに失敗：${err}',
@@ -7238,13 +7248,13 @@ extension on TranslationsJaJp {
 			'talkRecord.filterOwned' => '自分が作成',
 			'talkRecord.filterShared' => '共有されています',
 			'talkRecord.grantEditCandidateEmpty' => '許可できる候補がいません',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditCandidateSearchHint' => '名前またはアカウントを検索',
 			'talkRecord.grantEditCandidateSection' => '許可する人を選択',
 			'talkRecord.grantEditCandidatesUnavailable' => '候補ディレクトリは現在利用できません。しばらくしてからもう一度お試しください。',
 			'talkRecord.grantEditConflict' => '許可が他の人によって更新されました。戻って名簿を更新してから再試行してください。設定は保持されています。',
 			'talkRecord.grantEditExpiresHint' => '任意。設定すると相手は期限後に自動的にアクセスを失います。',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} に期限切れ',
 			'talkRecord.grantEditExpiresSectionTitle' => '有効期限',
 			'talkRecord.grantEditExportBlockedOrg' => '書き出しは企業ポリシーで無効化されているため、許可で有効にできません。',

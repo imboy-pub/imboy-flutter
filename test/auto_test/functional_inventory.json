@@ -5,9 +5,9 @@
     "ledger_count": 171,
     "ledger_row_count": 1897,
     "lib_page_count": 174,
-    "module_page_count": 40,
-    "route_page_component_count": 166,
-    "function_count": 2135,
+    "module_page_count": 41,
+    "route_page_component_count": 167,
+    "function_count": 2136,
     "generated_ledger_pages": [],
     "note": "disposition 仅静态 required/excluded；运行结果只写 ignored RUN_ROOT/results/**"
   },
@@ -10551,6 +10551,29 @@
       "page": "lib/modules/enterprise_oa/presentation/oa_tab_page.dart",
       "route_or_entry": "in_page_control",
       "route_registered": false,
+      "source": "generated:lib_page",
+      "control": "button",
+      "action": "触发第 1 处 button 交互入口",
+      "expected_oracle": "expect(<控件可观察状态>)",
+      "details": "GENERATED_ORACLE_PLACEHOLDER; lib page static extraction",
+      "platforms": [
+        "android",
+        "macos"
+      ],
+      "requirements": [
+        "device.android",
+        "device.macos"
+      ],
+      "fixture": "pending:authorized-isolated",
+      "test_target": null,
+      "disposition": "required",
+      "exclusion_code": null
+    },
+    {
+      "function_id": "fn:enterprise_oa:sso_login_page:001",
+      "page": "lib/modules/enterprise_oa/presentation/sso_login_page.dart",
+      "route_or_entry": "SsoLoginPage",
+      "route_registered": true,
       "source": "generated:lib_page",
       "control": "button",
       "action": "触发第 1 处 button 交互入口",
@@ -49196,6 +49219,14 @@
       "module": "enterprise_oa",
       "function_count": 1,
       "route_registered": false,
+      "has_ledger": false,
+      "ledger_generated": false
+    },
+    {
+      "page": "lib/modules/enterprise_oa/presentation/sso_login_page.dart",
+      "module": "enterprise_oa",
+      "function_count": 1,
+      "route_registered": true,
       "has_ledger": false,
       "ledger_generated": false
     },

@@ -39,3 +39,7 @@ confirmCreate: "새 IMBoy 계정 생성 확인"
 
 # T06 (imboy-enterprise-uiux-v1) 补齐既有键缺口，保证各 locale 键集一致
 apps: "앱"
+
+# 범용 SSO 인바운드 로그인 (BE10 v0.9, FL02)
+ssoInboundTitle: "외부 계정 로그인"
+ssoStartInbound: "기업 계정으로 로그인"

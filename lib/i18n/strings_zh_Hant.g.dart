@@ -2081,10 +2081,13 @@ class Translations$enterpriseApp$zh_Hant extends Translations$enterpriseApp$zh_C
 	@override String get title => '企業應用';
 	@override String get badgeAppDelegated => '應用代發';
 	@override String get badgeHumanDelegated => '人員經應用';
+	@override String get badgeSystemSent => '系統通知';
 	@override String get originTitle => '訊息來源';
 	@override String get originSenderApplication => '應用代發（Application）';
 	@override String get originSenderHuman => '人員代發（Human sender）';
+	@override String get originSenderSystem => '系統代發（System）';
 	@override String originApplicationId({required Object id}) => '來源應用 ${id}';
+	@override String originSystemId({required Object id}) => '來源系統 ${id}';
 	@override String get originHosted => '企業託管（非個人會話）';
 	@override String get originLabelSender => '傳送來源';
 	@override String get originLabelEncryption => '加密狀態';
@@ -2202,6 +2205,8 @@ class Translations$enterpriseOa$zh_Hant extends Translations$enterpriseOa$zh_CN 
 	@override String get confirmLink => '確認關聯目前帳號';
 	@override String get useExistingAccount => '登入現有 IMBoy 帳號';
 	@override String get confirmCreate => '確認建立新的 IMBoy 帳號';
+	@override String get ssoInboundTitle => '第三方帳號登入';
+	@override String get ssoStartInbound => '使用第三方企業帳號登入';
 }
 
 // Path: error
@@ -6085,10 +6090,13 @@ extension on TranslationsZhHant {
 			'enterpriseApp.title' => '企業應用',
 			'enterpriseApp.badgeAppDelegated' => '應用代發',
 			'enterpriseApp.badgeHumanDelegated' => '人員經應用',
+			'enterpriseApp.badgeSystemSent' => '系統通知',
 			'enterpriseApp.originTitle' => '訊息來源',
 			'enterpriseApp.originSenderApplication' => '應用代發（Application）',
 			'enterpriseApp.originSenderHuman' => '人員代發（Human sender）',
+			'enterpriseApp.originSenderSystem' => '系統代發（System）',
 			'enterpriseApp.originApplicationId' => ({required Object id}) => '來源應用 ${id}',
+			'enterpriseApp.originSystemId' => ({required Object id}) => '來源系統 ${id}',
 			'enterpriseApp.originHosted' => '企業託管（非個人會話）',
 			'enterpriseApp.originLabelSender' => '傳送來源',
 			'enterpriseApp.originLabelEncryption' => '加密狀態',
@@ -6197,6 +6205,8 @@ extension on TranslationsZhHant {
 			'enterpriseOa.confirmLink' => '確認關聯目前帳號',
 			'enterpriseOa.useExistingAccount' => '登入現有 IMBoy 帳號',
 			'enterpriseOa.confirmCreate' => '確認建立新的 IMBoy 帳號',
+			'enterpriseOa.ssoInboundTitle' => '第三方帳號登入',
+			'enterpriseOa.ssoStartInbound' => '使用第三方企業帳號登入',
 			'error.restartRequired' => '需要重新啟動應用',
 			'error.pleaseCheckNetwork' => '請檢查你的網路設定。',
 			'error.networkTroubleshootingStep1' => '1.開啟手機設定並把 Wi-Fi 開關保持開啟狀態。',
@@ -6210,13 +6220,13 @@ extension on TranslationsZhHant {
 			'group.enterSameGroup' => '與身邊的朋友進入同一個群組聊天',
 			'group.enterTheGroup' => '進入該群組',
 			'group.groupAlias' => '我在本群組的暱稱',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupAlbum' => '群相簿',
 			'group.groupDissolve' => '解散群組',
 			'group.groupLeave' => '退出群組',
 			'group.groupMembers' => '群組成員',
 			'group.groupName' => '群組名稱',
-			_ => null,
-		} ?? switch (path) {
 			'group.mutualGroupsWithHer' => '我和他的共同群組',
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
@@ -6724,13 +6734,13 @@ extension on TranslationsZhHant {
 			'organization.invitations.acceptNotice' => '點擊邀請即可直接接受（無需令牌）；\n接受成功後成員資格以伺服器為準。',
 			'organization.invitations.revokeAction' => '撤銷',
 			'organization.invitations.acceptAction' => '接受邀請',
+			_ => null,
+		} ?? switch (path) {
 			'organization.invitations.rejectAction' => '拒絕',
 			'organization.departments.title' => '部門管理',
 			'organization.departments.statusLine' => ({required Object status}) => '狀態：${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => '成員 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '無權查看該部門（僅限本企業在職成員）',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.viewForbidden' => '無權查看（僅限本企業在職成員）',
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '載入部門失敗：${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '載入部門失敗：${err}',
@@ -7238,13 +7248,13 @@ extension on TranslationsZhHant {
 			'talkRecord.filterOwned' => '我建立',
 			'talkRecord.filterShared' => '共享給我',
 			'talkRecord.grantEditCandidateEmpty' => '沒有可授權的候選人',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditCandidateSearchHint' => '搜尋姓名或帳號',
 			'talkRecord.grantEditCandidateSection' => '選擇要授權的人',
 			'talkRecord.grantEditCandidatesUnavailable' => '候選目錄暫不可用，請稍後重試。',
 			'talkRecord.grantEditConflict' => '授權已被他人更新，請返回重新整理名單後重試；你的設定已保留。',
 			'talkRecord.grantEditExpiresHint' => '可選；設定後對方到期自動失去存取權。',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} 到期',
 			'talkRecord.grantEditExpiresSectionTitle' => '到期時間',
 			'talkRecord.grantEditExportBlockedOrg' => '匯出已被企業策略停用，不能在授權中開啟。',

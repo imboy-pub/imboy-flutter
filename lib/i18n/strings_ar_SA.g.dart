@@ -2093,10 +2093,13 @@ class _Translations$enterpriseApp$ar_SA extends Translations$enterpriseApp$zh_CN
 	@override String get title => 'تطبيق المؤسسة';
 	@override String get badgeAppDelegated => 'أرسله التطبيق';
 	@override String get badgeHumanDelegated => 'شخص عبر التطبيق';
+	@override String get badgeSystemSent => 'إشعار النظام';
 	@override String get originTitle => 'مصدر الرسالة';
 	@override String get originSenderApplication => 'أرسله التطبيق (Application)';
 	@override String get originSenderHuman => 'أُرسلت نيابة عن شخص (Human sender)';
+	@override String get originSenderSystem => 'أرسله النظام (System)';
 	@override String originApplicationId({required Object id}) => 'التطبيق المصدر ${id}';
+	@override String originSystemId({required Object id}) => 'النظام المصدر ${id}';
 	@override String get originHosted => 'مستضاف لدى المؤسسة (ليس محادثة شخصية)';
 	@override String get originLabelSender => 'مصدر المرسل';
 	@override String get originLabelEncryption => 'التشفير';
@@ -2214,6 +2217,8 @@ class _Translations$enterpriseOa$ar_SA extends Translations$enterpriseOa$zh_CN {
 	@override String get useExistingAccount => 'الدخول إلى حساب IMBoy موجود';
 	@override String get confirmCreate => 'تأكيد إنشاء حساب IMBoy جديد';
 	@override String get apps => 'التطبيقات';
+	@override String get ssoInboundTitle => 'تسجيل الدخول بحساب جهة خارجية';
+	@override String get ssoStartInbound => 'تسجيل الدخول باستخدام حساب مؤسستك';
 }
 
 // Path: error
@@ -6097,10 +6102,13 @@ extension on TranslationsArSa {
 			'enterpriseApp.title' => 'تطبيق المؤسسة',
 			'enterpriseApp.badgeAppDelegated' => 'أرسله التطبيق',
 			'enterpriseApp.badgeHumanDelegated' => 'شخص عبر التطبيق',
+			'enterpriseApp.badgeSystemSent' => 'إشعار النظام',
 			'enterpriseApp.originTitle' => 'مصدر الرسالة',
 			'enterpriseApp.originSenderApplication' => 'أرسله التطبيق (Application)',
 			'enterpriseApp.originSenderHuman' => 'أُرسلت نيابة عن شخص (Human sender)',
+			'enterpriseApp.originSenderSystem' => 'أرسله النظام (System)',
 			'enterpriseApp.originApplicationId' => ({required Object id}) => 'التطبيق المصدر ${id}',
+			'enterpriseApp.originSystemId' => ({required Object id}) => 'النظام المصدر ${id}',
 			'enterpriseApp.originHosted' => 'مستضاف لدى المؤسسة (ليس محادثة شخصية)',
 			'enterpriseApp.originLabelSender' => 'مصدر المرسل',
 			'enterpriseApp.originLabelEncryption' => 'التشفير',
@@ -6209,6 +6217,8 @@ extension on TranslationsArSa {
 			'enterpriseOa.useExistingAccount' => 'الدخول إلى حساب IMBoy موجود',
 			'enterpriseOa.confirmCreate' => 'تأكيد إنشاء حساب IMBoy جديد',
 			'enterpriseOa.apps' => 'التطبيقات',
+			'enterpriseOa.ssoInboundTitle' => 'تسجيل الدخول بحساب جهة خارجية',
+			'enterpriseOa.ssoStartInbound' => 'تسجيل الدخول باستخدام حساب مؤسستك',
 			'error.restartRequired' => 'إعادة تشغيل مطلوبة',
 			'error.pleaseCheckNetwork' => 'يرجى التحقق من إعدادات الشبكة الخاصة بك.',
 			'error.networkTroubleshootingStep1' => '1. افتح إعدادات الهاتف وقم بإبقاء مفتاح Wi-Fi قيد التشغيل.',
@@ -6222,13 +6232,13 @@ extension on TranslationsArSa {
 			'group.enterSameGroup' => 'انضم إلى نفس المجموعة مع الأصدقاء من حولك',
 			'group.enterTheGroup' => 'الانضمام إلى هذه المجموعة',
 			'group.groupAlias' => 'لقبي في هذه المجموعة',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupAlbum' => 'ألبوم المجموعة',
 			'group.groupDissolve' => 'حلّ الدردشة الجماعية',
 			'group.groupLeave' => 'مغادرة الدردشة الجماعية',
 			'group.groupMembers' => 'أعضاء الدردشة الجماعية',
 			'group.groupName' => 'اسم الدردشة الجماعية',
-			_ => null,
-		} ?? switch (path) {
 			'group.mutualGroupsWithHer' => 'المجموعات المشتركة بيني وبينه',
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
@@ -6736,13 +6746,13 @@ extension on TranslationsArSa {
 			'organization.invitations.acceptNotice' => 'انقر على الدعوة لقبولها مباشرة — لا حاجة إلى رمز؛\nوبعد القبول يكون القرار في العضوية للخادم.',
 			'organization.invitations.revokeAction' => 'إلغاء',
 			'organization.invitations.acceptAction' => 'قبول الدعوة',
+			_ => null,
+		} ?? switch (path) {
 			'organization.invitations.rejectAction' => 'رفض',
 			'organization.departments.title' => 'إدارة الأقسام',
 			'organization.departments.statusLine' => ({required Object status}) => 'الحالة: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'العضو ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'لا تملك صلاحية عرض هذا القسم (للأعضاء العاملين في هذه المنظمة فقط)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.viewForbidden' => 'لا تملك صلاحية العرض (للأعضاء العاملين في هذه المنظمة فقط)',
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => 'فشل تحميل القسم: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => 'فشل تحميل القسم: ${err}',
@@ -7250,13 +7260,13 @@ extension on TranslationsArSa {
 			'talkRecord.filterOwned' => 'أنشأتها',
 			'talkRecord.filterShared' => 'مُشاركة معي',
 			'talkRecord.grantEditCandidateEmpty' => 'لا يوجد مرشحون للتخويل',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditCandidateSearchHint' => 'ابحث بالاسم أو الحساب',
 			'talkRecord.grantEditCandidateSection' => 'اختر الشخص المراد تخويله',
 			'talkRecord.grantEditCandidatesUnavailable' => 'دليل المرشحين غير متاح مؤقتًا، فحاول مجددًا لاحقًا.',
 			'talkRecord.grantEditConflict' => 'حدّث المستخدمون الآخرون التخويل؛ فعُد وحدّث القائمة ثم أعد المحاولة، وقد حُفظت إعداداتك.',
 			'talkRecord.grantEditExpiresHint' => 'اختياري؛ عند التعيين يفقد الشخص الوصول تلقائيًا عند الانتهاء.',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'ينتهي في ${date}',
 			'talkRecord.grantEditExpiresSectionTitle' => 'وقت الانتهاء',
 			'talkRecord.grantEditExportBlockedOrg' => 'عطّلت سياسة المؤسسة التصدير، فلا يمكن تمكينه في التخويل.',

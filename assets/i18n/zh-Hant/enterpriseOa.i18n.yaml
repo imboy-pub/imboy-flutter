@@ -38,3 +38,7 @@ accountChoice: "請選擇關聯現有 IMBoy 帳號，或明確建立新帳號。
 confirmLink: "確認關聯目前帳號"
 useExistingAccount: "登入現有 IMBoy 帳號"
 confirmCreate: "確認建立新的 IMBoy 帳號"
+
+# ==================== 通用 SSO 入站登入（BE10 v0.9，FL02） ====================
+ssoInboundTitle: "第三方帳號登入"
+ssoStartInbound: "使用第三方企業帳號登入"

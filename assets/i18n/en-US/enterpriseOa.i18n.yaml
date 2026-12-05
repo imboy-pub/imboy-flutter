@@ -38,3 +38,7 @@ accountChoice: "Link an existing IMBoy account or explicitly create a new accoun
 confirmLink: "Confirm linking this account"
 useExistingAccount: "Sign in to an existing IMBoy account"
 confirmCreate: "Confirm creating a new IMBoy account"
+
+# Generic SSO inbound login (BE10 v0.9, FL02)
+ssoInboundTitle: "Third-party account sign-in"
+ssoStartInbound: "Sign in with your enterprise account"

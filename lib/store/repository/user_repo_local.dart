@@ -193,6 +193,41 @@ class UserRepoLocal extends ChangeNotifier {
     }
   });
 
+  /// 通用 SSO（BE10 v0.9，FL02）入站登录 attempt：OA attempt 同款
+  /// 会话门序列化写，键独立（`sso_inbound_login_attempt`）——两类登录
+  /// 流互不覆盖（⑤类 OA 保留边界不沾通用 SSO 状态）。
+  static const ssoLoginAttemptKey = 'sso_inbound_login_attempt';
+  static const _ssoLoginRevokedKey = 'sso_inbound_login_revoked';
+
+  Future<String?> readSsoLoginAttempt() async {
+    if (StorageService.to.getBool(_ssoLoginRevokedKey) == true) return null;
+    final raw = await StorageSecureService.to.read(key: ssoLoginAttemptKey);
+    return StorageService.to.getBool(_ssoLoginRevokedKey) == true ? null : raw;
+  }
+
+  Future<void> writeSsoLoginAttemptForSession(
+    int generation,
+    String uid,
+    String? value,
+  ) => _serializeSessionWrite(() async {
+    void requireSession() {
+      if (!isCurrentSession(generation) ||
+          isAuthTransitioning ||
+          currentUid != uid) {
+        throw const FormatException('SSO session changed');
+      }
+    }
+
+    requireSession();
+    await StorageSecureService.to.write(key: ssoLoginAttemptKey, value: value);
+    requireSession();
+    if (value != null) {
+      await StorageService.to.persistPreference(
+        () => StorageService.to.setBool(_ssoLoginRevokedKey, false),
+      );
+    }
+  });
+
   String get currentUid => StorageService.to.getString(Keys.currentUid);
 
   bool get hasCurrentProfileSettings =>
@@ -831,6 +866,18 @@ class UserRepoLocal extends ChangeNotifier {
         } on Object catch (error, stack) {
           AppLogger.error(
             '[user_repo_local] OA proof cleanup failed',
+            error,
+            stack,
+          );
+          purgeFailed = true;
+        }
+        // FL08 回归补漏：通用 SSO attempt（FL02）与 OA attempt 同款登出
+        // 清理——豁免登记的前提是清理责任方真实存在，缺失即残留。
+        try {
+          await StorageSecureService.to.delete(key: ssoLoginAttemptKey);
+        } on Object catch (error, stack) {
+          AppLogger.error(
+            '[user_repo_local] SSO proof cleanup failed',
             error,
             stack,
           );

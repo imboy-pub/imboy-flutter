@@ -2084,10 +2084,13 @@ class _Translations$enterpriseApp$en_US extends Translations$enterpriseApp$zh_CN
 	@override String get title => 'Enterprise app';
 	@override String get badgeAppDelegated => 'Via application';
 	@override String get badgeHumanDelegated => 'Human via app';
+	@override String get badgeSystemSent => 'System notice';
 	@override String get originTitle => 'Message origin';
 	@override String get originSenderApplication => 'Sent by the application (Application)';
 	@override String get originSenderHuman => 'Sent on behalf of a human (Human sender)';
+	@override String get originSenderSystem => 'Sent by the system (System)';
 	@override String originApplicationId({required Object id}) => 'Source application ${id}';
+	@override String originSystemId({required Object id}) => 'Source system ${id}';
 	@override String get originHosted => 'Enterprise-hosted (not a personal chat)';
 	@override String get originLabelSender => 'Sender origin';
 	@override String get originLabelEncryption => 'Encryption';
@@ -2205,6 +2208,8 @@ class _Translations$enterpriseOa$en_US extends Translations$enterpriseOa$zh_CN {
 	@override String get confirmLink => 'Confirm linking this account';
 	@override String get useExistingAccount => 'Sign in to an existing IMBoy account';
 	@override String get confirmCreate => 'Confirm creating a new IMBoy account';
+	@override String get ssoInboundTitle => 'Third-party account sign-in';
+	@override String get ssoStartInbound => 'Sign in with your enterprise account';
 }
 
 // Path: error
@@ -6088,10 +6093,13 @@ extension on TranslationsEnUs {
 			'enterpriseApp.title' => 'Enterprise app',
 			'enterpriseApp.badgeAppDelegated' => 'Via application',
 			'enterpriseApp.badgeHumanDelegated' => 'Human via app',
+			'enterpriseApp.badgeSystemSent' => 'System notice',
 			'enterpriseApp.originTitle' => 'Message origin',
 			'enterpriseApp.originSenderApplication' => 'Sent by the application (Application)',
 			'enterpriseApp.originSenderHuman' => 'Sent on behalf of a human (Human sender)',
+			'enterpriseApp.originSenderSystem' => 'Sent by the system (System)',
 			'enterpriseApp.originApplicationId' => ({required Object id}) => 'Source application ${id}',
+			'enterpriseApp.originSystemId' => ({required Object id}) => 'Source system ${id}',
 			'enterpriseApp.originHosted' => 'Enterprise-hosted (not a personal chat)',
 			'enterpriseApp.originLabelSender' => 'Sender origin',
 			'enterpriseApp.originLabelEncryption' => 'Encryption',
@@ -6200,6 +6208,8 @@ extension on TranslationsEnUs {
 			'enterpriseOa.confirmLink' => 'Confirm linking this account',
 			'enterpriseOa.useExistingAccount' => 'Sign in to an existing IMBoy account',
 			'enterpriseOa.confirmCreate' => 'Confirm creating a new IMBoy account',
+			'enterpriseOa.ssoInboundTitle' => 'Third-party account sign-in',
+			'enterpriseOa.ssoStartInbound' => 'Sign in with your enterprise account',
 			'error.restartRequired' => 'Restart Required',
 			'error.pleaseCheckNetwork' => 'Please check your network settings.',
 			'error.networkTroubleshootingStep1' => '1. Open phone \'Settings\' and keep \'Wi-Fi\' switch on.',
@@ -6213,13 +6223,13 @@ extension on TranslationsEnUs {
 			'group.enterSameGroup' => 'Join the same group chat with friends nearby',
 			'group.enterTheGroup' => 'Enter this group',
 			'group.groupAlias' => 'My nickname in this group',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupAlbum' => 'Group Album',
 			'group.groupDissolve' => 'Dissolve group',
 			'group.groupLeave' => 'Leave group',
 			'group.groupMembers' => 'Group members',
 			'group.groupName' => 'Group chat name',
-			_ => null,
-		} ?? switch (path) {
 			'group.mutualGroupsWithHer' => 'Groups in common',
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
@@ -6727,13 +6737,13 @@ extension on TranslationsEnUs {
 			'organization.invitations.acceptNotice' => 'Tap an invitation to accept it directly — no token needed;\nafter acceptance, membership is subject to the server.',
 			'organization.invitations.revokeAction' => 'Revoke',
 			'organization.invitations.acceptAction' => 'Accept invitation',
+			_ => null,
+		} ?? switch (path) {
 			'organization.invitations.rejectAction' => 'Reject',
 			'organization.departments.title' => 'Department management',
 			'organization.departments.statusLine' => ({required Object status}) => 'Status: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Member ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'Not allowed to view this department (active members of this organization only)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.viewForbidden' => 'No access (active members of this organization only)',
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => 'Failed to load department: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => 'Failed to load department: ${err}',
@@ -7241,13 +7251,13 @@ extension on TranslationsEnUs {
 			'talkRecord.shareConflictHint' => 'Permissions were updated by someone else. Refresh and retry.',
 			'talkRecord.shareSendCard' => 'Send card',
 			'talkRecord.shareCardSending' => 'Working…',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.shareSendCardHint' => 'Generate a note card and send it to a colleague; they still need access to view it.',
 			'talkRecord.shareSendNeedsGrant' => 'Add a grant before sending a share card.',
 			'talkRecord.shareCardSent' => 'Card sent (sample)',
 			'talkRecord.shareCardSendFailed' => 'Send failed, retry available',
 			'talkRecord.shareCardSenderUnavailable' => 'Conversation selector unavailable. Go back and try again.',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.shareRevokeConfirmTitle' => ({required Object name}) => 'Revoke access for ${name}?',
 			'talkRecord.shareRevokeConfirmBody' => 'They will no longer be able to access this note. Copies already exported or saved cannot be taken back.',
 			'talkRecord.shareRevokeConfirmAction' => 'Revoke',

@@ -50,7 +50,7 @@ class BrowserSqliteStoragePoisoned implements Exception {
 /// No voluntary release or TTL takeover can leave a live stale VFS behind.
 class BrowserSqliteStorageBridge {
   BrowserSqliteStorageBridge({Uri? sqlite3WasmUri})
-    : _wasmUri = sqlite3WasmUri ?? Uri.parse('sqlite3.wasm') {
+    : _wasmUri = sqlite3WasmUri ?? _defaultWasmUri() {
     factory = buildDatabaseFactory(
       tag: 'imboy_web_durable_ffi_1_2_0',
       invokeMethod: (method, [arguments]) =>
@@ -60,6 +60,31 @@ class BrowserSqliteStorageBridge {
 
   static const namespace = 'sqflite_databases';
   static const lockName = 'imboy/sqlite/sqflite_databases/writer';
+
+  /// 缺省 wasm 取址（F1-W18 修正 FL08-c1 的根绝对缺省）。
+  ///
+  /// sqlite3 wasm loader 以文档 URL 解析取址串（sqlite3 包
+  /// `loadFromUrlString` 内 `new URL(url, location.href)`），两种形态各有
+  /// 唯一可达场景：
+  /// - **文档相对** `sqlite3.wasm`：flutter test -p chrome 的编译产物按测试
+  ///   目录镜像布局，sqlite3.wasm 只存在于各编译测试同目录（sqflite 系资产
+  ///   随编译注入）；根绝对取址在测试服务器上 404，WebWriter 门面会把整个
+  ///   web 套件打成 unavailable（PR #127 web unit/component/widget、
+  ///   sqlite-ffi 连锁失败的根因）。
+  /// - **origin 根绝对** `/sqlite3.wasm`：ADR-000-17 合同回跳以 `/oa/login`
+  ///   path 文档进入（不变式②路径恒 /oa/login），文档相对会被解析进
+  ///   /oa/sqlite3.wasm 而落到 SPA 回退 HTML 上，本地存储初始化即失败
+  ///   （FL08-c1 实证的回跳环根因之一）。
+  /// - SPA 根挂载（/）启动时两形态同形。
+  /// 判据取文档路径是否在合同入口 `/oa` 下：命中即根绝对，否则文档相对。
+  static Uri _defaultWasmUri() {
+    final path = Uri.base.path;
+    if (path == '/oa' || path.startsWith('/oa/')) {
+      return Uri.parse('/sqlite3.wasm');
+    }
+    return Uri.parse('sqlite3.wasm');
+  }
+
   final Uri _wasmUri;
   late final DatabaseFactory factory;
   final _pending = <_BridgeCall>[];

@@ -16,6 +16,20 @@ List<RouteBase> buildAppRoutes() {
           ),
         ),
       ),
+    // 通用 SSO 入站登录（BE10 v0.9，FL02；flag 默认关——入口不渲染，
+    // 深链直达时页面内 fail-closed 门诚实失败）。
+    GoRoute(
+      path: '/sso/login',
+      pageBuilder: (context, state) => CupertinoPage(
+        key: state.pageKey,
+        child: SsoLoginPage(
+          callback: state.uri,
+          config: state.extra is GenericSsoConfig
+              ? state.extra as GenericSsoConfig
+              : null,
+        ),
+      ),
+    ),
     // ==================== 认证和启动页面 ====================
     GoRoute(
       path: AppRoutes.initial,

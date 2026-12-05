@@ -39,3 +39,7 @@ confirmCreate: "Подтвердить создание учётной запи�
 
 # T06 (imboy-enterprise-uiux-v1) 补齐既有键缺口，保证各 locale 键集一致
 apps: "Приложения"
+
+# Универсальный SSO-вход (BE10 v0.9, FL02)
+ssoInboundTitle: "Вход через сторонний аккаунт"
+ssoStartInbound: "Войти с корпоративной учётной записью"

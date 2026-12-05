@@ -2081,10 +2081,13 @@ class _Translations$enterpriseApp$ko_KR extends Translations$enterpriseApp$zh_CN
 	@override String get title => '엔터프라이즈 앱';
 	@override String get badgeAppDelegated => '앱 대행 발송';
 	@override String get badgeHumanDelegated => '사람이 앱 경유';
+	@override String get badgeSystemSent => '시스템 알림';
 	@override String get originTitle => '메시지 출처';
 	@override String get originSenderApplication => '앱 대행 발송(Application)';
 	@override String get originSenderHuman => '사람 대행 발송(Human sender)';
+	@override String get originSenderSystem => '시스템 발송(System)';
 	@override String originApplicationId({required Object id}) => '출처 앱 ${id}';
+	@override String originSystemId({required Object id}) => '발신 시스템 ${id}';
 	@override String get originHosted => '기업 호스팅(개인 대화 아님)';
 	@override String get originLabelSender => '발신 출처';
 	@override String get originLabelEncryption => '암호화';
@@ -2202,6 +2205,8 @@ class _Translations$enterpriseOa$ko_KR extends Translations$enterpriseOa$zh_CN {
 	@override String get useExistingAccount => '기존 IMBoy 계정에 로그인';
 	@override String get confirmCreate => '새 IMBoy 계정 생성 확인';
 	@override String get apps => '앱';
+	@override String get ssoInboundTitle => '외부 계정 로그인';
+	@override String get ssoStartInbound => '기업 계정으로 로그인';
 }
 
 // Path: error
@@ -6085,10 +6090,13 @@ extension on TranslationsKoKr {
 			'enterpriseApp.title' => '엔터프라이즈 앱',
 			'enterpriseApp.badgeAppDelegated' => '앱 대행 발송',
 			'enterpriseApp.badgeHumanDelegated' => '사람이 앱 경유',
+			'enterpriseApp.badgeSystemSent' => '시스템 알림',
 			'enterpriseApp.originTitle' => '메시지 출처',
 			'enterpriseApp.originSenderApplication' => '앱 대행 발송(Application)',
 			'enterpriseApp.originSenderHuman' => '사람 대행 발송(Human sender)',
+			'enterpriseApp.originSenderSystem' => '시스템 발송(System)',
 			'enterpriseApp.originApplicationId' => ({required Object id}) => '출처 앱 ${id}',
+			'enterpriseApp.originSystemId' => ({required Object id}) => '발신 시스템 ${id}',
 			'enterpriseApp.originHosted' => '기업 호스팅(개인 대화 아님)',
 			'enterpriseApp.originLabelSender' => '발신 출처',
 			'enterpriseApp.originLabelEncryption' => '암호화',
@@ -6197,6 +6205,8 @@ extension on TranslationsKoKr {
 			'enterpriseOa.useExistingAccount' => '기존 IMBoy 계정에 로그인',
 			'enterpriseOa.confirmCreate' => '새 IMBoy 계정 생성 확인',
 			'enterpriseOa.apps' => '앱',
+			'enterpriseOa.ssoInboundTitle' => '외부 계정 로그인',
+			'enterpriseOa.ssoStartInbound' => '기업 계정으로 로그인',
 			'error.restartRequired' => '앱 재시작 필요',
 			'error.pleaseCheckNetwork' => '네트워크 설정을 확인해 주세요.',
 			'error.networkTroubleshootingStep1' => '1. 휴대전화 설정을 열고 Wi-Fi 스위치를 켜 주세요.',
@@ -6210,13 +6220,13 @@ extension on TranslationsKoKr {
 			'group.enterSameGroup' => '주변 친구와 같은 그룹 채팅에 들어가세요',
 			'group.enterTheGroup' => '그룹 입장',
 			'group.groupAlias' => '그룹 내 내 닉네임',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupAlbum' => '그룹 앨범',
 			'group.groupDissolve' => '그룹 해체',
 			'group.groupLeave' => '그룹 나가기',
 			'group.groupMembers' => '그룹 구성원',
 			'group.groupName' => '그룹 채팅 이름',
-			_ => null,
-		} ?? switch (path) {
 			'group.mutualGroupsWithHer' => '해당 사용자와의 공통 그룹 채팅',
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
@@ -6724,13 +6734,13 @@ extension on TranslationsKoKr {
 			'organization.invitations.acceptNotice' => '초대를 탭하면 바로 수락할 수 있습니다(토큰 불필요).\n수락 후 멤버십은 서버 기준을 따릅니다.',
 			'organization.invitations.revokeAction' => '철회',
 			'organization.invitations.acceptAction' => '초대 수락',
+			_ => null,
+		} ?? switch (path) {
 			'organization.invitations.rejectAction' => '거절',
 			'organization.departments.title' => '부서 관리',
 			'organization.departments.statusLine' => ({required Object status}) => '상태: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => '멤버 ${userId}',
 			'organization.departments.viewForbiddenDetail' => '이 부서를 볼 권한이 없습니다(이 기업의 재직 멤버만 가능)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.viewForbidden' => '볼 권한이 없습니다(이 기업의 재직 멤버만 가능)',
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => '부서 불러오기 실패: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => '부서 불러오기 실패: ${err}',
@@ -7238,13 +7248,13 @@ extension on TranslationsKoKr {
 			'talkRecord.filterOwned' => '내가 생성',
 			'talkRecord.filterShared' => '나에게 공유됨',
 			'talkRecord.grantEditCandidateEmpty' => '승인할 수 있는 후보가 없습니다',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditCandidateSearchHint' => '이름 또는 계정 검색',
 			'talkRecord.grantEditCandidateSection' => '승인할 사람 선택',
 			'talkRecord.grantEditCandidatesUnavailable' => '후보 디렉터리를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.',
 			'talkRecord.grantEditConflict' => '승인이 다른 사람에 의해 업데이트되었습니다. 돌아가서 명단을 새로고침한 후 재시도해 주세요. 설정은 유지됩니다.',
 			'talkRecord.grantEditExpiresHint' => '선택 사항. 설정하면 상대가 만료 시 자동으로 접근 권한을 잃습니다.',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => '${date} 만료',
 			'talkRecord.grantEditExpiresSectionTitle' => '만료 시간',
 			'talkRecord.grantEditExportBlockedOrg' => '내보내기가 기업 정책으로 비활성화되어 승인에서 켤 수 없습니다.',

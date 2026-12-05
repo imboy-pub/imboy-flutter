@@ -60,7 +60,7 @@
 1020	lib/store/repository/attachment_upload_task_repo_sqlite.dart
 1143	lib/store/repository/message_repo_sqlite.dart
 810	lib/store/repository/offline_message_writer.dart
-891	lib/store/repository/user_repo_local.dart
+938	lib/store/repository/user_repo_local.dart
 938	test/customer_service/cs_api_contract_test.dart
 1311	test/customer_service/cs_session_flow_test.dart
 858	test/customer_service/cs_session_page_test.dart

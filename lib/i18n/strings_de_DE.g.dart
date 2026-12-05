@@ -2084,10 +2084,13 @@ class _Translations$enterpriseApp$de_DE extends Translations$enterpriseApp$zh_CN
 	@override String get title => 'Unternehmens-App';
 	@override String get badgeAppDelegated => 'Von App gesendet';
 	@override String get badgeHumanDelegated => 'Mensch über App';
+	@override String get badgeSystemSent => 'Systemhinweis';
 	@override String get originTitle => 'Nachrichtenherkunft';
 	@override String get originSenderApplication => 'Von der Anwendung gesendet (Application)';
 	@override String get originSenderHuman => 'Im Auftrag eines Menschen gesendet (Human sender)';
+	@override String get originSenderSystem => 'Durch das System gesendet (System)';
 	@override String originApplicationId({required Object id}) => 'Quell-Anwendung ${id}';
+	@override String originSystemId({required Object id}) => 'Quellsystem ${id}';
 	@override String get originHosted => 'Unternehmensgehostet (kein privater Chat)';
 	@override String get originLabelSender => 'Absenderherkunft';
 	@override String get originLabelEncryption => 'Verschlüsselung';
@@ -2205,6 +2208,8 @@ class _Translations$enterpriseOa$de_DE extends Translations$enterpriseOa$zh_CN {
 	@override String get useExistingAccount => 'Bei bestehendem IMBoy-Konto anmelden';
 	@override String get confirmCreate => 'Erstellung eines neuen IMBoy-Kontos bestätigen';
 	@override String get apps => 'Apps';
+	@override String get ssoInboundTitle => 'Anmeldung über Drittanbieter-Konto';
+	@override String get ssoStartInbound => 'Mit Unternehmenskonto anmelden';
 }
 
 // Path: error
@@ -6088,10 +6093,13 @@ extension on TranslationsDeDe {
 			'enterpriseApp.title' => 'Unternehmens-App',
 			'enterpriseApp.badgeAppDelegated' => 'Von App gesendet',
 			'enterpriseApp.badgeHumanDelegated' => 'Mensch über App',
+			'enterpriseApp.badgeSystemSent' => 'Systemhinweis',
 			'enterpriseApp.originTitle' => 'Nachrichtenherkunft',
 			'enterpriseApp.originSenderApplication' => 'Von der Anwendung gesendet (Application)',
 			'enterpriseApp.originSenderHuman' => 'Im Auftrag eines Menschen gesendet (Human sender)',
+			'enterpriseApp.originSenderSystem' => 'Durch das System gesendet (System)',
 			'enterpriseApp.originApplicationId' => ({required Object id}) => 'Quell-Anwendung ${id}',
+			'enterpriseApp.originSystemId' => ({required Object id}) => 'Quellsystem ${id}',
 			'enterpriseApp.originHosted' => 'Unternehmensgehostet (kein privater Chat)',
 			'enterpriseApp.originLabelSender' => 'Absenderherkunft',
 			'enterpriseApp.originLabelEncryption' => 'Verschlüsselung',
@@ -6200,6 +6208,8 @@ extension on TranslationsDeDe {
 			'enterpriseOa.useExistingAccount' => 'Bei bestehendem IMBoy-Konto anmelden',
 			'enterpriseOa.confirmCreate' => 'Erstellung eines neuen IMBoy-Kontos bestätigen',
 			'enterpriseOa.apps' => 'Apps',
+			'enterpriseOa.ssoInboundTitle' => 'Anmeldung über Drittanbieter-Konto',
+			'enterpriseOa.ssoStartInbound' => 'Mit Unternehmenskonto anmelden',
 			'error.restartRequired' => 'App-Neustart erforderlich',
 			'error.pleaseCheckNetwork' => 'Bitte überprüfen Sie Ihre Netzwerkeinstellungen.',
 			'error.networkTroubleshootingStep1' => '1. Telefoneinstellungen öffnen, WLAN eingeschaltet lassen.',
@@ -6213,13 +6223,13 @@ extension on TranslationsDeDe {
 			'group.enterSameGroup' => 'Mit Freunden in der Nähe denselben Gruppenchat beitreten',
 			'group.enterTheGroup' => 'Der Gruppe beitreten',
 			'group.groupAlias' => 'Mein Spitzname in dieser Gruppe',
+			_ => null,
+		} ?? switch (path) {
 			'group.groupAlbum' => 'Gruppenalbum',
 			'group.groupDissolve' => 'Gruppe auflösen',
 			'group.groupLeave' => 'Gruppe verlassen',
 			'group.groupMembers' => 'Gruppenmitglieder',
 			'group.groupName' => 'Gruppenname',
-			_ => null,
-		} ?? switch (path) {
 			'group.mutualGroupsWithHer' => 'Gemeinsame Gruppen',
 			'group.groupOwner' => 'Owner',
 			'group.groupAdmin' => 'Admin',
@@ -6727,13 +6737,13 @@ extension on TranslationsDeDe {
 			'organization.invitations.acceptNotice' => 'Zum direkten Annehmen tippen – kein Token nötig;\nnach der Annahme ist die Mitgliedschaft serverseitig maßgeblich.',
 			'organization.invitations.revokeAction' => 'Widerrufen',
 			'organization.invitations.acceptAction' => 'Einladung annehmen',
+			_ => null,
+		} ?? switch (path) {
 			'organization.invitations.rejectAction' => 'Ablehnen',
 			'organization.departments.title' => 'Abteilungsverwaltung',
 			'organization.departments.statusLine' => ({required Object status}) => 'Status: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Mitglied ${userId}',
 			'organization.departments.viewForbiddenDetail' => 'Kein Zugriff auf diese Abteilung (nur aktive Mitglieder dieser Organisation)',
-			_ => null,
-		} ?? switch (path) {
 			'organization.departments.viewForbidden' => 'Kein Zugriff (nur aktive Mitglieder dieser Organisation)',
 			'organization.departments.loadFailedWith' => ({required Object msg, required Object code}) => 'Abteilung konnte nicht geladen werden: ${msg} (${code})',
 			'organization.departments.loadFailed' => ({required Object err}) => 'Abteilung konnte nicht geladen werden: ${err}',
@@ -7241,13 +7251,13 @@ extension on TranslationsDeDe {
 			'talkRecord.filterOwned' => 'Von mir erstellt',
 			'talkRecord.filterShared' => 'Mit mir geteilt',
 			'talkRecord.grantEditCandidateEmpty' => 'Keine berechtigten Kandidaten',
+			_ => null,
+		} ?? switch (path) {
 			'talkRecord.grantEditCandidateSearchHint' => 'Name oder Konto suchen',
 			'talkRecord.grantEditCandidateSection' => 'Zu berechtigende Person auswählen',
 			'talkRecord.grantEditCandidatesUnavailable' => 'Das Kandidatenverzeichnis ist derzeit nicht verfügbar. Bitte später erneut versuchen.',
 			'talkRecord.grantEditConflict' => 'Die Berechtigungen wurden von anderen aktualisiert. Bitte zurückgehen, die Liste aktualisieren und erneut versuchen. Ihre Einstellungen bleiben erhalten.',
 			'talkRecord.grantEditExpiresHint' => 'Optional. Nach Ablauf verliert die Person automatisch den Zugriff.',
-			_ => null,
-		} ?? switch (path) {
 			'talkRecord.grantEditExpiresOn' => ({required Object date}) => 'Läuft ab am ${date}',
 			'talkRecord.grantEditExpiresSectionTitle' => 'Ablaufdatum',
 			'talkRecord.grantEditExportBlockedOrg' => 'Der Export wurde durch Unternehmensrichtlinien deaktiviert und kann in der Berechtigung nicht aktiviert werden.',

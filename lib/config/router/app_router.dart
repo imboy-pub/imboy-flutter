@@ -21,6 +21,8 @@ import 'package:imboy/theme/default/font_types.dart';
 
 import 'package:imboy/modules/enterprise_oa/presentation/oa_login_page.dart';
 import 'package:imboy/modules/enterprise_oa/enterprise_oa_runtime_config.dart';
+import 'package:imboy/modules/enterprise_oa/presentation/sso_login_page.dart';
+import 'package:imboy/modules/enterprise_oa/domain/generic_sso_config.dart';
 
 import 'generated_product_feature_routes.dart';
 
@@ -62,6 +64,7 @@ bool _isPublicPath(String currentPath) {
     AppRoutes.signUp,
     '/welcome',
     '/oa/login',
+    '/sso/login',
     AppRoutes.forgotPassword,
     AppRoutes.termsOfService,
   ];

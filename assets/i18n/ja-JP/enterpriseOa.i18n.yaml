@@ -39,3 +39,7 @@ confirmCreate: "新しい IMBoy アカウントの作成を確認"
 
 # T06 (imboy-enterprise-uiux-v1) 补齐既有键缺口，保证各 locale 键集一致
 apps: "アプリ"
+
+# 汎用 SSO インバウンドログイン（BE10 v0.9、FL02）
+ssoInboundTitle: "外部アカウントでログイン"
+ssoStartInbound: "企業アカウントでログイン"
