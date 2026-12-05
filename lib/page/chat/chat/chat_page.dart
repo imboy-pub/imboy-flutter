@@ -80,6 +80,7 @@ import 'package:imboy/component/chat/mention_provider.dart'
     show mentionNotifierProvider;
 
 import 'package:imboy/service/storage.dart';
+import 'package:imboy/service/websocket.dart';
 
 // 显式导入 E2EE 事件（barrel 用 show 白名单未含 E2EEPeerKeyChangedEvent）
 import 'package:imboy/service/events/message_events.dart';
@@ -410,6 +411,12 @@ class ChatPageState extends ConsumerState<ChatPage>
       // 创建或获取会话
       await _setupConversation();
       await _reloadConversationSettings();
+      // Obtain the bounded Journal C2C lease while PG is healthy. If this
+      // preflight cannot complete, the backend keeps Journal-owned sends
+      // fail-closed during an outage; the client never fabricates a lease.
+      if (_chatType == MessageFlowType.c2c) {
+        unawaited(WebSocketService.to.prepareJournalC2cLease(widget.peerId));
+      }
       // 先订阅消息事件，再启动首屏加载和后台历史回填。
       // 历史回填与离线队列可能并行完成；若监听晚于加载，消息虽已落 SQLite，
       // 但 DataWrapperEvent 会丢失，随后离线队列因同 ID 已存在而跳过，UI 永不刷新。

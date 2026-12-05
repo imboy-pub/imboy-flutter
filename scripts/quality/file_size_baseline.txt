@@ -20,7 +20,7 @@
 801	lib/page/channel/widgets/channel_message_feed.dart
 804	lib/page/channel/widgets/channel_publish_bar.dart
 1807	lib/page/chat/chat/attachment_handler.dart
-2891	lib/page/chat/chat/chat_page.dart
+2898	lib/page/chat/chat/chat_page.dart
 1626	lib/page/chat/chat/chat_provider.dart
 825	lib/page/chat/chat/mixin/chat_event_subscription_manager.dart
 932	lib/page/chat/chat/services/chat_archive_service.dart
@@ -53,7 +53,7 @@
 1385	lib/service/migrations/upgrade_edges_v09_v16.dart
 1078	lib/service/olm_session_service.dart
 1057	lib/service/sqlite.dart
-1739	lib/service/websocket.dart
+1775	lib/service/websocket.dart
 1379	lib/store/api/attachment_api.dart
 1079	lib/store/api/channel_api.dart
 842	lib/store/model/message_model.dart
@@ -102,5 +102,5 @@
 1147	test/unit_test/service/message_retry_terminal_state_test.dart
 859	test/unit_test/service/migration_v38_fts_draft_test.dart
 1037	test/unit_test/service/qr_login_persistence_test.dart
-1434	test/unit_test/service/websocket_send_session_test.dart
+1466	test/unit_test/service/websocket_send_session_test.dart
 5040	test/unit_test/store/attachment_upload_task_recovery_test.dart
