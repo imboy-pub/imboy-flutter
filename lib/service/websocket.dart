@@ -25,6 +25,7 @@ import 'package:imboy/service/protocol/imboy_pb_codec.dart';
 import 'package:imboy/service/protocol/outbound_message.dart';
 import 'package:imboy/service/websocket_connection_io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:xid/xid.dart';
 
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/component/helper/jwt.dart';
@@ -1535,6 +1536,29 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     }
   }
 
+  /// Pre-authorize this native C2C peer while PostgreSQL is healthy.
+  ///
+  /// The lease is bound to the authenticated WebSocket session and peer. It is
+  /// deliberately a direct control frame: it is not a user message, does not
+  /// enter the retry/outbox queue, and its SERVER_ACK only confirms preparation.
+  Future<bool> prepareJournalC2cLease(String peerId) async {
+    final peer = peerId.trim();
+    if (kIsWeb || peer.isEmpty || !isWebWriterReady) return false;
+    if (_status != SocketStatus.connected) {
+      await openSocket(from: 'journal_c2c_lease');
+    }
+    if (_status != SocketStatus.connected) return false;
+    final request = jsonEncode({
+      'id': Xid().toString(),
+      'type': 'C2C',
+      'action': 'journal_c2c_lease',
+      'to': peer,
+      'payload': {'peer_id': peer},
+      'created_at': DateTimeHelper.millisecond(),
+    });
+    return sendDirect(request);
+  }
+
   /// 同步发送消息（用于 ACK 等需要立即发送的场景）
   /// 业务消息必须经过异步发送门，避免绕过持久拒绝状态。
   bool sendDirect(dynamic message) {
@@ -1575,12 +1599,19 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
             !{
               'message_revoke_ack',
               'message_edit_ack',
+              'journal_c2c_lease',
             }.contains(data['action']) ||
             !{'C2C', 'C2G', 'C2S'}.contains(data['type']) ||
             data['id']?.toString().isEmpty != false) {
           return false;
         }
         final payload = data['payload'];
+        if (data['action'] == 'journal_c2c_lease') {
+          return data['type'] == 'C2C' &&
+              data['to']?.toString().isNotEmpty == true &&
+              payload is Map &&
+              payload['peer_id']?.toString() == data['to']?.toString();
+        }
         return payload is Map &&
             payload['original_msg_id']?.toString().isNotEmpty == true;
       } on FormatException {
