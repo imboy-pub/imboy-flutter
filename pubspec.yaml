@@ -22,6 +22,9 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  # ADR-000-17 Web 回跳合同（FL08-c1）：/oa/login 路径文档入口需要 path URL 策略。
+  flutter_web_plugins:
+    sdk: flutter
 
   # ┌─────────────────────────────────────────────────────────────────┐
   # │ 🎨 Core Flutter & UI Framework                                   │

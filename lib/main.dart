@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart'
         debugPaintLayerBordersEnabled,
         debugPaintSizeEnabled,
         debugPaintTextLayoutBoxes;
+import 'package:flutter_web_plugins/flutter_web_plugins.dart';
 
 import 'config/init.dart';
 import 'page/error/init_error_page.dart';
@@ -17,6 +18,12 @@ const String appEnv = String.fromEnvironment('APP_ENV', defaultValue: 'pro');
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // ADR-000-17 Web 回跳合同（FL08-c1）：redirect_uri=<web-origin>/oa/login 路径
+  // 形态原路返回，浏览器以 path 文档直接进入 /oa/login——必须启用 path URL 策略。
+  // Flutter Web 缺省为 hash 策略，会把回跳的 path+query 丢在 go_router 之外，
+  // 客户端自派生的回跳目标无法被消费（同源代理拓扑回跳环根因之一）。
+  // 非 Web 平台此调用为 no-op（flutter_web_plugins 条件导出）。
+  usePathUrlStrategy();
 
   // 防止 Inspector 的渲染辅助线遗留到真机调试会话中：启动时归零一次即可。
   // 每帧重置会让 DevTools 的对应开关永久失效，故不用 persistentFrameCallback。

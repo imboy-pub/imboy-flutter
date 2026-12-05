@@ -50,7 +50,10 @@ class BrowserSqliteStoragePoisoned implements Exception {
 /// No voluntary release or TTL takeover can leave a live stale VFS behind.
 class BrowserSqliteStorageBridge {
   BrowserSqliteStorageBridge({Uri? sqlite3WasmUri})
-    : _wasmUri = sqlite3WasmUri ?? Uri.parse('sqlite3.wasm') {
+    // origin-root 绝对路径（FL08-c1）：ADR-000-17 合同回跳以 /oa/login path 文档
+    // 进入，相对 URI 会被解析成 /oa/sqlite3.wasm 而落到 SPA 回退 HTML 上，
+    // 本地存储初始化即失败；根绝对路径在任意文档路径下均正确。
+    : _wasmUri = sqlite3WasmUri ?? Uri.parse('/sqlite3.wasm') {
     factory = buildDatabaseFactory(
       tag: 'imboy_web_durable_ffi_1_2_0',
       invokeMethod: (method, [arguments]) =>
