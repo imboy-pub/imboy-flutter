@@ -1545,7 +1545,12 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     final peer = peerId.trim();
     if (kIsWeb || peer.isEmpty || !isWebWriterReady) return false;
     if (_status != SocketStatus.connected) {
-      await openSocket(from: 'journal_c2c_lease');
+      final pendingConnect = _connectCompleter;
+      if (_connecting && pendingConnect != null) {
+        await pendingConnect.future;
+      } else {
+        await openSocket(from: 'journal_c2c_lease');
+      }
     }
     if (_status != SocketStatus.connected) return false;
     final request = jsonEncode({
