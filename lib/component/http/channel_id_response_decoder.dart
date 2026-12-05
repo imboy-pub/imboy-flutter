@@ -19,6 +19,7 @@ enum ChannelResponseShape {
   groupSocket,
   groupQuotePayload,
   groupHistory,
+  e2eeGroupHistoryGrant,
   trustSocket,
   deviceKeySocket,
   offline,
@@ -192,6 +193,8 @@ class _Scanner {
       final offlineReadSync = offlineAction == 'message_read_sync';
       final selected = shape == ChannelResponseShape.groupQuotePayload
           ? _matches(path, const ['quote_msg', 'id'])
+          : shape == ChannelResponseShape.e2eeGroupHistoryGrant
+          ? _matches(path, const ['payload', 'gid'])
           : shape == ChannelResponseShape.groupHistory
           ? _matches(path, const [
                   'payload',
@@ -384,6 +387,11 @@ class _Scanner {
                       _matches(path, ['payload', 'list', '*', key]) ||
                       _matches(path, ['payload', 'member_list', '*', key]),
                 ) ||
+                (shape == ChannelResponseShape.groupDetail &&
+                    ['gid', 'self_uid'].any(
+                      (key) =>
+                          _matches(path, ['payload', 'send_permission', key]),
+                    )) ||
                 (shape == ChannelResponseShape.groupWorkspace &&
                     _matches(path, const ['payload', 'next_cursor']))
           : shape == ChannelResponseShape.unread

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:imboy/service/auth_session_scope.dart';
 import 'package:imboy/service/account_draft_store.dart';
+import 'package:imboy/app_core/feature_flags/app_manifest_service.dart';
 import 'package:imboy/service/pending_text_send.dart';
 import 'package:imboy/config/env.dart';
 import 'package:imboy/page/chat/chat/services/chat_archive_service.dart';
@@ -590,6 +591,7 @@ class ChatPageState extends ConsumerState<ChatPage>
         onMessageCreated: _addMessage,
         onMessagePersisted: _presentPersistedAttachment,
         isMutedCheck: () => _isMuted,
+        checkRecoveredGroupSend: _canSendRecoveredGroupAttachment,
       );
 
       if (!context.mounted) return;
@@ -611,6 +613,20 @@ class ChatPageState extends ConsumerState<ChatPage>
     } catch (e) {
       iPrint('[chat_page] block error: $e');
     }
+  }
+
+  Future<bool> _canSendRecoveredGroupAttachment() async {
+    if (!_locationIsCurrent || _isMuted) return false;
+    final uid = _locationSession.uid;
+    final gid = widget.peerId;
+    final member = await GroupMemberRepo().findByUserId(gid, uid);
+    if (!_locationIsCurrent || widget.peerId != gid || _isMuted) return false;
+    return member == null ||
+        (member.groupId == gid &&
+            member.userId == uid &&
+            member.status == 1 &&
+            member.muteUntilMs != 0 &&
+            !member.isMuted());
   }
 
   /// 防截屏（FLAG_SECURE）只有 Android 侧有原生实现（MainActivity.kt），
@@ -1719,7 +1735,12 @@ class ChatPageState extends ConsumerState<ChatPage>
         DateTimeHelper.millisecond(),
         isUtc: true,
       ),
-      id: Xid().toString(),
+      id: AppManifestService.newTextMessageId(
+        Xid().toString(),
+        type: _chatType,
+        burnEnabled: _burnEnabled,
+        isQuote: false,
+      ),
       text: text,
       metadata: metadata,
     );

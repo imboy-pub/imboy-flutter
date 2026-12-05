@@ -339,17 +339,22 @@ class PushNotificationService {
   /// 注销**，旧 token 继续被投递到一台已登出的设备上。
   /// 判据因此改为 [hasServerBinding]（进程内状态 **或** 持久化注册记录），
   /// 同时保留「从未注册过则不发多余请求」的幂等语义。
-  Future<void> unregisterToken() async {
+  Future<void> unregisterToken({
+    Future<String> Function()? switchingAccessToken,
+  }) async {
     _invalidateActiveConsent();
     await Future.wait<void>([
       _queueLifecycle(_stopOptionalPush).catchError((Object _) {
         iPrint('[Push] 远程推送服务停止失败');
       }),
-      _unbindToken().then<void>((_) {}),
+      _unbindToken(switchingAccessToken: switchingAccessToken)
+          .then<void>((_) {}),
     ]);
   }
 
-  Future<bool> _unbindToken() async {
+  Future<bool> _unbindToken({
+    Future<String> Function()? switchingAccessToken,
+  }) async {
     final scope = (authSessionReader.current.uid, currentEnv, deviceId);
     await _registration;
     if (scope != (authSessionReader.current.uid, currentEnv, deviceId)) {
@@ -358,7 +363,13 @@ class PushNotificationService {
     if (!hasServerBinding()) return true;
     if (scope.$1.isEmpty) return false;
     try {
-      if (!await _api.unregister(deviceId: scope.$3)) return false;
+      final success = switchingAccessToken == null
+          ? await _api.unregister(deviceId: scope.$3)
+          : await PushApi().unregisterDuringAccountSwitch(
+              deviceId: scope.$3,
+              readOldAccessToken: switchingAccessToken,
+            );
+      if (!success) return false;
       _isRegistered = false;
       await _clearPersistedRegistration();
       return true;

@@ -61,78 +61,16 @@ for attempt in 1 2 3; do
     # Only the observed official Maven Central GET failure is admitted. Other
     # hosts, statuses, commands and ambiguous multi-failure reports stay fatal.
     retryable=true
-  elif [[ "$status" == 1 && "${1##*/}" == flutter && "${2:-}" == build && "${3:-}" == ios ]]; then
-    config_only=false
-    conflicting_flag=false
-    for argument in "${@:4}"; do
-      case "$argument" in
-        --) break ;;
-        --config-only) config_only=true ;;
-        --no-config-only|--config-only=*|--no-config-only=*) conflicting_flag=true ;;
-      esac
-    done
-    if [[ "$config_only" == true && "$conflicting_flag" == false ]] && awk '
-      function reset_pod() {
-        # Permanent or ambiguous errors veto this entire command invocation.
-        source_ok = clone_ok = in_error = error_sections = 0
-        for (key in seen) delete seen[key]
-      }
-      function transport_marker(line) {
-        if (line == cloning) return "clone"
-        if (line == "error: RPC failed; curl 56 Recv failure: Connection reset by peer") return "rpc"
-        if (line ~ /^error: [1-9][0-9]* bytes of body are still expected$/) return "bytes"
-        if (line == "fetch-pack: unexpected disconnect while reading sideband packet") return "disconnect"
-        if (line == "fatal: early EOF") return "eof"
-        if (line == "fatal: fetch-pack: invalid index-pack output") return "pack"
-        return ""
-      }
-      BEGIN {
-        source = "https://mirrors.tuna.tsinghua.edu.cn/git/CocoaPods/Specs.git"
-        name = "tsinghua-git-cocoapods"
-        declaration = "[!] Unable to add a source with url `" source "` named `" name "`."
-        clone_command = "(/usr/local/bin/git clone " source " -- " name
-        cloning = "Cloning into " sprintf("%c", 39) name sprintf("%c", 39) "..."
-        output_header = "CocoaPods" sprintf("%c", 39) " output:"
-      }
-      {
-        line = $0
-        sub(/^[[:space:]]+/, "", line); sub(/[[:space:]]+$/, "", line)
-        if (line == "") next
-        terminal = 0
-        if (line ~ /^Running pod install/ || line ~ /^Pod installation complete!/ || line == output_header) {
-          reset_pod(); next
-        }
-        if (line ~ /^\[!\]/) {
-          source_ok = (line == declaration); clone_ok = 0
-          if (!source_ok) bad = 1
-          next
-        }
-        if (source_ok && line == clone_command) { clone_ok = 1; next }
-        if (line == "Error output from CocoaPods:") { in_error = 1; error_sections++; next }
-        if (line == "Error running pod install") {
-          terminal = (source_ok && clone_ok && error_sections == 1 && !bad &&
-                      seen["clone"] && seen["rpc"] && seen["bytes"] &&
-                      seen["disconnect"] && seen["eof"] && seen["pack"])
-          reset_pod(); next
-        }
-        marker = transport_marker(line)
-        if (in_error) {
-          if (marker != "") seen[marker] = 1
-          else if (line != "↳" && line != "Must provide a project directory and project name.") bad = 1
-        }
-        if ((tolower(line) ~ /(^|[[:space:]])(error:|fatal:)/ && marker == "") ||
-            tolower(line) ~ /compilation failed|code signing failed|checksum mismatch|verification failed|could not find |incompatible package versions|authentication failed|ssl certificate/) bad = 1
-      }
-      END { exit !terminal }
-    ' "$log"; then
-      # The observed project message alone is not evidence of a transport failure.
-      # Keep the configured Specs source and the complete terminal clone error bound.
-      retryable=true
-    fi
   elif [[ "$status" == 69 && "${1##*/}" == flutter && "${2:-}" == pub && "${3:-}" == get ]]; then
     # Pub reports unavailable (69) for Git transport failures. Restrict these
     # signatures to package download, never a later failed build or test.
     if grep -Eq "^fatal: unable to access 'https://[^']+': Could not resolve host: [^[:space:]]+$" "$log"; then
+      retryable=true
+    elif grep -Eq "^fatal: unable to access 'https://[^']+': Recv failure: (Connection reset by peer|Operation timed out)$" "$log" &&
+        grep -Eq '^Git error\. Command: `git clone --mirror (-- )?https://[^[:space:]]+ ' "$log"; then
+      # Access-level reset/timeout aborts before any pack bytes are validated:
+      # there is no "bytes of body are still expected" line, but the failure is
+      # the same self-healing Git transport interruption.
       retryable=true
     elif grep -Eq '^Git error\. Command: `git clone --mirror (-- )?https://[^[:space:]]+ ' "$log" &&
         grep -Fxq 'fatal: early EOF' "$log" &&
@@ -140,12 +78,12 @@ for attempt in 1 2 3; do
         { grep -Eq \
           -e '^error: RPC failed; curl 56 GnuTLS recv error \(-110\): The TLS connection was non-properly terminated\.$' \
           -e '^error: RPC failed; curl 56 OpenSSL SSL_read: OpenSSL/[0-9]+\.[0-9]+\.[0-9]+: error:0A000126:SSL routines::unexpected eof while reading, errno 0$' "$log" ||
-          { grep -Fxq 'error: RPC failed; curl 56 Recv failure: Connection reset by peer' "$log" &&
+          { grep -Eq '^error: RPC failed; curl 56 Recv failure: (Connection reset by peer|Operation timed out)$' "$log" &&
             grep -Eq '^error: [0-9]+ bytes of body are still expected$' "$log"; } ||
           { grep -Fxq 'error: RPC failed; curl 18 transfer closed with outstanding read data remaining' "$log" &&
             grep -Eq '^error: [0-9]+ bytes of body are still expected$' "$log" &&
             grep -Fxq 'fetch-pack: unexpected disconnect while reading sideband packet' "$log"; }; }; then
-      # Observed Git clone truncation (curl 56 TLS/reset or curl 18). A generic SSL,
+      # Observed Git clone truncation (curl 56 TLS/reset/timeout or curl 18). A generic SSL,
       # checksum, or pack error alone is insufficient; keep the lockfile and command intact.
       retryable=true
     fi

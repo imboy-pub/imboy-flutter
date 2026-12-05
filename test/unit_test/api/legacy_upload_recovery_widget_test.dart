@@ -107,6 +107,96 @@ void main() {
     expect(entry.route, '/chat/2002?type=C2C&msg_id=anchor');
   });
 
+  test('完整旧私聊来源只打开选中附件的发送确认入口', () {
+    final original = task('legacy_reselect');
+    final uid = original.userId;
+    final intent = {
+      'author_id': uid,
+      'peer_id': '2002',
+      'chat_type': 'c2c',
+      'message_id': 'anchor',
+      'state': 'uploading',
+      'conversation_uk3': 'C2C_${uid}_2002',
+    };
+    final row = AttachmentUploadTask.fromMap({
+      ...original.toMap(),
+      'scope': 'c2c',
+      'scope_ref': 'c2c:$uid:2002',
+      'business_intent': jsonEncode(intent),
+    });
+    expect(row.hasVerifiedLegacyDirectChatIdentity, isTrue);
+    final route = Uri.parse(legacyUploadRecoveryEntryFor(row).route!);
+    expect(route.path, '/chat/2002');
+    expect(route.queryParameters['upload_recovery_task'], original.id);
+    expect(route.queryParameters['msg_id'], isNull);
+    for (final field in [
+      'author_id',
+      'peer_id',
+      'message_id',
+      'conversation_uk3',
+    ]) {
+      final corrupt = AttachmentUploadTask.fromMap({
+        ...row.toMap(),
+        'business_intent': jsonEncode({...intent, field: 'different'}),
+      });
+      expect(corrupt.hasVerifiedLegacyDirectChatIdentity, isFalse);
+    }
+  });
+
+  test('可信新旧群任务打开选中上传，归属不一致时不提供恢复入口', () {
+    const intent = {
+      'author_id': '101',
+      'peer_id': '77',
+      'chat_type': 'c2g',
+      'message_id': 'anchor',
+      'conversation_uk3': 'C2G_101_77',
+      'state': 'uploading',
+    };
+    for (final origin in [
+      null,
+      const AttachmentRecoveryOrigin(AttachmentRecoverySurface.groupChat)
+          .encode(),
+    ]) {
+      final row = AttachmentUploadTask.fromMap({
+        ...task('legacy_reselect').toMap(),
+        'scope': 'group',
+        'scope_ref': '77',
+        'business_intent': jsonEncode(intent),
+        'recovery_origin': origin,
+      });
+      final entry = legacyUploadRecoveryEntryFor(row);
+      final route = Uri.parse(entry.route!);
+      expect(entry.kind, LegacyUploadRecoveryKind.groupChat);
+      expect(route.path, '/chat/77');
+      expect(route.queryParameters, {
+        'type': 'C2G',
+        'upload_recovery_task': row.id,
+      });
+      for (final mismatched in [
+        {'scope_ref': '78'},
+        {'user_id': '202'},
+        {'anchor_msg_id': 'different-anchor'},
+        {
+          'business_intent': jsonEncode({
+            ...intent,
+            'conversation_uk3': 'C2G_77_101',
+          }),
+        },
+      ]) {
+        final foreign = AttachmentUploadTask.fromMap({
+          ...row.toMap(),
+          ...mismatched,
+        });
+        expect(foreign.hasVerifiedChatRecoveryIdentity, isFalse);
+        expect(
+          Uri.parse(legacyUploadRecoveryEntryFor(foreign).route!)
+              .queryParameters['upload_recovery_task'],
+          isNull,
+        );
+      }
+    }
+  });
+
   test('群聊任务按群会话类型定位原消息', () {
     final original = task('legacy_reselect');
     final row = AttachmentUploadTask.fromMap({
@@ -172,6 +262,23 @@ void main() {
       final route = Uri.parse(legacyUploadRecoveryEntryFor(row).route!);
       expect(route.path, item.value);
       expect(route.queryParameters['upload_recovery_task'], row.id);
+    }
+  });
+
+  test('资料恢复路由携带原任务，头像和背景各自有明确来源', () {
+    for (final surface in [
+      AttachmentRecoverySurface.profileAvatar,
+      AttachmentRecoverySurface.profileBackground,
+    ]) {
+      final profile = AttachmentUploadTask.fromMap({
+        ...task('generic failure').toMap(),
+        'scope': 'public',
+        'recovery_origin': AttachmentRecoveryOrigin(surface).encode(),
+      });
+      final route = Uri.parse(legacyUploadRecoveryEntryFor(profile).route!);
+      expect(route.path, '/personal_info/profile');
+      expect(route.queryParameters['upload_recovery_task'], profile.id);
+      expect(route.queryParameters['upload_recovery_surface'], surface.name);
     }
   });
 

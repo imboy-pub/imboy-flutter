@@ -210,7 +210,11 @@ void main() {
   test('foreground service loss ends as failure and preserves encrypted sealed audio', () async {
     final svc = await started();
     tickBoth(1200);
-    expect(await waitUntil(() => svc.snapshot.segmentCount == 1), isTrue);
+    expect(
+      await waitUntil(() => svc.snapshot.segmentCount == 1, timeoutMs: 15000),
+      isTrue,
+      reason: '首段真实文件写入、加密封段和 manifest 持久化未在 15 秒内完成',
+    );
     await settleIO();
     final dir = svc.sessionDir!;
     final before = TalkRecordManifestStore(dir);

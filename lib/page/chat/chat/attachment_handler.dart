@@ -3,13 +3,15 @@
 /// 负责处理所有附件相关的上传、选择和消息创建逻辑
 library;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show StreamSubscription, unawaited;
 import 'dart:convert' show jsonDecode;
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
+
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:wechat_assets_picker/wechat_assets_picker.dart'
@@ -34,9 +36,9 @@ import 'package:imboy/service/e2ee/attachment_descriptor.dart';
 import 'package:imboy/service/e2ee/attachment_seal_policy.dart';
 import 'package:imboy/service/e2ee/policy_gate.dart';
 import 'package:imboy/service/e2ee_service.dart';
-import 'package:imboy/service/group_session_service.dart';
 import 'package:imboy/store/api/attachment_api.dart';
 import 'package:imboy/store/api/msg_api.dart';
+import 'package:imboy/store/api/group_api.dart';
 import 'package:imboy/component/upload/resumable_attachment_uploader.dart';
 import 'package:imboy/store/repository/attachment_upload_task_repo_sqlite.dart';
 import 'package:imboy/store/model/entity_image.dart';
@@ -47,6 +49,9 @@ import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/config/env.dart';
 import 'package:imboy/config/init.dart' show currentEnv;
 import 'package:imboy/service/account_local_task_registry.dart';
+import 'package:imboy/service/event_bus.dart';
+import 'package:imboy/service/events/common_events.dart'
+    show GroupMemberUpdateEvent;
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/model/user_collect_model.dart';
@@ -59,6 +64,7 @@ import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart
 
 part 'attachment_handler_multi_image.dart';
 part 'attachment_handler_lifecycle.dart';
+part 'chat_direct_upload_recovery.dart';
 
 /// 附件上传回调
 typedef AttachmentUploadedCallback = Future<bool> Function(Message message);
@@ -98,6 +104,7 @@ class ChatAttachmentHandler {
     this.currentUserOverride,
     this.ownerGeneration,
     this.isMutedCheck,
+    this.checkRecoveredGroupSend,
     this.sealRollout = kAttachmentSealRolloutEnabled,
     this.browserMaterialStore,
     this.cancelToken,
@@ -126,6 +133,7 @@ class ChatAttachmentHandler {
 
   /// 禁言检查回调 (C13)
   final bool Function()? isMutedCheck;
+  final Future<bool> Function()? checkRecoveredGroupSend;
 
   /// 是否启用阅后即焚
   final bool burnEnabled;
@@ -150,34 +158,53 @@ class ChatAttachmentHandler {
   final void Function(String)? onUploadAnchor;
   final bool showProgress;
 
-  ResumableAttachmentUploader _uploader() => ResumableAttachmentUploader(
+  ResumableAttachmentUploader _uploader({
+    void Function()? checkTarget,
+    bool requireSendPermission = false,
+  }) => ResumableAttachmentUploader(
     repo: browserMaterialStore?.repo,
     browserMaterialStore: browserMaterialStore,
     cancelToken: cancelToken,
-    requireCurrent: requireCurrent,
+    requireCurrent: () {
+      requireCurrent?.call();
+      checkTarget?.call();
+      if (requireSendPermission && !_canSendRecoveredUpload) {
+        throw StateError('chat attachment send permission changed');
+      }
+    },
   );
+
+  bool get _canSendRecoveredUpload => isMutedCheck?.call() != true;
 
   /// Reconcile the original upload identity; retry never creates a new UUID.
   Future<bool> recoverUpload(String anchor) async {
+    if (type != 'C2C') return false;
     requireCurrent?.call();
     final uid = UserRepoLocal.to.currentUid;
     final uploader = _uploader();
-    await uploader.resumeAll(uid, anchorMsgId: anchor);
+    await uploader.resumeAll(uid, anchorMsgId: anchor, explicitChat: true);
     requireCurrent?.call();
-    await uploader.recoverBusinessOutbox(uid, anchorMsgId: anchor);
+    await uploader.recoverBusinessOutbox(
+      uid,
+      anchorMsgId: anchor,
+      explicitChat: true,
+    );
     requireCurrent?.call();
     final rows = await uploader.repo.findByAnchor(anchor, uid);
     requireCurrent?.call();
     return rows.isNotEmpty &&
-        rows.every(
-          (row) =>
-              row.stage == AttachmentUploadStage.confirmed &&
-              {
-                'committed',
+        rows.every((row) {
+          final intent = jsonDecode(row.businessIntent!) as Map;
+          if (row.stage != AttachmentUploadStage.confirmed) return false;
+          if (intent['state'] == 'committed') return true;
+          return {
                 'outbox_ready',
                 'dispatch_reserved_v2',
-              }.contains((jsonDecode(row.businessIntent!) as Map)['state']),
-        );
+              }.contains(intent['state']) &&
+              (!row.isLegacyDirectChatIntent ||
+                  intent[AttachmentUploadTask.legacyDirectSendApproval] ==
+                      true);
+        });
   }
 
   @visibleForTesting
@@ -276,6 +303,8 @@ class ChatAttachmentHandler {
       'chat_type': type.toLowerCase(),
       'conversation_uk3': conversationUk3,
       'state': 'uploading',
+      if (type == 'C2C' || type == 'C2G')
+        'requires_recovery_confirmation': true,
       'created_at': DateTime.now().toUtc().millisecondsSinceEpoch,
       'burn': burnEnabled,
       'burn_after_ms': burnAfterMs,
@@ -407,28 +436,8 @@ class ChatAttachmentHandler {
     );
   }
 
-  /// 取「这条消息的 payload 会不会被加密」——必须与真正决定加密的那一处
-  /// **同一组判据**：`ChatNetworkService.sendWsMsg` 同时检查群级 E2EE
-  /// 强制门与 `E2EEService.shouldEncryptOutgoingPayload(type)`。
-  ///
-  /// ⚠️ 这里必须把 `encryptPayload` 里的 `groupMegolm` 条件同步进来：
-  /// `sendWsMsg` 在全局策略和群级 E2EE 强制门都为假时才会走明文分支。
-  /// 因此这里必须与发送入口共享两条判据：群级 E2EE 开启时，即使全局策略
-  /// 是 plaintext，消息 payload 仍会进入 `encryptPayload`，附件也必须封装。
-  ///
-  /// PolicyGate 拿不到策略时抛 [E2eeSecurityException]：必须让异常中止上传，
-  /// 不能先把原文件明文上传、再等 `sendWsMsg` 拒绝消息。
-  ///
-  /// LT02-SEC-01（AI-ID=B）：AI 明文豁免只经共享身份门 [AiPlaintextGate]
-  /// 授权（用户显式确认绑定五元组）。本地徽章 account_type 只能渲染 UI
-  /// badge，不再单独让附件免封装明文直传。本路径是 **UI 语境**（用户主动
-  /// 上传附件），允许触发首次确认弹窗；确认后附件不封装，先于消息侧判定
-  /// 且与消息侧同一结论（ATT-01 上传序不变）。
+  /// 上传前复用消息发送的加密策略。策略未就绪时中止原文件上传。
   Future<bool> _payloadWillBeEncrypted() async {
-    if (type.toUpperCase() == 'C2G' &&
-        await GroupSessionService.to.isGroupE2EE(peerId)) {
-      return true;
-    }
     return E2EEService.shouldEncryptOutgoingPayload(
       type,
       toId: peerId,

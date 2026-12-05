@@ -5,10 +5,17 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
   Future<void> _recoverPendingMessages({BuildContext? context}) async {
     final actor = UserRepoLocal.to;
     final uid = actor.currentUid;
-    final generation = actor.sessionGeneration;
+    final generation = ownerGeneration ?? actor.sessionGeneration;
+    if (!actor.isCurrentSession(generation)) return;
     await ResumableAttachmentUploader.recoverCurrentSession();
     if (!actor.isCurrentSession(generation)) return;
     final uploader = ResumableAttachmentUploader();
+
+    if (context != null &&
+        context.mounted &&
+        _offerSelectedChatUpload(context, generation)) {
+      return;
+    }
 
     // Show failures from other surfaces as a list with an explicit destination.
     // The current conversation keeps its existing task-specific recovery dialog below.
@@ -21,6 +28,7 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
       }
       if (!actor.isCurrentSession(generation) || !context.mounted) return;
       final otherSurfaces = recoveryRows.where((row) {
+        if (isExplicitChatRecovery(row)) return true;
         final raw = row.businessIntent;
         if (raw == null) return true;
         try {
@@ -49,7 +57,11 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
     final seen = <String>{};
     for (final row in await uploader.repo.listBusinessPending(uid)) {
       if (!actor.isCurrentSession(generation)) return;
-      if (row.anchorMsgId == null || !seen.add(row.anchorMsgId!)) continue;
+      if (isExplicitChatRecovery(row) ||
+          row.anchorMsgId == null ||
+          !seen.add(row.anchorMsgId!)) {
+        continue;
+      }
       final intent = jsonDecode(row.businessIntent!) as Map<String, dynamic>;
       if (intent['peer_id'] != peerId ||
           intent['chat_type'] != type.toLowerCase()) {
@@ -206,8 +218,12 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
         return _presentPersisted(message, uid, generation);
       }
       if (tasks.isNotEmpty) {
-        final uploader = _uploader();
-        await uploader.recoverBusinessOutbox(uid, anchorMsgId: message.id);
+        final uploader = _uploader(requireSendPermission: true);
+        await uploader.recoverBusinessOutbox(
+          uid,
+          anchorMsgId: message.id,
+          explicitChat: true,
+        );
         final refreshed = await uploader.repo.findByAnchor(message.id, uid);
         final ready =
             actor.isCurrentSession(generation) &&

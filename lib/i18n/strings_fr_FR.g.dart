@@ -201,6 +201,7 @@ class _Translations$account$fr_FR extends Translations$account$zh_CN {
 	@override String get loginHistoryCleanupBusy => 'Déconnectez-vous du compte actuel et attendez la fin de toute connexion ou opération de nettoyage avant de réessayer.';
 	@override String get loginHistorySharedData => 'Ce compte partage des données locales avec un autre environnement de connexion et ne peut pas être nettoyé séparément pour le moment.';
 	@override String get loginHistoryOwnershipUnavailable => 'Cet appareil contient d’anciennes données partagées dont le compte propriétaire ne peut pas être déterminé. Aucune donnée n’a été effacée. Pour préserver les autres comptes, traitez ces anciennes données avant de réessayer.';
+	@override String get switchAccount => 'Changer de compte';
 }
 
 // Path: agent
@@ -4294,6 +4295,7 @@ extension on TranslationsFrFr {
 			'account.loginHistoryCleanupBusy' => 'Déconnectez-vous du compte actuel et attendez la fin de toute connexion ou opération de nettoyage avant de réessayer.',
 			'account.loginHistorySharedData' => 'Ce compte partage des données locales avec un autre environnement de connexion et ne peut pas être nettoyé séparément pour le moment.',
 			'account.loginHistoryOwnershipUnavailable' => 'Cet appareil contient d’anciennes données partagées dont le compte propriétaire ne peut pas être déterminé. Aucune donnée n’a été effacée. Pour préserver les autres comptes, traitez ces anciennes données avant de réessayer.',
+			'account.switchAccount' => 'Changer de compte',
 			'agent.plazaTitle' => 'Assistants IA',
 			'agent.transparencyBanner' => 'Tous les membres ici sont des assistants IA, clairement identifiés. Dans les discussions chiffrées, il n\'y a que de vraies personnes.',
 			'agent.searchHint' => 'Rechercher un assistant',
@@ -4679,9 +4681,9 @@ extension on TranslationsFrFr {
 			'chat.groupFileUnnamed' => 'Fichier sans nom',
 			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category} : aucun fichier',
 			'chat.groupFileEmpty' => 'Aucun fichier de groupe',
-			'chat.groupFileCategoryDoc' => 'Document',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryDoc' => 'Document',
 			'chat.groupFileCategoryImage' => 'Image',
 			'chat.groupFileCategoryVideo' => 'Vidéo',
 			'chat.groupFileCategoryAudio' => 'Audio',
@@ -5193,9 +5195,9 @@ extension on TranslationsFrFr {
 			'common.tipDeleteContact' => ({required Object param}) => 'Supprimer le contact "${param}" et supprimer simultanément l\'historique de conversation avec ce contact.',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'Occupe ${param1}% de l\'espace de stockage de l\'appareil (${param2}).',
 			'common.tipDraft' => 'Brouillon',
-			'common.tipFailed' => 'Opération échouée !',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipFailed' => 'Opération échouée !',
 			'common.tipSuccess' => 'Opération réussie !',
 			'common.tipTips' => 'Conseils',
 			'common.titleContact' => 'Contacts',
@@ -5707,9 +5709,9 @@ extension on TranslationsFrFr {
 			'common.redPacket' => 'Enveloppe rouge',
 			'common.transfer' => 'Transfert',
 			'common.withdraw' => 'Retrait',
-			'common.redPacketSend' => 'Envoyer une enveloppe',
 			_ => null,
 		} ?? switch (path) {
+			'common.redPacketSend' => 'Envoyer une enveloppe',
 			'common.redPacketDetail' => 'Détails de l\'enveloppe',
 			'common.transferSend' => 'Démarrer un transfert',
 			'common.greetingDefault' => 'Bonne année',
@@ -6221,9 +6223,9 @@ extension on TranslationsFrFr {
 			'group.enterSameGroup' => 'Entrer dans le même groupe que les amis à proximité',
 			'group.enterTheGroup' => 'Rejoindre ce groupe',
 			'group.groupAlias' => 'Mon surnom dans ce groupe',
-			'group.groupAlbum' => 'Album de groupe',
 			_ => null,
 		} ?? switch (path) {
+			'group.groupAlbum' => 'Album de groupe',
 			'group.groupDissolve' => 'Dissoudre le groupe',
 			'group.groupLeave' => 'Quitter le groupe',
 			'group.groupMembers' => 'Membres du groupe',
@@ -6735,9 +6737,9 @@ extension on TranslationsFrFr {
 			'organization.invitations.acceptNotice' => 'Touchez une invitation pour l\'accepter directement — aucun jeton requis ;\naprès acceptation, l\'appartenance fait foi côté serveur.',
 			'organization.invitations.revokeAction' => 'Révoquer',
 			'organization.invitations.acceptAction' => 'Accepter l\'invitation',
-			'organization.invitations.rejectAction' => 'Refuser',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.rejectAction' => 'Refuser',
 			'organization.departments.title' => 'Gestion des services',
 			'organization.departments.statusLine' => ({required Object status}) => 'Statut : ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Membre ${userId}',
@@ -7249,9 +7251,9 @@ extension on TranslationsFrFr {
 			'talkRecord.filterOwned' => 'Créées par moi',
 			'talkRecord.filterShared' => 'Partagées avec moi',
 			'talkRecord.grantEditCandidateEmpty' => 'Aucun candidat autorisable',
-			'talkRecord.grantEditCandidateSearchHint' => 'Rechercher un nom ou un compte',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditCandidateSearchHint' => 'Rechercher un nom ou un compte',
 			'talkRecord.grantEditCandidateSection' => 'Choisir la personne à autoriser',
 			'talkRecord.grantEditCandidatesUnavailable' => 'L\'annuaire des candidats est momentanément indisponible ; réessayez plus tard.',
 			'talkRecord.grantEditConflict' => 'Les autorisations ont été modifiées par d\'autres ; revenez, actualisez la liste puis réessayez. Vos réglages sont conservés.',

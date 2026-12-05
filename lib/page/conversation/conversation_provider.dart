@@ -32,7 +32,9 @@ import 'conversation_state.dart';
 export 'conversation_state.dart';
 
 part 'conversation_provider.g.dart';
+part 'conversation_authority_preview.dart';
 part 'conversation_projection.dart';
+part 'conversation_image_preview.dart';
 
 // Riverpod Notifier for Conversation Logic
 @riverpod
@@ -91,6 +93,7 @@ class ConversationNotifier extends _$ConversationNotifier {
 
   // Derived member names are display-only; a persisted snapshot omits them.
   void _carryDerivedTitle(ConversationModel next, ConversationModel? previous) {
+    if (previous != null) next.inheritAcceptedImageTime(previous);
     if (next.type == 'C2G' &&
         next.title.trim().isEmpty &&
         next.computeTitle.trim().isEmpty &&
@@ -519,54 +522,6 @@ class ConversationNotifier extends _$ConversationNotifier {
     }
   }
 
-  int _parseAuthoritativeServerTs(dynamic rawTs) {
-    final ts = parseModelInt(rawTs);
-    if (ts > 0) return ts;
-    return parseModelDateTime(
-      rawTs,
-      defaultValue: DateTime.fromMillisecondsSinceEpoch(0),
-    ).millisecondsSinceEpoch;
-  }
-
-  String _resolveAuthoritativeMsgType(Map<String, dynamic> lastMsg) {
-    final payload =
-        parseModelJsonMap(lastMsg['payload']) ?? <String, dynamic>{};
-    // ⚠️ 不要把 `lastMsg['type']` 加进这条回退链：那是**通道类型**（C2C/C2G），
-    // 不是消息内容类型。原实现末档正是它 —— 一旦 msg_type 缺失（旧消息），
-    // 会话的 msgType 就被写成字面量 `C2G`，渲染层任何类型判断都认不出来。
-    final msgType = parseModelString(
-      lastMsg['msg_type'] ?? payload['msg_type'],
-    );
-    if (msgType.isNotEmpty) return msgType;
-    final text = parseModelString(lastMsg['text'] ?? payload['text']);
-    return text.isNotEmpty ? 'text' : '';
-  }
-
-  String _resolveAuthoritativeSubtitle(
-    Map<String, dynamic> lastMsg,
-    String msgType,
-  ) {
-    final payload =
-        parseModelJsonMap(lastMsg['payload']) ?? <String, dynamic>{};
-    final text = parseModelString(lastMsg['text'] ?? payload['text']);
-    if (text.isNotEmpty) return text;
-    if (msgType == MessageType.text || msgType == MessageType.quote) {
-      return parseModelString(lastMsg['content'] ?? payload['content']);
-    }
-    return '';
-  }
-
-  String _resolveAuthoritativeAvatar(Map<String, dynamic> lastMsg) {
-    final payload =
-        parseModelJsonMap(lastMsg['payload']) ?? <String, dynamic>{};
-    return parseModelString(
-      lastMsg['avatar'] ??
-          lastMsg['from_avatar'] ??
-          payload['avatar'] ??
-          payload['from_avatar'],
-    );
-  }
-
   Future<void> _persistPinnedState(
     ConversationModel conversation,
     bool pinned,
@@ -664,12 +619,18 @@ class ConversationNotifier extends _$ConversationNotifier {
           final lastMsgId = parseModelString(entry['last_msg_id']);
           final lastMsg =
               parseModelJsonMap(entry['last_msg']) ?? <String, dynamic>{};
+          if (type == 'C2C' && _isConversationReadReceipt(lastMsg)) continue;
           final isPinned = parseModelBool(entry['is_pinned']);
-          final msgType = _resolveAuthoritativeMsgType(lastMsg);
+          final existing = await repo.findByPeerId(type, peerId, txn: txn);
+          final sameMessage =
+              lastMsgId.isNotEmpty && lastMsgId == existing?.lastMsgId;
+          final msgType = _resolveAuthoritativeMsgType(
+            lastMsg,
+            direct: type == 'C2C',
+            knownType: sameMessage ? existing?.msgType : null,
+          );
           final subtitle = _resolveAuthoritativeSubtitle(lastMsg, msgType);
           final avatar = _resolveAuthoritativeAvatar(lastMsg);
-
-          final existing = await repo.findByPeerId(type, peerId, txn: txn);
           if (!_isCurrentSession(syncUid, syncGeneration)) {
             throw StateError('Conversation sync session changed');
           }
@@ -701,6 +662,16 @@ class ConversationNotifier extends _$ConversationNotifier {
             lastMsg: mergedSubtitle == null ? const {} : lastMsg,
             terminalHeadId: head.terminalId,
           );
+          if (type == 'C2C' && lastMsgId.isNotEmpty && shouldAdvance) {
+            final authority = parseModelJsonMap(payload['authoritative'])!;
+            _applyDirectPreviewVisibility(
+              authority: authority,
+              headId: lastMsgId,
+              incoming: lastMsg,
+              mergedSubtitle: mergedSubtitle,
+            );
+            payload['authoritative'] = authority;
+          }
           if (existing == null) {
             if (!canApplyVisibility()) continue;
             final created = ConversationModel(
@@ -735,11 +706,17 @@ class ConversationNotifier extends _$ConversationNotifier {
             data[ConversationRepo.subtitle] = mergedSubtitle ?? '';
           }
           if (shouldAdvance) {
-            data[ConversationRepo.lastTime] = serverTs;
+            if (!(type == 'C2C' &&
+                    sameMessage &&
+                    _isImagePreviewType(msgType)) ||
+                existing.lastTime <= 0) {
+              data[ConversationRepo.lastTime] = serverTs;
+            }
             if (lastMsgId.isNotEmpty) {
               data[ConversationRepo.lastMsgId] = lastMsgId;
             }
-            if (msgType.isNotEmpty) {
+            if (msgType.isNotEmpty &&
+                (mergedSubtitle != null || !_isImagePreviewType(msgType))) {
               data[ConversationRepo.msgType] = msgType;
             }
             if (existing.avatar.isEmpty && avatar.isNotEmpty) {
@@ -1046,6 +1023,7 @@ class ConversationNotifier extends _$ConversationNotifier {
         if (lastMsg == null) continue;
 
         if (!isBurnExpiredPayload(lastMsg.payloadMap)) {
+          conversations[i] = await _reconcileDirectImagePreview(cm, lastMsg);
           continue;
         }
 

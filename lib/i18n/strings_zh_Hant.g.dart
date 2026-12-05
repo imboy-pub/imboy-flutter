@@ -201,6 +201,7 @@ class Translations$account$zh_Hant extends Translations$account$zh_CN {
 	@override String get loginHistoryCleanupBusy => '請先登出目前帳號，並等待登入或清理作業結束後重試。';
 	@override String get loginHistorySharedData => '此帳號與其他登入環境共用本機資料，暫時無法單獨清理。';
 	@override String get loginHistoryOwnershipUnavailable => '此裝置有無法確認帳號歸屬的舊版共用資料，本次未清理。為避免影響其他帳號，請先處理舊資料後重試。';
+	@override String get switchAccount => '切換帳號';
 }
 
 // Path: agent
@@ -4291,6 +4292,7 @@ extension on TranslationsZhHant {
 			'account.loginHistoryCleanupBusy' => '請先登出目前帳號，並等待登入或清理作業結束後重試。',
 			'account.loginHistorySharedData' => '此帳號與其他登入環境共用本機資料，暫時無法單獨清理。',
 			'account.loginHistoryOwnershipUnavailable' => '此裝置有無法確認帳號歸屬的舊版共用資料，本次未清理。為避免影響其他帳號，請先處理舊資料後重試。',
+			'account.switchAccount' => '切換帳號',
 			'agent.plazaTitle' => 'AI 助手廣場',
 			'agent.transparencyBanner' => '這裡的成員都是 AI 助手，身分會明確標註；加密聊天裡，只有真人。',
 			'agent.searchHint' => '搜尋助手',
@@ -4676,9 +4678,9 @@ extension on TranslationsZhHant {
 			'chat.groupFileUnnamed' => '未命名檔案',
 			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}暫無檔案',
 			'chat.groupFileEmpty' => '暫無群檔案',
-			'chat.groupFileCategoryDoc' => '文件',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryDoc' => '文件',
 			'chat.groupFileCategoryImage' => '圖片',
 			'chat.groupFileCategoryVideo' => '影片',
 			'chat.groupFileCategoryAudio' => '音訊',
@@ -5190,9 +5192,9 @@ extension on TranslationsZhHant {
 			'common.tipConnectDesc' => '無網路',
 			'common.tipConnectDescWithParen' => ({required Object param}) => '（${param}）',
 			'common.tipDeleteContact' => ({required Object param}) => '將聯絡人「${param}」刪除，同時刪除與該聯絡人的聊天記錄',
-			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => '佔裝置 ${param1}% 儲存空間（${param2}）',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => '佔裝置 ${param1}% 儲存空間（${param2}）',
 			'common.tipDraft' => '草稿內容',
 			'common.tipFailed' => '操作失敗！',
 			'common.tipSuccess' => '操作已完成！',
@@ -5704,9 +5706,9 @@ extension on TranslationsZhHant {
 			'common.imageLoadFailed' => '載入失敗',
 			'common.loadFailedWithError' => ({required Object error}) => '載入失敗: ${error}',
 			'common.webAudioNotSupported' => 'Web 平臺暫不支援語音訊息播放',
-			'common.e2eeKeyRecreationFailed' => ({required Object error}) => '金鑰建立失敗: ${error}',
 			_ => null,
 		} ?? switch (path) {
+			'common.e2eeKeyRecreationFailed' => ({required Object error}) => '金鑰建立失敗: ${error}',
 			'common.redPacket' => '紅包',
 			'common.transfer' => '轉賬',
 			'common.withdraw' => '提現',
@@ -6218,9 +6220,9 @@ extension on TranslationsZhHant {
 			'group.enterSameGroup' => '與身邊的朋友進入同一個群組聊天',
 			'group.enterTheGroup' => '進入該群組',
 			'group.groupAlias' => '我在本群組的暱稱',
-			'group.groupAlbum' => '群相簿',
 			_ => null,
 		} ?? switch (path) {
+			'group.groupAlbum' => '群相簿',
 			'group.groupDissolve' => '解散群組',
 			'group.groupLeave' => '退出群組',
 			'group.groupMembers' => '群組成員',
@@ -6732,9 +6734,9 @@ extension on TranslationsZhHant {
 			'organization.invitations.acceptNotice' => '點擊邀請即可直接接受（無需令牌）；\n接受成功後成員資格以伺服器為準。',
 			'organization.invitations.revokeAction' => '撤銷',
 			'organization.invitations.acceptAction' => '接受邀請',
-			'organization.invitations.rejectAction' => '拒絕',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.rejectAction' => '拒絕',
 			'organization.departments.title' => '部門管理',
 			'organization.departments.statusLine' => ({required Object status}) => '狀態：${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => '成員 ${userId}',
@@ -7246,9 +7248,9 @@ extension on TranslationsZhHant {
 			'talkRecord.filterOwned' => '我建立',
 			'talkRecord.filterShared' => '共享給我',
 			'talkRecord.grantEditCandidateEmpty' => '沒有可授權的候選人',
-			'talkRecord.grantEditCandidateSearchHint' => '搜尋姓名或帳號',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditCandidateSearchHint' => '搜尋姓名或帳號',
 			'talkRecord.grantEditCandidateSection' => '選擇要授權的人',
 			'talkRecord.grantEditCandidatesUnavailable' => '候選目錄暫不可用，請稍後重試。',
 			'talkRecord.grantEditConflict' => '授權已被他人更新，請返回重新整理名單後重試；你的設定已保留。',

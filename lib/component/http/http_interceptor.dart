@@ -47,10 +47,20 @@ class IMBoyInterceptor extends Interceptor {
     // 端点（本地 LAN IP / 生产 endpoint），**不等于** publicBaseUrl，故 isPublicStorageRequest
     // 漏判 → 须按签名参数单独跳过。否则 authorization 头会让 nginx 把 presigned 请求
     // 误路由到 S3 API(3900)，Garage 把 JWT 当 SigV4 → 400 错误体（聊天附件无法加载）。
+    final account = UserRepoLocal.to;
+    if (!kIsWeb && account.currentUid.isEmpty) {
+      options.headers.removeWhere(
+        (key, _) =>
+            key.toLowerCase() == Keys.tokenKey.toLowerCase() ||
+            key.toLowerCase() == Keys.refreshTokenKey.toLowerCase(),
+      );
+      return super.onRequest(options, handler);
+    }
     final bool isPresigned = isPresignedRequest(options.uri);
     if (!isPublicStorageRequest(options.uri, Env.publicBaseUrl) &&
-        !isPresigned) {
-      String tk = await UserRepoLocal.to.accessToken;
+        !isPresigned &&
+        !account.isSwitchingEnvironment) {
+      String tk = await account.accessToken;
       if (strNoEmpty(tk)) {
         options.headers[Keys.tokenKey] = tk;
       }

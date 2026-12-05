@@ -2,8 +2,8 @@
 ///
 /// 企业 content 端点只签发 `{url (S3 presigned GET), expires_at, sha256,
 /// size, content_type}`；字节一律无凭据直取（不发 JWT/Cookie）；
-/// 完整性锚定服务端 sha256+size；任意 S3 4xx（含 Garage 过期 400 "Date
-/// is too old"）→ 重新 mint 一次（服务端重验 ACL）。
+/// 完整性锚定服务端 sha256+size；可恢复的 S3 GET 4xx（含 Garage 过期 400
+/// "Date is too old"）→ 重新 mint 一次；404 对象不存在不重签。
 library;
 
 import 'dart:convert';
@@ -34,10 +34,12 @@ const String presignedUrl =
     '&X-Amz-Signature=cafe01';
 
 class _GrantAdapter implements HttpClientAdapter {
-  _GrantAdapter(this.payloads);
+  _GrantAdapter(this.payloads, {this.status = 200});
 
   /// 每次 mint 的响应载荷（依次弹出；最后一个重复使用）。
   final List<Map<String, dynamic>?> payloads;
+  final int status;
+  final requests = <RequestOptions>[];
   int grantCalls = 0;
 
   @override
@@ -47,14 +49,16 @@ class _GrantAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     grantCalls++;
+    requests.add(options);
     final payload = payloads.length > grantCalls - 1
         ? payloads[grantCalls - 1]
         : payloads.last;
     return ResponseBody.fromString(
-      jsonEncode(<String, dynamic>{'code': 0, 'payload': payload}),
-      200,
+      status == 302 ? '' : jsonEncode({'code': 0, 'payload': payload}),
+      status,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
+        if (status == 302) 'location': [presignedUrl],
       },
     );
   }
@@ -97,6 +101,7 @@ Map<String, dynamic> grantPayload(List<int> bytes) => <String, dynamic>{
   'url': presignedUrl,
   'expires_at': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60,
   'method': 'GET',
+  'asset_id': assetId,
   'sha256': sha256.convert(bytes).toString(),
   'size': bytes.length,
   'content_type': 'application/octet-stream',
@@ -159,6 +164,14 @@ void main() {
     );
     // 签发载荷经 JWT 链（BEAM 侧），一次 mint。
     expect(grant.grantCalls, 1);
+    final mintRequest = grant.requests.single;
+    expect(mintRequest.uri.queryParameters, {
+      'workspace_id': wsId,
+      'delivery': 'direct',
+    });
+    expect(mintRequest.followRedirects, isFalse);
+    expect(mintRequest.maxRedirects, 0);
+    expect(mintRequest.headers['authorization'], isNotEmpty);
     // 字节直取：无凭据（credentials omit，合同 B01 §3）。
     expect(s3.fetches, 1);
     final request = s3.requests.single;
@@ -190,12 +203,27 @@ void main() {
         assetId,
         workspaceId: wsId,
       );
-      // GAP-1：任意 4xx = URL 失效 → 立即重新 mint（共 2 次）→ 第二次成功。
+      // GAP-1：Garage 400 属于签名失效 → 重新 mint 一次（共 2 次）→ 第二次成功。
       expect(grant.grantCalls, 2);
       expect(s3.fetches, 2);
       expect(content.bytes, bytes);
     },
   );
+
+  test('S3 404 means object missing and does not re-mint', () async {
+    final grant = _GrantAdapter([
+      grantPayload([1]),
+    ]);
+    final s3 = _S3Adapter([404], <int>[]);
+    HttpClient.adapterForTest = grant;
+    S3DirectHttp.adapterOverride = s3;
+    await expectLater(
+      CsApi().fetchAssetContent(orgId, assetId, workspaceId: wsId),
+      throwsA(isA<EnterpriseApiException>().having((e) => e.code, 'code', 404)),
+    );
+    expect(grant.grantCalls, 1);
+    expect(s3.fetches, 1);
+  });
 
   test(
     'persistent 4xx after re-mint surfaces the enterprise error contract',
@@ -218,6 +246,44 @@ void main() {
       expect(s3.fetches, 2);
     },
   );
+
+  test(
+    'legacy redirect is never followed by the authenticated request',
+    () async {
+      final grant = _GrantAdapter([null], status: 302);
+      final s3 = _S3Adapter([200], [1]);
+      HttpClient.adapterForTest = grant;
+      S3DirectHttp.adapterOverride = s3;
+      await expectLater(
+        CsApi().fetchAssetContent(orgId, assetId, workspaceId: wsId),
+        throwsA(isA<EnterpriseApiException>()),
+      );
+      expect(grant.requests.single.followRedirects, isFalse);
+      expect(s3.fetches, 0);
+    },
+  );
+
+  test('wrong asset, method, or expiry cannot trigger a download', () async {
+    final s3 = _S3Adapter([200], [1]);
+    S3DirectHttp.adapterOverride = s3;
+    for (final invalid in [
+      {'asset_id': '7266418340025468951'},
+      {'method': 'PUT'},
+      {'expires_at': 0},
+    ]) {
+      HttpClient.adapterForTest = _GrantAdapter([
+        {
+          ...grantPayload([1]),
+          ...invalid,
+        },
+      ]);
+      await expectLater(
+        CsApi().fetchAssetContent(orgId, assetId, workspaceId: wsId),
+        throwsA(isA<EnterpriseApiException>()),
+      );
+    }
+    expect(s3.fetches, 0);
+  });
 
   test('sha256 mismatch refuses integrity regardless of transport', () async {
     final grant = _GrantAdapter([

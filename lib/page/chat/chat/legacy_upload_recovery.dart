@@ -32,6 +32,7 @@ enum LegacyUploadRecoveryKind {
   groupChat,
   channel,
   moment,
+  profile,
   unknown,
 }
 
@@ -87,7 +88,14 @@ LegacyUploadRecoveryEntry legacyUploadRecoveryEntryFor(
         ? task.anchorMsgId!
         : intent?['message_id']?.toString() ?? '';
     final query = <String, String>{'type': chatType.toUpperCase()};
-    if (messageId.isNotEmpty) query['msg_id'] = messageId;
+    final requiresConfirmation = task.hasVerifiedChatRecoveryIdentity;
+    if (requiresConfirmation) {
+      if (task.stage != AttachmentUploadStage.abandoned) {
+        query['upload_recovery_task'] = task.id;
+      }
+    } else if (messageId.isNotEmpty) {
+      query['msg_id'] = messageId;
+    }
     final queryString = Uri(queryParameters: query).query;
     return LegacyUploadRecoveryEntry(
       task: task,
@@ -144,6 +152,32 @@ LegacyUploadRecoveryEntry legacyUploadRecoveryEntryFor(
     );
   }
 
+  final profileSurface = AttachmentRecoveryOrigin.decode(task.recoveryOrigin)
+      ?.surface;
+  if (task.scope == 'public' &&
+      task.scopeRef == null &&
+      task.businessIntent == null &&
+      profileSurface?.profileField != null) {
+    final canResume =
+        task.stage != AttachmentUploadStage.abandoned &&
+        !isAttachmentRecoveryDispatching(task.lastError);
+    final query = Uri(
+      queryParameters: {
+        'upload_recovery_task': task.id,
+        'upload_recovery_surface': profileSurface!.name,
+      },
+    ).query;
+    return LegacyUploadRecoveryEntry(
+      task: task,
+      kind: LegacyUploadRecoveryKind.profile,
+      title: profileSurface == AttachmentRecoverySurface.profileAvatar
+          ? t.account.avatar
+          : t.common.personalBackground,
+      route: canResume
+          ? '/personal_info/profile?$query'
+          : '/personal_info/profile',
+    );
+  }
   return LegacyUploadRecoveryEntry(
     task: task,
     kind: LegacyUploadRecoveryKind.unknown,
@@ -267,7 +301,8 @@ Future<bool> showLegacyUploadRecoveryInbox(
                       when entry.task.stage ==
                               AttachmentUploadStage.abandoned &&
                           (entry.kind == LegacyUploadRecoveryKind.channel ||
-                              entry.kind == LegacyUploadRecoveryKind.moment) =>
+                              entry.kind == LegacyUploadRecoveryKind.moment ||
+                              entry.kind == LegacyUploadRecoveryKind.profile) =>
                     t.common.attachmentRecoveryReselect,
                   _ => stamp,
                 };
@@ -357,3 +392,27 @@ Future<void> showLegacyUploadRecovery(
     if (context.mounted) AppLoading.showError(t.common.uploadFailed);
   }
 }
+
+Future<bool> confirmChatAttachmentAction(
+  BuildContext context,
+  String label,
+  String name,
+) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(label),
+        content: Text(name),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(context.t.common.buttonCancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(label),
+          ),
+        ],
+      ),
+    ) ??
+    false;

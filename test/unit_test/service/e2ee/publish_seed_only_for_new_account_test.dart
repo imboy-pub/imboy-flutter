@@ -1,7 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imboy/config/const.dart' show Keys;
+import 'package:imboy/config/init.dart' as app;
 import 'package:imboy/service/olm_session_service.dart';
+import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/api/olm_api.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../vodozemac_native_lib.dart';
 
@@ -31,10 +35,16 @@ import '../../vodozemac_native_lib.dart';
 /// 不是内部函数的返回值。
 
 class _FakeOlmApi extends OlmApi {
-  _FakeOlmApi({required this.countResult, this.beforeIdentityReport});
+  _FakeOlmApi({
+    required this.countResult,
+    this.beforeIdentityReport,
+    this.acceptIdentity = true,
+  });
 
   final int? countResult;
   final void Function()? beforeIdentityReport;
+  final bool acceptIdentity;
+  String? reportedCurve;
   int reportPrekeysCalls = 0;
   int reportIdentityCalls = 0;
   int countCalls = 0;
@@ -49,7 +59,8 @@ class _FakeOlmApi extends OlmApi {
   }) async {
     beforeIdentityReport?.call();
     reportIdentityCalls++;
-    return true;
+    reportedCurve = curve25519Key;
+    return acceptIdentity;
   }
 
   @override
@@ -89,6 +100,10 @@ void main() {
   var rejectedAccountWrites = 0;
 
   setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await StorageService.init();
+    await StorageService.to.setString(Keys.currentUid, '100');
+    app.deviceId = 'test-device';
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(storageChannel, (call) async {
           switch (call.method) {
@@ -165,9 +180,8 @@ void main() {
 
   test('从 pickle 载入 + 池健康 → 不得重发 OTK', () async {
     // 第一次：新建并持久化
-    await OlmSessionService.to.publishIdentityAndPrekeys(
-      api: _FakeOlmApi(countResult: 50),
-    );
+    final original = _FakeOlmApi(countResult: 50);
+    await OlmSessionService.to.publishIdentityAndPrekeys(api: original);
     // 清掉内存缓存，使下次走 pickle 载入路径
     OlmSessionService.to.debugResetAccountCache();
 
@@ -175,6 +189,7 @@ void main() {
     await OlmSessionService.to.publishIdentityAndPrekeys(api: api);
 
     expect(api.reportIdentityCalls, 1, reason: '身份仍应上报（幂等 upsert）');
+    expect(api.reportedCurve, original.reportedCurve);
     expect(api.countCalls, 1, reason: '载入账号必须去查真实余量');
     expect(
       api.reportPrekeysCalls,
@@ -183,6 +198,17 @@ void main() {
           'report_one_time_keys 是全量替换式；'
           '池健康仍重发 = 每次登录把整个池推倒重建',
     );
+  });
+
+  test('rejected identity cannot publish prekeys', () async {
+    final api = _FakeOlmApi(countResult: 50, acceptIdentity: false);
+    final service = OlmSessionService.to;
+    await expectLater(
+      service.publishIdentityAndPrekeys(api: api),
+      throwsA(isA<OlmOutboundIdentityException>()),
+    );
+    expect(api.reportIdentityCalls, 1);
+    expect(api.reportPrekeysCalls, 0);
   });
 
   test('正向可用性：载入账号但池见底 → 仍必须补传', () async {

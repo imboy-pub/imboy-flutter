@@ -15,12 +15,14 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_chat_core/flutter_chat_core.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/page/chat/chat/attachment_handler.dart';
 import 'package:imboy/service/e2ee/ai_plaintext_gate.dart';
 import 'package:imboy/service/e2ee/attachment_binding.dart';
 import 'package:imboy/service/e2ee/attachment_seal_policy.dart';
 import 'package:imboy/service/e2ee/policy_gate.dart';
+import 'package:imboy/service/e2ee/outbound_encryption_policy.dart';
 import 'package:imboy/service/encryption_mode.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/store/api/attachment_api.dart';
@@ -28,6 +30,8 @@ import 'package:imboy/utils/conversation_uk3_generator.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:wechat_assets_picker/wechat_assets_picker.dart'
     show AssetEntity;
+
+part 'attachment_seal_optional_group_cases.dart';
 
 ChatAttachmentHandler _handler({
   required String type,
@@ -64,6 +68,8 @@ AttachmentSealRequest? _build({
 );
 
 void main() {
+  _registerOptionalGroupAttachmentTests();
+
   test('群聊上传的 8 个生产入口复用同一 messageId 作为 anchor 与最终消息 ID', () {
     final source = File('lib/page/chat/chat/attachment_handler.dart')
         .readAsStringSync();

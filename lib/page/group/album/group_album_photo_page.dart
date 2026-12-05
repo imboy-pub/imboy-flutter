@@ -13,6 +13,7 @@ import 'package:imboy/component/ui/common_bar.dart';
 import 'package:imboy/component/ui/nodata_view.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/group/group_role_rules.dart' show isGroupAdmin;
+import 'package:imboy/service/assets.dart';
 import 'package:imboy/service/group_album_service.dart';
 import 'package:imboy/store/repository/group_member_repo_sqlite.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
@@ -571,8 +572,19 @@ class _GroupAlbumPhotoPageState extends ConsumerState<GroupAlbumPhotoPage> {
 
   String _resolvePhotoUrl(Map<String, dynamic> photo) {
     final thumbnail = photo['thumbnail_url']?.toString().trim() ?? '';
-    if (thumbnail.isNotEmpty) return thumbnail;
     final photoUrl = photo['photo_url']?.toString().trim() ?? '';
+    final photoKey = photo['photo_object_key']?.toString().trim() ?? '';
+    // A signed physical URL is not a stable attachment reference.
+    if ((thumbnail.isEmpty || thumbnail == photoUrl) &&
+        AssetsService.isObjectKey(photoKey)) {
+      return photoKey;
+    }
+    // Older album rows store a marker rather than an independent thumbnail.
+    if (thumbnail.isNotEmpty &&
+        !(thumbnail == '$photoUrl?thumbnail=1' &&
+            AssetsService.isObjectKey(photoUrl))) {
+      return thumbnail;
+    }
     if (photoUrl.isNotEmpty) return photoUrl;
     final url = photo['url']?.toString().trim() ?? '';
     if (url.isNotEmpty) return url;

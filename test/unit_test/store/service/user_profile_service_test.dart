@@ -8,6 +8,8 @@ import 'package:imboy/store/model/user_model.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/store/service/user_profile_service.dart';
 
+part 'user_profile_media_recovery_cases.dart';
+
 /// UserProfileService.updateField 单元测试
 ///
 /// 统一 PersonalInfoPage 与 ProfilePage 重复的「PUT 更新字段 + 同步本地缓存」逻辑，
@@ -16,6 +18,8 @@ import 'package:imboy/store/service/user_profile_service.dart';
 /// FL-09：账号保存围栏（切账号迟到/持久写失败/legacy冲突/稳定路径身份）
 /// 与 geo_regions 结构化地区身份（regionSelection 协议）。
 void main() {
+  _profileMediaRecoveryCases();
+
   group('Web settings own projection', () {
     for (final value in [false, 0, 'false', '0', 'no', 'off', ' FALSE ']) {
       test('legacy explicit visibility false remains false: $value', () {

@@ -103,3 +103,9 @@ bool isTransientSessionFailure(Object e) {
   }
   return false;
 }
+
+/// The current local Olm identity is unavailable or lacks server acceptance.
+/// No encrypted message or group key may be sent with this identity.
+class OlmOutboundIdentityException implements Exception {
+  const OlmOutboundIdentityException();
+}

@@ -148,7 +148,26 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
     super.initState();
     _drafts = AccountDraftStore.capture('channel-compose', widget.channelId);
     _contentFocusNode.addListener(_onContentFocusChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _restoreDraft());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _restoreDraft();
+      if (!mounted ||
+          !_sessionCurrent ||
+          GoRouter.maybeOf(context) == null ||
+          ModalRoute.of(context)?.settings is! Page) {
+        return;
+      }
+      final task = GoRouterState.of(context)
+          .uri
+          .queryParameters['upload_recovery_task'];
+      if (task == null || task.isEmpty) return;
+      final detail = ref.read(channelDetailProvider);
+      final notifier = ref.read(channelDetailProvider.notifier);
+      final target = widget.channelId;
+      if (channelTargetId(detail.channel, target) == null &&
+          !(detail.isLoading && notifier.requestedChannelId == target)) {
+        unawaited(notifier.loadChannel(target));
+      }
+    });
   }
 
   @override
@@ -204,19 +223,18 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
   void _persistDraftOnExit() {
     // 发布后 controller 仍有文本；退出时不能把已清除的草稿写回来。
     if (_published) return;
+    unawaited(_persistDraft());
+  }
+
+  Future<void> _persistDraft() {
     final title = _titleController.text.trim();
     final body = _contentController.text.trim();
-    if (title.isEmpty && body.isEmpty) {
-      unawaited(_drafts.clear());
-      return;
-    }
+    if (title.isEmpty && body.isEmpty) return _drafts.clear();
     // ponytail: 图片本地路径不持久化（重启后 File 可能失效），草稿只存文字类字段
     // + 封面在当前已选图中的索引占位（重开撰写页图片需重选）。不做多草稿箱（二期可选）。
     final coverIndex = _coverAsset == null ? -1 : _images.indexOf(_coverAsset!);
-    unawaited(
-      _drafts.save(
-        jsonEncode({'title': title, 'body': body, 'coverIndex': coverIndex}),
-      ),
+    return _drafts.save(
+      jsonEncode({'title': title, 'body': body, 'coverIndex': coverIndex}),
     );
   }
 
@@ -390,6 +408,17 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
     setState(() => _isPublishing = true);
     final t = context.t;
     try {
+      if (_images.isNotEmpty) {
+        try {
+          await _persistDraft();
+        } on Object {
+          if (mounted && _sessionCurrent) {
+            AppLoading.showError(t.channel.publishFailed);
+          }
+          return;
+        }
+        if (!mounted || !_sessionCurrent) return;
+      }
       final images = await _uploadAllImages(t);
       // 上传失败：保留已选图供用户重试（再次点发布），不落库半成品。
       if (images == null) return;
@@ -621,10 +650,8 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
   @override
   Widget build(BuildContext context) {
     final t = context.t;
-    final target = channelTargetId(
-      ref.watch(channelDetailProvider).channel,
-      widget.channelId,
-    );
+    final channel = ref.watch(channelDetailProvider).channel;
+    final target = channelTargetId(channel, widget.channelId);
     final canPublish =
         _hasContent && !_isPublishing && target != null && _sessionCurrent;
 
@@ -720,11 +747,10 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
                     AppSpacing.verticalRegular,
                     BusinessAttachmentRecoveryButton(
                       surface: AttachmentRecoverySurface.channelCompose,
-                      scopeRef: channelTargetId(
-                        ref.watch(channelDetailProvider).channel,
-                        widget.channelId,
-                      ),
+                      scopeRef: target,
                       enabled:
+                          target != null &&
+                          channel?.canPublish == true &&
                           !_isPublishing &&
                           _sessionCurrent &&
                           _images.length < _maxImages,

@@ -128,3 +128,4 @@ loginHistoryIdentityUnavailable: "Accedi una volta a questo account, poi esci e 
 loginHistoryCleanupBusy: "Esci dall’account attuale e attendi la fine di eventuali operazioni di accesso o pulizia, poi riprova."
 loginHistorySharedData: "Questo account condivide dati locali con un altro ambiente di accesso e al momento non può essere ripulito separatamente."
 loginHistoryOwnershipUnavailable: "Questo dispositivo contiene vecchi dati condivisi che non possono essere associati con certezza a un account. Nessun dato è stato cancellato. Per non compromettere altri account, risolvi prima la situazione dei vecchi dati e riprova."
+switchAccount: "Cambia account"

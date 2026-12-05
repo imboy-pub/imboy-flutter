@@ -40,7 +40,7 @@ void main() {
     'baselineKey': const {'prefix': 'safety_number_devset_'},
     'kE2eeBackupPassphraseSecureKey': const {'prefix': 'e2ee_'},
     // ── 常量（定义处值见各 service）──
-    '_accountPickleStorageKey': const {'prefix': 'olm_'},
+    'olmAccountPickleStorageKey': const {'prefix': 'olm_'},
     '_lastFallbackRotationKey': const {'prefix': 'olm_'},
     '_sessionInvalidatedKey(owner': const {'prefix': 'olm_'},
     'markerKey': const {'prefix': 'olm_'},
@@ -49,6 +49,10 @@ void main() {
     '_storageKey(ref': const {'prefix': 'utk_'},
     // E2EE 收藏 CK 版本链（CollectKeychain，PLAN 2026-10-24 §6）
     '_kCollectKeychainStorageKey': const {'prefix': 'collect_ck_'},
+    // 跨账号切换停靠清单 marker（AccountSwitchRecovery，INT-04；
+    // manifestKey(owner.uid) => account_switch_v1:<digest 哈希>）。
+    // 按 owner 定向清理，不进全局 purgeAll 前缀集（避免跨号误删）。
+    'manifestKey(owner.uid': const {'exempt': 'account_switch_v1:'},
     '_tokenKey': const {'exempt': 'secure_token'},
     '_refreshTokenKey': const {'exempt': 'secure_refresh_token'},
     'oaLoginAttemptKey': const {'exempt': 'oa_inbound_login_attempt'},

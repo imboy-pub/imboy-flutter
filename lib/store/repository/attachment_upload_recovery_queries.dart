@@ -11,7 +11,16 @@ extension _AttachmentUploadRecoveryQueries on AttachmentUploadTaskRepo {
       where:
           'user_id = ? AND ((stage IN (?, ?, ?, ?) AND '
           '(recovery_origin IS NOT NULL OR last_error IN (?, ?, ?, ?, ?, ?))) '
-          'OR (stage = ? AND (last_error IN (?, ?) OR last_error GLOB ?)))',
+          "OR (scope IN ('c2c', 'group') AND recovery_origin IS NULL "
+          "AND stage IN ('pending', 'presigned', 'put_done', 'confirmed') "
+          "AND CASE WHEN json_valid(business_intent) "
+          "THEN json_extract(business_intent, '\$.state') IN "
+          "('uploading', 'outbox_ready', 'dispatch_reserved_v2') "
+          "AND COALESCE(json_extract(business_intent, "
+          "'\$.legacy_direct_send_approved_v1'), 0) != 1 ELSE 0 END) "
+          'OR (stage = ? AND (last_error IN (?, ?) OR last_error GLOB ? OR '
+          '(recovery_origin IN (?, ?) AND CASE WHEN json_valid(business_intent) '
+          "THEN json_extract(business_intent, '\$.state') = 'uploading' ELSE 0 END))))",
       whereArgs: [
         userId,
         AttachmentUploadStage.pending.value,
@@ -28,10 +37,17 @@ extension _AttachmentUploadRecoveryQueries on AttachmentUploadTaskRepo {
         attachmentRecoveryDraft,
         attachmentRecoveryDispatching,
         '$attachmentRecoveryDispatchPrefix*',
+        const AttachmentRecoveryOrigin(AttachmentRecoverySurface.directChat)
+            .encode(),
+        const AttachmentRecoveryOrigin(AttachmentRecoverySurface.groupChat)
+            .encode(),
       ],
       orderBy: 'created_at DESC, rowid DESC',
     );
-    return rows.map(AttachmentUploadTask.fromMap).toList();
+    return rows
+        .map(AttachmentUploadTask.fromMap)
+        .where((row) => !row.hasUnverifiedChatRecoveryIdentity)
+        .toList();
   }
 }
 

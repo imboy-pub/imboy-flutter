@@ -22,6 +22,7 @@ const _webHumanMethods = <String, String>{
   'msg': 'GET',
   'msg/result': 'GET',
   'e2ee/user_keys': 'GET',
+  'e2ee/group_history_grant': 'GET',
   'e2ee/report_device_key': 'POST',
   'e2ee/devices': 'GET',
   'e2ee/olm/identity': 'POST',
@@ -237,10 +238,15 @@ String safeHttpUri(Object uri) {
 
 /// Runs last in the request chain, after asynchronous configuration/signing.
 class HttpRequestGuardInterceptor extends Interceptor {
+  HttpRequestGuardInterceptor({this.requireRequest});
+
+  final void Function(RequestOptions)? requireRequest;
+
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     try {
       requireWebWriter();
+      requireRequest?.call(options);
       final guard = options.extra[httpRequestGuard];
       if (guard != null) (guard as void Function())();
       handler.next(options);

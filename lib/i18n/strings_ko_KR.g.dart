@@ -201,6 +201,7 @@ class _Translations$account$ko_KR extends Translations$account$zh_CN {
 	@override String get loginHistoryCleanupBusy => '현재 계정에서 로그아웃하고 로그인 또는 삭제 작업이 끝난 후 다시 시도하세요.';
 	@override String get loginHistorySharedData => '이 계정은 다른 로그인 환경과 로컬 데이터를 공유하므로 현재 별도로 삭제할 수 없습니다.';
 	@override String get loginHistoryOwnershipUnavailable => '이 기기에 어느 계정의 것인지 확인할 수 없는 이전 버전의 공유 데이터가 있어 데이터를 삭제하지 않았습니다. 다른 계정에 영향을 주지 않도록 이전 데이터를 처리한 후 다시 시도하세요.';
+	@override String get switchAccount => '계정 전환';
 }
 
 // Path: agent
@@ -4291,6 +4292,7 @@ extension on TranslationsKoKr {
 			'account.loginHistoryCleanupBusy' => '현재 계정에서 로그아웃하고 로그인 또는 삭제 작업이 끝난 후 다시 시도하세요.',
 			'account.loginHistorySharedData' => '이 계정은 다른 로그인 환경과 로컬 데이터를 공유하므로 현재 별도로 삭제할 수 없습니다.',
 			'account.loginHistoryOwnershipUnavailable' => '이 기기에 어느 계정의 것인지 확인할 수 없는 이전 버전의 공유 데이터가 있어 데이터를 삭제하지 않았습니다. 다른 계정에 영향을 주지 않도록 이전 데이터를 처리한 후 다시 시도하세요.',
+			'account.switchAccount' => '계정 전환',
 			'agent.plazaTitle' => 'AI 어시스턴트 광장',
 			'agent.transparencyBanner' => '여기 있는 구성원은 모두 AI 어시스턴트이며 신원이 명확히 표시됩니다. 암호화 채팅에는 실제 사람만 있습니다.',
 			'agent.searchHint' => '어시스턴트 검색',
@@ -4676,9 +4678,9 @@ extension on TranslationsKoKr {
 			'chat.groupFileUnnamed' => '이름 없는 파일',
 			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}에 파일이 없습니다',
 			'chat.groupFileEmpty' => '그룹 파일이 없습니다',
-			'chat.groupFileCategoryDoc' => '문서',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryDoc' => '문서',
 			'chat.groupFileCategoryImage' => '이미지',
 			'chat.groupFileCategoryVideo' => '동영상',
 			'chat.groupFileCategoryAudio' => '오디오',
@@ -5190,9 +5192,9 @@ extension on TranslationsKoKr {
 			'common.tipDeleteContact' => ({required Object param}) => '연락처 "${param}"을(를) 삭제하고 해당 연락처의 채팅 기록도 삭제합니다',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => '기기 공간 ${param1}% 사용(${param2})',
 			'common.tipDraft' => '임시 저장',
-			'common.tipFailed' => '작업 실패!',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipFailed' => '작업 실패!',
 			'common.tipSuccess' => '작업 성공!',
 			'common.tipTips' => '팁',
 			'common.titleContact' => '연락처',
@@ -5704,9 +5706,9 @@ extension on TranslationsKoKr {
 			'common.redPacket' => '복주머니',
 			'common.transfer' => '송금',
 			'common.withdraw' => '출금',
-			'common.redPacketSend' => '복주머니 보내기',
 			_ => null,
 		} ?? switch (path) {
+			'common.redPacketSend' => '복주머니 보내기',
 			'common.redPacketDetail' => '복주머니 상세',
 			'common.transferSend' => '송금하기',
 			'common.greetingDefault' => '새해 복 많이 받으세요',
@@ -6218,9 +6220,9 @@ extension on TranslationsKoKr {
 			'group.enterSameGroup' => '주변 친구와 같은 그룹 채팅에 들어가세요',
 			'group.enterTheGroup' => '그룹 입장',
 			'group.groupAlias' => '그룹 내 내 닉네임',
-			'group.groupAlbum' => '그룹 앨범',
 			_ => null,
 		} ?? switch (path) {
+			'group.groupAlbum' => '그룹 앨범',
 			'group.groupDissolve' => '그룹 해체',
 			'group.groupLeave' => '그룹 나가기',
 			'group.groupMembers' => '그룹 구성원',
@@ -6732,9 +6734,9 @@ extension on TranslationsKoKr {
 			'organization.invitations.acceptNotice' => '초대를 탭하면 바로 수락할 수 있습니다(토큰 불필요).\n수락 후 멤버십은 서버 기준을 따릅니다.',
 			'organization.invitations.revokeAction' => '철회',
 			'organization.invitations.acceptAction' => '초대 수락',
-			'organization.invitations.rejectAction' => '거절',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.rejectAction' => '거절',
 			'organization.departments.title' => '부서 관리',
 			'organization.departments.statusLine' => ({required Object status}) => '상태: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => '멤버 ${userId}',
@@ -7246,9 +7248,9 @@ extension on TranslationsKoKr {
 			'talkRecord.filterOwned' => '내가 생성',
 			'talkRecord.filterShared' => '나에게 공유됨',
 			'talkRecord.grantEditCandidateEmpty' => '승인할 수 있는 후보가 없습니다',
-			'talkRecord.grantEditCandidateSearchHint' => '이름 또는 계정 검색',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditCandidateSearchHint' => '이름 또는 계정 검색',
 			'talkRecord.grantEditCandidateSection' => '승인할 사람 선택',
 			'talkRecord.grantEditCandidatesUnavailable' => '후보 디렉터리를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.',
 			'talkRecord.grantEditConflict' => '승인이 다른 사람에 의해 업데이트되었습니다. 돌아가서 명단을 새로고침한 후 재시도해 주세요. 설정은 유지됩니다.',

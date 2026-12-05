@@ -127,3 +127,4 @@ loginHistoryIdentityUnavailable: "請先登入此帳號一次，再登出後重�
 loginHistoryCleanupBusy: "請先登出目前帳號，並等待登入或清理作業結束後重試。"
 loginHistorySharedData: "此帳號與其他登入環境共用本機資料，暫時無法單獨清理。"
 loginHistoryOwnershipUnavailable: "此裝置有無法確認帳號歸屬的舊版共用資料，本次未清理。為避免影響其他帳號，請先處理舊資料後重試。"
+switchAccount: "切換帳號"

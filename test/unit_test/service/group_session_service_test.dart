@@ -1010,6 +1010,13 @@ void main() {
         // 2. 清除合规公钥缓存，且不注入任何合规公钥模拟，从而模拟获取失败/缺失
         ComplianceKeyService.instance.clearCache();
 
+        // INT-02 身份守卫与本用例的合规 fail-closed 断言正交：按本文件
+        // 既有模式注入 debugOlmWrap 跳过真实 Olm 身份/包装路径，让流程
+        // 照常到达 compliance key 缺失爆点（_complianceKeyEntry）。
+        GroupSessionService.to.debugOlmWrap = (did, exportedKey) async =>
+            (type: 0, body: 'olm-for-$did');
+        addTearDown(() => GroupSessionService.to.debugOlmWrap = null);
+
         // 3. 准备基本发送要素并注入本地公钥缓存，绕过 API 接口
         final keyInfo = await _setupDeviceKey();
         final did = keyInfo['device_id'] as String;

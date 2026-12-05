@@ -207,6 +207,14 @@ class E2eeSecretInventory {
     // 上传凭据：per-login 下发，loginAfter → initConfig 每次登录覆盖写；
     // 残留窗口内是旧账号凭据（低危），非 E2EE 会话秘密（C05 矩阵邻接项）
     'upload_key': '附件上传授权凭据，每次登录由 initConfig 重新下发覆盖',
+    // 跨账号切换停靠材料（INT-04）：按 owner 桶存放，注销时由
+    // AccountSwitchRecovery.discard(owner) 定向清理。绝不可进入全局
+    // purgeAll 前缀集——那会跨号删除其他账号的停靠材料，破坏其切回后
+    // 的 E2EE 密钥恢复（UP-08 cold-start 清理用例锁定该不变式）。
+    'account_switch_v1:':
+        'INT-04 停靠清单 marker：由 AccountSwitchRecovery 按 owner.uid 定向清理',
+    'account_switch_keys_v1:':
+        'INT-04 停靠密钥族：由 AccountSwitchRecovery 按 owner.storageDigest 定向清理',
   };
 
   /// C05 secret/data inventory：每类秘密的完整边界矩阵。

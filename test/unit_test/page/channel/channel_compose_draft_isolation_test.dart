@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:imboy/component/ui/app_loading.dart';
+import 'package:imboy/component/upload/business_attachment_recovery_button.dart';
 import 'package:imboy/config/const.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/channel/channel_compose_page.dart';
@@ -49,11 +50,28 @@ class _PendingPublisher extends ChannelDetailNotifier {
   }
 }
 
+class _ColdChannel extends _PendingPublisher {
+  _ColdChannel(this.role);
+  final ChannelUserRole role;
+  final requested = <String>[];
+
+  @override
+  ChannelDetailState build() => const ChannelDetailState();
+
+  @override
+  Future<void> loadChannel(String channelId) async {
+    requested.add(channelId);
+    final detail = super.build();
+    state = detail.copyWith(channel: detail.channel!.copyWith(userRole: role));
+  }
+}
+
 void main() {
   Future<void> mount(
     WidgetTester tester,
     String uid, {
     _PendingPublisher? publisher,
+    String composeLocation = '/compose',
   }) async {
     await tester.pumpWidget(const SizedBox.shrink());
     await StorageService.to.setString(Keys.currentUid, uid);
@@ -81,7 +99,7 @@ void main() {
         ),
       ),
     );
-    router.push<void>('/compose');
+    router.push<void>(composeLocation);
     await tester.pumpAndSettle();
   }
 
@@ -98,6 +116,27 @@ void main() {
 
   setUp(() async => StorageService.to.clear());
   tearDown(() async => StorageService.to.clear());
+
+  for (final role in [ChannelUserRole.creator, ChannelUserRole.none]) {
+    testWidgets('cold recovery loads route channel and checks $role', (
+      tester,
+    ) async {
+      final publisher = _ColdChannel(role);
+      await mount(
+        tester,
+        '1001',
+        publisher: publisher,
+        composeLocation: '/compose?upload_recovery_task=owned-task',
+      );
+      expect(publisher.requested, ['995501']);
+      final button = tester.widget<BusinessAttachmentRecoveryButton>(
+        find.byType(BusinessAttachmentRecoveryButton),
+      );
+      expect(button.scopeRef, '995501');
+      expect(button.enabled, role.canPublish);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   testWidgets('same channel preserves separate account titles and bodies', (
     tester,

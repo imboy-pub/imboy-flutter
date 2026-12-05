@@ -4,6 +4,7 @@ import 'dart:io';
 import 'http_request_policy.dart';
 
 import 'package:dio/dio.dart';
+import 'package:intl/intl.dart';
 import 'package:imboy/component/ui/app_loading.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/config/error_code.dart';
@@ -28,33 +29,49 @@ IMBoyHttpResponse handleResponse(
 
   // 接口调用成功
   if (_isRequestSuccess(response.statusCode)) {
-    return httpTransformer.parse(response, uri);
+    return _withResponseMetadata(
+      response,
+      httpTransformer.parse(response, uri),
+    );
   } else {
     iPrint('HTTP failure ${response.statusCode} ${safeHttpUri(uri)}');
     if (response.toString() == '' || response.data == null) {
       // 当响应体为空时，使用状态码生成错误信息
-      return IMBoyHttpResponse.failure(
-        errMsg: _getErrorMessageForStatusCode(response.statusCode),
-        errCode: response.statusCode,
-        payload: null,
+      return _withResponseMetadata(
+        response,
+        IMBoyHttpResponse.failure(
+          errMsg: _getErrorMessageForStatusCode(response.statusCode),
+          errCode: response.statusCode,
+          payload: null,
+        ),
       );
     }
     // 安全访问响应数据
     final data = response.data;
-    final code = data is Map
-        ? _normalizeErrorCode(data['code'], response.statusCode)
-        : (response.statusCode ?? 1);
-    final msg = data is Map
-        ? '${data['msg'] ?? _getErrorMessageForStatusCode(response.statusCode)}'
-        : _getErrorMessageForStatusCode(response.statusCode);
+    final status = response.statusCode;
+    // Overload status is authoritative even when the envelope uses code 0/1.
+    final code = status == 429 || status == 503
+        ? status
+        : data is Map
+        ? _normalizeErrorCode(data['code'], status)
+        : (status ?? 1);
+    final msg = status == 429 || status == 503
+        ? _getErrorMessageForStatusCode(status)
+        : data is Map
+        ? '${data['msg'] ?? _getErrorMessageForStatusCode(status)}'
+        : _getErrorMessageForStatusCode(status);
     final payload = data is Map ? data['payload'] : null;
 
     // 处理 429 Too Many Requests
     if (int.tryParse('$code') == ErrorCode.TOO_MANY_REQUESTS &&
         response.requestOptions.extra[httpSuppressErrorToast] != true) {
       // 检查 Retry-After header，显示倒计时提示
-      final retryAfter = response.headers.value('retry-after');
-      final retrySeconds = int.tryParse(retryAfter ?? '');
+      final retryAfter = parseRetryAfterMs(
+        response.headers.value('retry-after'),
+      );
+      final retrySeconds = retryAfter == null
+          ? null
+          : (retryAfter / 1000).ceil();
       if (retrySeconds != null && retrySeconds > 0) {
         AppLoading.showError(
           t.common.throttleRetryAfter(seconds: '$retrySeconds'),
@@ -65,17 +82,67 @@ IMBoyHttpResponse handleResponse(
       }
     }
     // 接口调用失败
-    return IMBoyHttpResponse.failure(
-      errMsg: msg,
-      errCode: code,
-      payload: payload,
+    return _withResponseMetadata(
+      response,
+      IMBoyHttpResponse.failure(errMsg: msg, errCode: code, payload: payload),
     );
   }
 }
 
 IMBoyHttpResponse handleException(String uri, Exception exception) {
   var parseException = _parseException(exception);
-  return IMBoyHttpResponse.failureFromError(error: parseException);
+  final result = IMBoyHttpResponse.failureFromError(error: parseException);
+  if (exception is DioException && exception.response != null) {
+    return _withResponseMetadata(exception.response!, result);
+  }
+  return result;
+}
+
+IMBoyHttpResponse _withResponseMetadata(
+  Response<dynamic> response,
+  IMBoyHttpResponse result,
+) {
+  result.httpStatus = response.statusCode;
+  final data = response.data;
+  if (data is Map) {
+    if (data['code'] != null) {
+      result.businessCode = _normalizeErrorCode(data['code'], null);
+    }
+    final meta = data['meta'];
+    if (meta is Map) {
+      result.metadata = Map<String, dynamic>.unmodifiable({
+        for (final entry in meta.entries)
+          if (entry.key is String) entry.key as String: entry.value,
+      });
+    }
+  }
+  final metadataRetry = result.metadata['retry_after_ms'];
+  result.retryAfterMs =
+      parseRetryAfterMs(response.headers.value('retry-after')) ??
+      (metadataRetry is int && metadataRetry >= 0 ? metadataRetry : null);
+  return result;
+}
+
+/// Retry-After supports delta seconds and the standard HTTP date form.
+int? parseRetryAfterMs(String? value, {DateTime? now}) {
+  if (value == null) return null;
+  final trimmed = value.trim();
+  if (RegExp(r'^\d+$').hasMatch(trimmed)) {
+    final seconds = int.tryParse(trimmed);
+    // Keep the resulting integer exact on both Dart VM and Web.
+    if (seconds == null || seconds > 9007199254740) return null;
+    return seconds * 1000;
+  }
+  try {
+    final deadline = DateFormat(
+      "EEE, dd MMM yyyy HH:mm:ss 'GMT'",
+      'en_US',
+    ).parseStrict(trimmed, true);
+    final delay = deadline.difference(now ?? DateTime.now()).inMilliseconds;
+    return delay < 0 ? 0 : delay;
+  } on FormatException {
+    return null;
+  }
 }
 
 int _normalizeErrorCode(dynamic rawCode, int? fallbackStatus) {

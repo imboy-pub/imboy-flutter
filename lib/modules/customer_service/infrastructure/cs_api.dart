@@ -371,12 +371,8 @@ class CsApi extends HttpClient {
     _ensureOk(resp);
   }
 
-  /// Member attachment upload: authenticated presign → bound member PUT → confirm.
-  /// The HTTP producer adds its own API PUT URL to the opaque facade view.
-  /// The PUT uses authorization captured from this authenticated presign instance;
-  /// it never inherits this CsApi instance's stale headers or follows redirects.
-  /// URL/ref/headers remain operation memory only. Missing or unbound targets
-  /// stop before PUT; object-storage producers require a separate trusted origin.
+  /// Business authentication is used for register, status, renew and confirm.
+  /// The storage PUT uses only the headers in the authenticated S3 grant.
   Future<EnterpriseAsset> uploadEnterpriseAsset(
     String orgId, {
     required String workspaceId,
@@ -406,15 +402,9 @@ class CsApi extends HttpClient {
     }
   }
 
-  /// Authorized asset content, V3 direct form (contract B01 §1/§3): the
-  /// enterprise endpoint only issues a short grant — `{url (S3 presigned
-  /// GET), expires_at, sha256, size, content_type}` — and the bytes are
-  /// fetched straight from storage with **no credentials** (no JWT/Cookie;
-  /// `credentials: omit`). Integrity stays anchored on the server sha256 +
-  /// size, recomputed over the downloaded bytes. A 403/410 (expired or
-  /// revoked signature) triggers exactly one re-mint (ACL re-validated
-  /// server side). Workspace is mandatory; errors retain the enterprise
-  /// exception contract. The returned bytes are immutable and contain no URL.
+  /// Read an authorized asset via the negotiated direct-download grant.
+  /// The authenticated request never follows redirects. A credential-free HTTP
+  /// client reads the object, and the returned bytes must match its grant.
   Future<Uint8List> fetchAssetBytes(
     String orgId,
     String assetId, {
@@ -430,7 +420,9 @@ class CsApi extends HttpClient {
     if (workspaceId.isEmpty) {
       throw const EnterpriseApiException(422, 'missing_workspace_id');
     }
-    if (!CsVerifiedAssetContent.isAssetId(assetId)) {
+    if (!CsVerifiedAssetContent.isAssetId(orgId) ||
+        !CsVerifiedAssetContent.isAssetId(assetId) ||
+        !CsVerifiedAssetContent.isAssetId(workspaceId)) {
       throw const EnterpriseApiException(0, 'asset content ID refused');
     }
     for (var attempt = 0; attempt < 2; attempt++) {
@@ -442,12 +434,15 @@ class CsApi extends HttpClient {
           maxBytes: 25 * 1024 * 1024,
         );
       } on S3DirectHttpException catch (e) {
-        // 403/410（签名过期/撤权）→ 重新 mint 一次（服务端重验 ACL）；
-        // 撤权仍拒/其他状态 → 按企业错误合同抛出。
+        // 可恢复的签名失效 4xx（含 Garage 400）→ 重新 mint 一次并重验 ACL；
+        // 404 对象不存在不重签；撤权仍拒/其他状态按企业错误合同抛出。
         if (attempt == 1 || !e.isUrlInvalid) {
           throw _assetDownloadException(e.statusCode);
         }
         continue;
+      } on Exception {
+        // Transport errors can carry request details with the signed URL.
+        throw const EnterpriseApiException(502, 'asset content unavailable');
       }
       if (bytes.length != grant.size) {
         throw const EnterpriseApiException(
@@ -472,8 +467,8 @@ class CsApi extends HttpClient {
     throw const EnterpriseApiException(502, 'asset content unavailable');
   }
 
-  /// 签发载荷获取：GET 企业 content 端点（JWT 鉴权走统一链路），载荷为
-  /// `{url, expires_at, sha256, size, content_type}`（url 必须是 presigned）。
+  /// Opt in to JSON on the authorized content endpoint. Legacy clients retain
+  /// the existing redirect response.
   Future<_CsAssetDirectGrant> _issueAssetDirectGrant(
     String orgId,
     String assetId,
@@ -481,25 +476,24 @@ class CsApi extends HttpClient {
   ) async {
     final resp = await get(
       EnterpriseApi().assetContentPath(orgId, assetId),
-      queryParameters: {'workspace_id': workspaceId},
+      queryParameters: {'workspace_id': workspaceId, 'delivery': 'direct'},
+      options: Options(followRedirects: false, maxRedirects: 0),
     );
-    if (!resp.ok) {
-      throw EnterpriseApiException(
-        resp.code,
-        resp.code == 403 || resp.code == 404 || resp.code == 410
-            ? 'asset content rejected'
-            : resp.msg,
-      );
-    }
+    if (!resp.ok) throw _assetDownloadException(resp.code);
     final payload = resp.payload;
-    if (payload is! Map || payload is! Map<String, dynamic>) {
+    if (payload is! Map<String, dynamic>) {
       throw const EnterpriseApiException(502, 'asset content unavailable');
     }
     final url = payload['url'];
+    final expiresAt = payload['expires_at'];
     final hash = payload['sha256'];
     final size = payload['size'];
     final mime = payload['content_type'];
-    if (url is! String ||
+    if (payload['asset_id']?.toString() != assetId ||
+        payload['method'] != 'GET' ||
+        expiresAt is! int ||
+        expiresAt <= 0 ||
+        url is! String ||
         url.isEmpty ||
         hash is! String ||
         size is! int ||

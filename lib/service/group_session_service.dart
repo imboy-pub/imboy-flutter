@@ -291,20 +291,24 @@ class GroupSessionService {
         outbound.messageCount >= _maxMessagesPerSession ||
         (DateTime.now().millisecondsSinceEpoch - outbound.createdAt) >=
             _maxSessionAgeMs;
-    if (needsRotate) {
+    if (needsRotate &&
+        isGroup &&
+        (outbound == null || !setEquals(outbound.dids, didSet))) {
       // AC-17 C2G 套件门（C07 建议生产接线）：新会话建立或设备集合变化时，
       // 对全量 recipient 设备执行 FixedSuitePolicy(scope:'c2g') 校验，
       // 任一设备不支持 Megolm 套件（旧端仅有 RSA / 能力未知）→ 显式拒发。
       // 消息数/存活时间超限的 rotate 设备集合未变、能力结论不变，不重复查询
       // （与 room key 全量重分发同节奏）。
-      if (isGroup && (outbound == null || !setEquals(outbound.dids, didSet))) {
-        await enforceGroupFanoutSuitePolicy(
-          gid: scopeKey,
-          recipientDidToPem: Map<String, String>.from(didToPem)
-            ..remove(deviceId),
-          didToUid: deviceKeys['didToUid'] ?? const <String, String>{},
-        );
-      }
+      await enforceGroupFanoutSuitePolicy(
+        gid: scopeKey,
+        recipientDidToPem: Map<String, String>.from(didToPem)..remove(deviceId),
+        didToUid: deviceKeys['didToUid'] ?? const <String, String>{},
+      );
+    }
+    if (debugOlmWrap == null) {
+      await OlmSessionService.to.ensureOutboundIdentity();
+    }
+    if (needsRotate) {
       // ponytail: 任何成员/设备集合变化都整体 rotate + 全量重分发；
       // 若 key 消息量成为负担，可对"仅新增设备"改为 exportAt(当前 index) 定向补发
       outbound = await _rotateAndDistribute(
@@ -973,6 +977,8 @@ class GroupSessionService {
       OlmWrapped? wrapped;
       try {
         wrapped = await olmWrap(did, exportedKey);
+      } on OlmOutboundIdentityException {
+        rethrow;
       } on Object catch (e) {
         // Finding 014：异常可能携带 room key 密文/底层 Olm 错误原文，只记类型
         AppLogger.error(

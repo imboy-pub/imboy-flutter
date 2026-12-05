@@ -1,5 +1,6 @@
 import 'package:imboy/component/http/web_control_fetch_adapter.dart';
 import 'package:imboy/component/http/http_request_policy.dart';
+import 'package:imboy/component/http/native_request_http_adapter.dart';
 import 'package:imboy/component/http/web_writer_http_adapter.dart';
 import 'package:imboy/service/web_writer_gate.dart';
 import 'package:dio/dio.dart';
@@ -59,6 +60,9 @@ class UserApi extends HttpClient {
   @visibleForTesting
   static HttpClientAdapter? refreshAdapterForTest;
 
+  @visibleForTesting
+  static Interceptor? refreshInterceptorForTest;
+
   static _TokenRefreshFlight? _refreshFlight;
 
   /// HTTP, WebSocket and resume share one refresh for the same auth session.
@@ -68,7 +72,7 @@ class UserApi extends HttpClient {
     bool checkNewToken = true,
   }) {
     final repo = UserRepoLocal.to;
-    if (repo.isAuthTransitioning) return Future.value('');
+    if (!repo.isLoggedIn || repo.isAuthTransitioning) return Future.value('');
     final session = (
       uid: repo.currentUid,
       generation: repo.sessionGeneration,
@@ -100,7 +104,9 @@ class UserApi extends HttpClient {
     final refreshToken = session.refreshToken;
     bool current() =>
         isWebWriterReady &&
+        repo.isLoggedIn &&
         !repo.isAuthTransitioning &&
+        !repo.isSwitchingEnvironment &&
         repo.currentUid == session.uid &&
         repo.isCurrentSession(generation) &&
         repo.isLoggedIn == session.loggedIn &&
@@ -109,7 +115,7 @@ class UserApi extends HttpClient {
 
     if (!current()) return '';
     if (strEmpty(refreshToken)) {
-      await repo.quitLogin(expectedGeneration: generation);
+      await repo.requireReauthentication(expectedGeneration: generation);
       if (repo.isLoggedOutAfter(generation) &&
           currentEnv == environment &&
           Env().apiBaseUrl == endpoint) {
@@ -136,6 +142,10 @@ class UserApi extends HttpClient {
       if (refreshAdapterForTest != null) {
         dio.httpClientAdapter = refreshAdapterForTest!;
       }
+      if (!kIsWeb) dio.interceptors.add(HttpRequestGuardInterceptor());
+      final testInterceptor = refreshInterceptorForTest;
+      if (testInterceptor != null) dio.interceptors.add(testInterceptor);
+      guardNativeRequestDio(dio);
       guardWebWriterDio(dio);
       guardWebControlDio(dio, apiOrigin: Uri.parse(endpoint));
       final refreshUri = kIsWeb
@@ -149,13 +159,11 @@ class UserApi extends HttpClient {
         refreshUri,
         options: Options(
           headers: headers,
-          extra: kIsWeb
-              ? {
-                  httpRequestGuard: () {
-                    if (!current()) throw StateError('Refresh owner changed');
-                  },
-                }
-              : null,
+          extra: {
+            httpRequestGuard: () {
+              if (!current()) throw StateError('Refresh owner changed');
+            },
+          },
         ),
       );
       if (!current()) return '';
@@ -164,7 +172,11 @@ class UserApi extends HttpClient {
       final newToken = resp.payload?['token'] as String? ?? '';
       if (flight.checkNewToken && strEmpty(newToken)) {
         if (!current()) return '';
-        await repo.quitLogin(expectedGeneration: generation);
+        if (resp.code == ErrorCode.LOGIN_ELSEWHERE) {
+          await repo.quitLogin(expectedGeneration: generation);
+        } else {
+          await repo.requireReauthentication(expectedGeneration: generation);
+        }
         if (repo.isLoggedOutAfter(generation) &&
             currentEnv == environment &&
             Env().apiBaseUrl == endpoint) {

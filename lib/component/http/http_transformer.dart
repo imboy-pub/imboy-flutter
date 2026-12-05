@@ -55,6 +55,7 @@ class DefaultHttpTransformer extends HttpTransformer {
             e.key != 'code' &&
             e.key != 'msg' &&
             e.key != 'sv_ts' &&
+            e.key != 'meta' &&
             e.key != 'payload',
       ),
     );

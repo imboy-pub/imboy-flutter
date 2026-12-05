@@ -36,7 +36,10 @@ void main() {
       EncryptionModeService.debugFetcher = () async {
         attempts++;
         if (attempts == 1) throw StateError('network down');
-        return <String, dynamic>{'e2ee_mode': 'required'};
+        return <String, dynamic>{
+          'e2ee_mode': 'required',
+          'storage_mode': 'secure_e2ee',
+        };
       };
 
       // 启动时那一次拉取失败。
@@ -65,7 +68,10 @@ void main() {
       EncryptionModeService.debugFetcher = () async {
         attempts++;
         if (attempts == 1) throw StateError('policy endpoint 502');
-        return <String, dynamic>{'e2ee_mode': 'optional'};
+        return <String, dynamic>{
+          'e2ee_mode': 'optional',
+          'storage_mode': 'archived',
+        };
       };
 
       await EncryptionModeService.refresh();
@@ -84,7 +90,10 @@ void main() {
       EncryptionModeService.debugFetcher = () async {
         attempts++;
         if (attempts == 1) throw StateError('network down');
-        return <String, dynamic>{'e2ee_mode': 'required'};
+        return <String, dynamic>{
+          'e2ee_mode': 'required',
+          'storage_mode': 'secure_e2ee',
+        };
       };
 
       await EncryptionModeService.refresh();
@@ -158,6 +167,7 @@ void main() {
     test('HTTP 拉取失败不会把已生效的 strict 策略降级为明文', () async {
       EncryptionModeService.debugFetcher = () async => <String, dynamic>{
         'e2ee_mode': 'required',
+        'storage_mode': 'secure_e2ee',
       };
       await EncryptionModeService.refresh();
       expect(EncryptionModeService.isInitialized, isTrue);
@@ -178,7 +188,10 @@ void main() {
       EncryptionModeService.debugFetcher = () async {
         attempts++;
         await Future<void>.delayed(const Duration(milliseconds: 20));
-        return <String, dynamic>{'e2ee_mode': 'required'};
+        return <String, dynamic>{
+          'e2ee_mode': 'required',
+          'storage_mode': 'secure_e2ee',
+        };
       };
 
       await Future.wait(<Future<void>>[

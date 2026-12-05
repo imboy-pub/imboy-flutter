@@ -41,6 +41,8 @@ import 'package:imboy/modules/enterprise/domain/enterprise_models.dart'
 import 'package:imboy/modules/enterprise/public.dart' show EnterpriseApi;
 import 'package:imboy/service/storage.dart';
 
+part 'cs_api_contract_attachment_cases.dart';
+
 const String orgId = '7266418340025468901';
 const String sessionId = '7266418340025468940';
 const String wsId = '7266418340025468921';
@@ -74,7 +76,7 @@ class _RecordingAdapter implements HttpClientAdapter {
     final payload = body['payload'];
     final response =
         payload is Map &&
-            payload.containsKey('upload_ref') &&
+            payload.containsKey('object_key') &&
             (options.method == 'PUT' || options.path.endsWith('/confirm'))
         ? {
             'code': 0,
@@ -147,16 +149,9 @@ void main() {
         );
   });
 
-  _RecordingAdapter useAdapter(int statusCode, Map<String, dynamic> body) {
-    final adapter = _RecordingAdapter(statusCode, body);
-    HttpClient.adapterForTest = adapter;
-    addTearDown(() => HttpClient.adapterForTest = null);
-    return adapter;
-  }
-
   for (final manual in <String?>['away', null]) {
     test('setSeatPresence wire whitelist manual=$manual', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -187,7 +182,7 @@ void main() {
   }
 
   test('seatReadState exact workspace GET contract and read state', () async {
-    final adapter = useAdapter(
+    final adapter = _useAdapter(
       200,
       okEnvelope(
         payload: {
@@ -215,7 +210,7 @@ void main() {
     expect(read.unreadCount, 2);
   });
   test('seatAckRead exact workspace POST whitelist', () async {
-    final adapter = useAdapter(200, okEnvelope());
+    final adapter = _useAdapter(200, okEnvelope());
     await CsApi().seatAckRead(
       orgId,
       sessionId,
@@ -237,7 +232,7 @@ void main() {
 
   group('APP-M01 坐席上下文（seat-contexts，主体作用域）', () {
     test('seatContexts：GET 无 org 键路径 + 无 query；解析每 Org 投影', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -295,7 +290,7 @@ void main() {
     });
 
     test('seatContexts：payload 缺 contexts 键 → 空列表（fail-closed 不炸）', () async {
-      useAdapter(200, okEnvelope(payload: <String, dynamic>{}));
+      _useAdapter(200, okEnvelope(payload: <String, dynamic>{}));
       final api = CsApi();
 
       final result = await api.seatContexts();
@@ -305,7 +300,7 @@ void main() {
 
   group('APP-M01 org 作用域列表（queue / seats/sessions，键集分页）', () {
     test('queuePage：org 在路径，query 仅含非空 after_id/limit', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -343,7 +338,7 @@ void main() {
     test(
       'seatSessionsPage：seats/sessions 路径 + status 必填（active/closed）',
       () async {
-        final adapter = useAdapter(
+        final adapter = _useAdapter(
           200,
           okEnvelope(
             payload: {
@@ -390,7 +385,7 @@ void main() {
     );
 
     test('transferTargets：transfer-targets 路径 + targets 键解析', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -428,7 +423,7 @@ void main() {
 
   group('APP-M01 org 作用域动作与详情（CAS）', () {
     test('claim/close：org 在路径，CAS POST 带 {workspace_id, expected_version}（close 可选 reason）', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -500,7 +495,7 @@ void main() {
     });
 
     test('claim/transfer/close：workspace_id 条件携带（PR-W2-C01 D5a）', () async {
-      final adapter = useAdapter(200, okEnvelope());
+      final adapter = _useAdapter(200, okEnvelope());
       final api = CsApi();
 
       // 缺省（调用方未接线 workspace 上下文）：透传旧形状发出，键集中
@@ -533,7 +528,7 @@ void main() {
     });
 
     test('sessionDetail：org 在路径，回显投影宽容解析', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -565,7 +560,7 @@ void main() {
     });
 
     test('transfer：org 在路径，CAS body 键白名单 == {workspace_id, to_identity_id, expected_version}', () async {
-      final adapter = useAdapter(200, okEnvelope());
+      final adapter = _useAdapter(200, okEnvelope());
       final api = CsApi();
 
       // CSM-02 §12.5.1：A0 冻结参数表（cs_actions:session_transfer）要求
@@ -600,7 +595,7 @@ void main() {
     test(
       'conversationMessages：A0 坐席读路径 + 冻结 query（org/workspace）+ assets 五键投影',
       () async {
-        final adapter = useAdapter(
+        final adapter = _useAdapter(
           200,
           okEnvelope(
             payload: [
@@ -691,7 +686,7 @@ void main() {
     );
 
     test('sendConversationMessage：EB 写真源提交面键白名单（幂等 client_msg_id）', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -748,7 +743,7 @@ void main() {
     test(
       'ackDelivery：delivery-only，workspace_id 门 + recipient_ref 必填（EB 合同）',
       () async {
-        final adapter = useAdapter(200, okEnvelope());
+        final adapter = _useAdapter(200, okEnvelope());
         final api = CsApi();
 
         await api.ackDelivery(
@@ -776,7 +771,7 @@ void main() {
     );
 
     test('错误映射：401/403/409 镜像 EnterpriseApiException 判定属性', () async {
-      useAdapter(401, {'code': 401, 'msg': 'unauthorized'});
+      _useAdapter(401, {'code': 401, 'msg': 'unauthorized'});
       var api = CsApi();
       var e401 = await _capture(
         () =>
@@ -786,7 +781,7 @@ void main() {
       expect((e401! as CsApiException).isUnauthorized, isTrue);
 
       // 403：坐席被 suspend 后写操作被拒（降级只读）
-      useAdapter(403, {'code': 403, 'msg': 'forbidden'});
+      _useAdapter(403, {'code': 403, 'msg': 'forbidden'});
       api = CsApi();
       var e403 = await _capture(
         () =>
@@ -794,7 +789,7 @@ void main() {
       );
       expect((e403! as CsApiException).isForbidden, isTrue);
 
-      useAdapter(409, {'code': 409, 'msg': 'offboarding_required'});
+      _useAdapter(409, {'code': 409, 'msg': 'offboarding_required'});
       api = CsApi();
       var e409 = await _capture(
         () =>
@@ -805,168 +800,11 @@ void main() {
     });
   });
 
-  group('CSX-01 附件三步冻结契约（presign → 裸 PUT → confirm）', () {
-    final bytes = utf8.encode('demo-bytes');
-    final objectHash = sha256.convert(bytes).toString(); // 64 位小写 hex（后端复核口径）
-
-    Map<String, dynamic> presignPayload({String? uploadUrl}) => {
-      'asset_id': '7266418340025468970',
-      'upload_ref': 'opaque-upload-ref',
-      'object_hash': objectHash,
-      'mime': 'text/plain',
-      'size_bytes': bytes.length,
-      'file_name': 'a.txt',
-      'retain_until': null,
-      'expires_at': 1789000100,
-      'upload': {
-        'method': 'PUT',
-        'token': 'opaque-upload-ref',
-        'expires_at': 1789000100,
-        'adapter': 'local_private_object_store',
-        'rule': 'opaque_token_no_url_no_object_key',
-        'url': ?uploadUrl,
-      },
-    };
-
-    test('presign 请求体键白名单 == 冻结契约；object_hash 是字节 SHA-256', () async {
-      final adapter = useAdapter(
-        200,
-        okEnvelope(payload: presignPayload(uploadUrl: null)),
-      );
-
-      // 企业面 presign_view 恒无 upload.url —— 先只验 presign 请求体。
-      final enterpriseApi = EnterpriseApi();
-      await enterpriseApi.presignAsset(
-        orgId,
-        workspaceId: '7266418340025468921',
-        conversationId: '7266418340025468950',
-        mime: 'text/plain',
-        sizeBytes: bytes.length,
-        objectHash: objectHash,
-        fileName: 'a.txt',
-      );
-
-      final req = adapter.requests.single;
-      expect(req.$1, 'POST');
-      expect(req.$2, '/api/v1/enterprise/organizations/$orgId/assets/presign');
-      final body = Map<String, dynamic>.from(req.$3 as Map);
-      // 旧键形 {file_name, mime, size}（缺 conversation_id/size_bytes/
-      // object_hash）必 422——历史断链形状，禁止回归。
-      expect(body.keys.toSet(), {
-        'workspace_id',
-        'conversation_id',
-        'mime',
-        'size_bytes',
-        'object_hash',
-        'file_name',
-      });
-      expect(body['conversation_id'], '7266418340025468950');
-      expect(body['size_bytes'], bytes.length);
-      expect(body['object_hash'], objectHash);
-      expect(
-        RegExp(r'^[0-9a-f]{64}$').hasMatch(body['object_hash'] as String),
-        isTrue,
-        reason: 'object_hash = 64 位小写 hex SHA-256',
-      );
-    });
-
-    test('三步顺序：presign → 裸 PUT（嵌套 upload.url，octet-stream）→ confirm（upload_ref）', () async {
-      final adapter = useAdapter(
-        200,
-        okEnvelope(
-          payload: presignPayload(
-            uploadUrl:
-                'https://member.invalid/api/v1/enterprise/organizations/$orgId/assets/presign?workspace_id=$wsId&upload_ref=opaque-upload-ref',
-          ),
-        ),
-      );
-      final api = CsApi(
-        assetApiFactory: () =>
-            EnterpriseApi()..dio.options.baseUrl = 'https://member.invalid',
-        putTransportFactory: () => CsAssetPutTransport(adapter: adapter),
-      );
-
-      final asset = await api.uploadEnterpriseAsset(
-        orgId,
-        workspaceId: '7266418340025468921',
-        conversationId: '7266418340025468950',
-        mime: 'text/plain',
-        bytes: Uint8List.fromList(bytes),
-        fileName: 'a.txt',
-      );
-
-      expect(asset.id, '7266418340025468970');
-      final reqs = adapter.requests;
-      expect(reqs, hasLength(3));
-      expect(reqs[0].$1, 'POST');
-      expect(reqs[0].$2, contains('/assets/presign'));
-      // 裸 PUT：目标是 presign 嵌套 upload.url（非 flat upload_url 键）。
-      expect(reqs[1].$1, 'PUT');
-      expect(adapter.uris[1], contains('member.invalid'));
-      // confirm：独立请求重新鉴权，入参 upload_ref（非 asset_id）。
-      expect(reqs[2].$1, 'POST');
-      expect(reqs[2].$2, contains('/assets/confirm'));
-      final confirmBody = Map<String, dynamic>.from(reqs[2].$3 as Map);
-      expect(confirmBody.keys.toSet(), {'workspace_id', 'upload_ref'});
-      expect(confirmBody['upload_ref'], 'opaque-upload-ref');
-    });
-
-    test(
-      'fail-closed：presign 无 upload.url（企业面合同形状）→ 不 PUT、不 confirm',
-      () async {
-        final adapter = useAdapter(
-          200,
-          okEnvelope(payload: presignPayload(uploadUrl: null)),
-        );
-        final api = CsApi();
-
-        Object? caught;
-        try {
-          await api.uploadEnterpriseAsset(
-            orgId,
-            workspaceId: '7266418340025468921',
-            conversationId: '7266418340025468950',
-            mime: 'text/plain',
-            bytes: Uint8List.fromList(bytes),
-            fileName: 'a.txt',
-          );
-          fail('无 PUT 目标必须 fail-closed 抛出（绝不自造端点）');
-        } on CsApiException catch (e) {
-          caught = e;
-        }
-        expect(caught, isNotNull);
-        // 只有 presign 一条请求：绝不对未知端点 PUT 字节、绝不 confirm 未
-        // 上传完成的资产。
-        expect(adapter.requests, hasLength(1));
-        expect(adapter.requests.single.$2, contains('/assets/presign'));
-      },
-    );
-
-    test('嵌套 upload.url 校验：非 http(s) 目标一律拒绝（fail-closed）', () async {
-      final adapter = useAdapter(
-        200,
-        okEnvelope(payload: presignPayload(uploadUrl: 'ftp://insecure/put')),
-      );
-      final api = CsApi();
-
-      await expectLater(
-        api.uploadEnterpriseAsset(
-          orgId,
-          workspaceId: '7266418345468921',
-          conversationId: '7266418345468950',
-          mime: 'text/plain',
-          bytes: Uint8List.fromList(bytes),
-          fileName: 'a.txt',
-        ),
-        throwsA(isA<CsApiException>()),
-      );
-      expect(adapter.requests, hasLength(1), reason: '不 PUT 到非 http(s)');
-    });
-  });
+  registerApiAttachmentContractCases();
 
   group('APP-M01 全量提交面负例（新合同防回归钉）', () {
     test('全路径负例：无 org 段的 /api/v1/cs/sessions/... 历史路径不得出现（T-2）', () async {
-      final adapter = useAdapter(
+      final adapter = _useAdapter(
         200,
         okEnvelope(
           payload: {
@@ -1003,7 +841,7 @@ void main() {
     });
 
     test('无 rating 提交面（评分是访客面动作，坐席端只展示状态）', () async {
-      final adapter = useAdapter(200, okEnvelope());
+      final adapter = _useAdapter(200, okEnvelope());
       final api = CsApi();
 
       await api.claim(orgId, sessionId, expectedVersion: 2, workspaceId: wsId);
@@ -1032,7 +870,7 @@ void main() {
     });
 
     test('全部 CS 动作提交面：无 key_ref / 无任何密文形键 / 无 PATCH 动词', () async {
-      final adapter = useAdapter(200, okEnvelope());
+      final adapter = _useAdapter(200, okEnvelope());
       final api = CsApi();
 
       await api.claim(orgId, sessionId, expectedVersion: 2, workspaceId: wsId);

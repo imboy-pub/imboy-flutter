@@ -131,3 +131,4 @@ loginHistoryIdentityUnavailable: "Sign in to this account once, then sign out an
 loginHistoryCleanupBusy: "Sign out of the current account and wait for any sign-in or cleanup operation to finish, then try again."
 loginHistorySharedData: "This account shares local data with another sign-in environment and cannot currently be cleared separately."
 loginHistoryOwnershipUnavailable: "This device has older shared data whose account ownership cannot be determined. No data was cleared. To avoid affecting other accounts, address the older data before trying again."
+switchAccount: "Switch account"

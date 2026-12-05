@@ -1,6 +1,8 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:imboy/app_core/feature_flags/app_feature_registry.dart';
 import 'package:imboy/app_core/feature_flags/feature_keys.dart';
+import 'package:imboy/component/http/channel_id_response_decoder.dart';
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/config/const.dart';
@@ -188,6 +190,11 @@ class E2EEApi extends HttpClient {
     final IMBoyHttpResponse resp = await get(
       API.e2eeGroupHistoryGrant,
       queryParameters: {'gid': gid, 'session_id': sessionId},
+      options: Options(
+        responseDecoder: channelIdResponseDecoder(
+          ChannelResponseShape.e2eeGroupHistoryGrant,
+        ),
+      ),
     );
     resp.throwIfFailed();
     return E2EEGroupHistoryGrant.fromPayload(

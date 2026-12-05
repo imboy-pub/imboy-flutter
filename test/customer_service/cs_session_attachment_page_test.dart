@@ -69,6 +69,8 @@ class AttachmentPageAdapter implements HttpClientAdapter {
     final path = o.uri.path;
     final step = path.endsWith('/assets/confirm')
         ? 'confirm'
+        : o.method == 'PUT' && o.uri.host == 'storage.invalid'
+        ? 'put'
         : path.endsWith('/assets/presign')
         ? (o.method == 'PUT' ? 'put' : 'presign')
         : '';
@@ -136,11 +138,23 @@ class AttachmentPageAdapter implements HttpClientAdapter {
   ResponseBody uploadResponse(String step) {
     if (step == 'presign') {
       return json({
-        'asset_id': aid,
-        'upload_ref': 'synthetic-ref',
+        'object_key': 'cs/page-fixture',
+        'attempt_id': 1,
+        'session_state': 'GRANTED',
         'upload': {
-          'url':
-              'https://member.invalid/api/v1/enterprise/organizations/$org/assets/presign?workspace_id=$ws&upload_ref=synthetic-ref',
+          'method': 'PUT',
+          'transport': 's3_put',
+          'url': 'https://storage.invalid/staging/page-fixture?signature=synthetic',
+          'required_headers': {
+            'content-type': declared['mime'],
+            'x-amz-checksum-sha256': base64.encode([
+              for (var i = 0; i < 64; i += 2)
+                int.parse(
+                  (declared['object_hash'] as String).substring(i, i + 2),
+                  radix: 16,
+                ),
+            ]),
+          },
         },
       });
     }

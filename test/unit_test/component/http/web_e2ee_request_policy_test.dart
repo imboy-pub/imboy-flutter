@@ -42,6 +42,7 @@ void main() {
   test('Web E2EE aliases require the exact method and authentication', () {
     const methods = {
       'user_keys': 'GET',
+      'group_history_grant': 'GET',
       'report_device_key': 'POST',
       'devices': 'GET',
       'olm/identity': 'POST',

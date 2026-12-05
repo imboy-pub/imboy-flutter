@@ -1,6 +1,7 @@
 import 'package:imboy/service/ack_manager.dart';
 import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/config/local_external_services_policy.dart';
+import 'package:imboy/config/native_environment_selection.dart';
 import 'package:imboy/app_core/feature_flags/runtime_feature_recovery.dart';
 
 import 'dart:async';
@@ -264,12 +265,18 @@ class AppInitializer {
     // 初始化存储 - 必须在使用前先初始化
     await StorageService.init();
     requireWebWriter();
+    if (!kIsWeb && NativeEnvironmentSelection.credentialCleanupPending) {
+      currentEnv = StorageService.to.getString('env');
+      if (!await UserRepoLocal.to.replayNativeEnvironmentLogout()) {
+        throw StateError('Previous environment logout is incomplete');
+      }
+    }
     // Freeze legacy storage evidence before environment setup or any writer.
     await AccountLocalDataService.captureInitialOwnership();
     requireWebWriter();
 
     // 【重要】先设置环境变量，确保数据库路径正确
-    await _setupEnvironment(env, false);
+    await _setupEnvironment(env);
     requireWebWriter();
 
     // 初始化用户仓库 - 必须在数据库迁移之前注册
@@ -317,54 +324,36 @@ class AppInitializer {
     }
   }
 
-  static Future<void> _setupEnvironment(String env, bool changedEnv) async {
-    // 获取之前保存的环境
-    final previousEnv = StorageService.to.getString('env');
-
-    if (changedEnv) {
-      final savedEnv = previousEnv;
-      currentEnv = savedEnv.isEmpty ? env : savedEnv;
-    } else {
-      currentEnv = env;
-    }
-
-    // 确保环境不为空
-    if (currentEnv.isEmpty) {
-      currentEnv = env;
-    }
-
-    // 检测环境变化，清除缓存并重新获取配置
-    if (previousEnv.isNotEmpty && previousEnv != currentEnv) {
-      AppLogger.info('🔄 Environment changed from $previousEnv to $currentEnv');
-      // 【关键】清除 initConfig 缓存，强制从新环境获取配置
-      clearInitConfigCache();
-
-      // 【关键】清除存储的旧配置，防止使用旧环境的配置
-      await StorageService.to.remove(Keys.apiPublicKey);
-      await StorageService.to.remove(Keys.wsUrl);
-      await StorageService.to.remove(Keys.uploadUrl);
-      await StorageService.to.remove(Keys.uploadKey);
-      await StorageService.to.remove(Keys.uploadScene);
-      await StorageService.to.remove(Keys.publicBaseUrl);
-      await StorageService.to.remove(Keys.effectiveProductExperience);
-      await AppFeatureRegistry.clear();
-
-      AppLogger.info(
-        '🔄 Cleared all cached configurations due to environment change',
-      );
-
-      // 配置请求依赖 HttpClient，而 HttpClient 在 _initializeCore 的后段
-      // 注册。这里仅清理旧缓存，交由 _initializeServices 在 HttpClient
-      // 注册后统一拉取，避免环境切换时出现 “Service HttpClient not registered”。
-      AppLogger.info(
-        '🔄 New environment configuration fetch deferred until HttpClient setup',
-      );
-    }
-
-    await StorageService.to.setString('env', currentEnv);
+  static Future<void> _setupEnvironment(String env) async {
+    currentEnv = await NativeEnvironmentSelection.apply(
+      buildEnvironment: env,
+      native: !kIsWeb,
+      clearConfiguration: _clearEnvironmentConfiguration,
+    );
     AppLogger.info(
       "Running in environment: $currentEnv, Env().apiBaseUrl: ${Env().apiBaseUrl}, wsUrl: ${Env.effectiveWsUrl};",
     );
+  }
+
+  static Future<void> _clearEnvironmentConfiguration(
+    String previous,
+    String next,
+  ) async {
+    AppLogger.info('🔄 Environment changed from $previous to $next');
+    clearInitConfigCache();
+    final storage = StorageService.to;
+    for (final key in [
+      Keys.apiPublicKey,
+      Keys.wsUrl,
+      Keys.uploadUrl,
+      Keys.uploadKey,
+      Keys.uploadScene,
+      Keys.publicBaseUrl,
+      Keys.effectiveProductExperience,
+    ]) {
+      await storage.persistPreference(() => storage.remove(key));
+    }
+    await AppFeatureRegistry.clear();
   }
 
   static Future<void> _setupDeviceInfo() async {

@@ -131,3 +131,4 @@ loginHistoryIdentityUnavailable: "请先登录此账号一次，再退出登录�
 loginHistoryCleanupBusy: "请先退出当前登录账号，并等待登录或清理操作结束后重试。"
 loginHistorySharedData: "此账号与其他登录环境共用本机数据，暂无法单独清理。"
 loginHistoryOwnershipUnavailable: "此设备有无法确认账号归属的旧版共享数据，本次未清理。为避免影响其他账号，请先处理旧数据后重试。"
+switchAccount: "切换账号"

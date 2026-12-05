@@ -201,6 +201,7 @@ class _Translations$account$ru_RU extends Translations$account$zh_CN {
 	@override String get loginHistoryCleanupBusy => 'Выйдите из текущей учётной записи и дождитесь завершения операций входа или очистки, затем повторите попытку.';
 	@override String get loginHistorySharedData => 'Эта учётная запись использует общие локальные данные с другой средой входа, поэтому пока нельзя очистить её отдельно.';
 	@override String get loginHistoryOwnershipUnavailable => 'На устройстве есть старые общие данные, которые нельзя надёжно отнести к конкретной учётной записи. Данные не были удалены. Сначала разберитесь с этими старыми данными, затем повторите попытку, чтобы не затронуть другие учётные записи.';
+	@override String get switchAccount => 'Сменить аккаунт';
 }
 
 // Path: agent
@@ -4300,6 +4301,7 @@ extension on TranslationsRuRu {
 			'account.loginHistoryCleanupBusy' => 'Выйдите из текущей учётной записи и дождитесь завершения операций входа или очистки, затем повторите попытку.',
 			'account.loginHistorySharedData' => 'Эта учётная запись использует общие локальные данные с другой средой входа, поэтому пока нельзя очистить её отдельно.',
 			'account.loginHistoryOwnershipUnavailable' => 'На устройстве есть старые общие данные, которые нельзя надёжно отнести к конкретной учётной записи. Данные не были удалены. Сначала разберитесь с этими старыми данными, затем повторите попытку, чтобы не затронуть другие учётные записи.',
+			'account.switchAccount' => 'Сменить аккаунт',
 			'agent.plazaTitle' => 'ИИ-ассистенты',
 			'agent.transparencyBanner' => 'Все участники здесь — ИИ-ассистенты с чётко обозначенным статусом. В зашифрованных чатах — только настоящие люди.',
 			'agent.searchHint' => 'Поиск ассистентов',
@@ -4685,9 +4687,9 @@ extension on TranslationsRuRu {
 			'chat.groupFileUnnamed' => 'Файл без названия',
 			'chat.groupFileCategoryEmpty' => ({required Object category}) => 'В категории ${category} нет файлов',
 			'chat.groupFileEmpty' => 'Нет файлов группы',
-			'chat.groupFileCategoryDoc' => 'Документы',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryDoc' => 'Документы',
 			'chat.groupFileCategoryImage' => 'Изображения',
 			'chat.groupFileCategoryVideo' => 'Видео',
 			'chat.groupFileCategoryAudio' => 'Аудио',
@@ -5199,9 +5201,9 @@ extension on TranslationsRuRu {
 			'common.tipDeleteContact' => ({required Object param}) => 'Удалить контакт "${param}" и удалить историю чата с этим контактом',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'Занимает ${param1}% памяти устройства (${param2})',
 			'common.tipDraft' => 'Черновик',
-			'common.tipFailed' => 'Операция не удалась!',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipFailed' => 'Операция не удалась!',
 			'common.tipSuccess' => 'Операция успешна!',
 			'common.tipTips' => 'Советы',
 			'common.titleContact' => 'Контакты',
@@ -5713,9 +5715,9 @@ extension on TranslationsRuRu {
 			'common.redPacket' => 'Красный конверт',
 			'common.transfer' => 'Перевод',
 			'common.withdraw' => 'Вывод средств',
-			'common.redPacketSend' => 'Отправить конверт',
 			_ => null,
 		} ?? switch (path) {
+			'common.redPacketSend' => 'Отправить конверт',
 			'common.redPacketDetail' => 'Детали конверта',
 			'common.transferSend' => 'Сделать перевод',
 			'common.greetingDefault' => 'Счастья и процветания!',
@@ -6227,9 +6229,9 @@ extension on TranslationsRuRu {
 			'group.enterSameGroup' => 'Войти в одну группу с друзьями рядом',
 			'group.enterTheGroup' => 'Войти в эту группу',
 			'group.groupAlias' => 'Мой никнейм в этой группе',
-			'group.groupAlbum' => 'Альбом группы',
 			_ => null,
 		} ?? switch (path) {
+			'group.groupAlbum' => 'Альбом группы',
 			'group.groupDissolve' => 'Роспуск группы',
 			'group.groupLeave' => 'Покинуть группу',
 			'group.groupMembers' => 'Участники группы',
@@ -6741,9 +6743,9 @@ extension on TranslationsRuRu {
 			'organization.invitations.acceptNotice' => 'Нажмите на приглашение, чтобы принять его напрямую — токен не нужен;\nпосле принятия членство определяет сервер.',
 			'organization.invitations.revokeAction' => 'Отозвать',
 			'organization.invitations.acceptAction' => 'Принять приглашение',
-			'organization.invitations.rejectAction' => 'Отклонить',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.rejectAction' => 'Отклонить',
 			'organization.departments.title' => 'Управление отделами',
 			'organization.departments.statusLine' => ({required Object status}) => 'Статус: ${status}',
 			'organization.departments.memberUidLine' => ({required Object userId}) => 'Участник ${userId}',
@@ -7255,9 +7257,9 @@ extension on TranslationsRuRu {
 			'talkRecord.filterOwned' => 'Мои',
 			'talkRecord.filterShared' => 'Доступные мне',
 			'talkRecord.grantEditCandidateEmpty' => 'Нет кандидатов для выдачи доступа',
-			'talkRecord.grantEditCandidateSearchHint' => 'Поиск по имени или аккаунту',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.grantEditCandidateSearchHint' => 'Поиск по имени или аккаунту',
 			'talkRecord.grantEditCandidateSection' => 'Выберите, кому выдать доступ',
 			'talkRecord.grantEditCandidatesUnavailable' => 'Каталог кандидатов временно недоступен, попробуйте позже.',
 			'talkRecord.grantEditConflict' => 'Доступ обновлён другим пользователем; вернитесь, обновите список и повторите — ваши настройки сохранены.',

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:imboy/component/ui/app_loading.dart';
+import 'package:imboy/component/ui/imboy_cached_image_provider.dart';
 import 'package:imboy/page/group/album/group_album_photo_detail_page.dart';
 import 'package:imboy/page/group/album/group_album_photo_page.dart';
 import 'package:imboy/config/const.dart';
@@ -125,6 +126,58 @@ void main() {
 
   tearDown(() {
     GroupAlbumService.instanceForTest = null;
+  });
+
+  testWidgets('album grid retains authorized logical image references', (
+    tester,
+  ) async {
+    const original = 'u123/g123/photos/source.png';
+    const separate = 'u123/g123/photos/preview.png';
+    GroupAlbumService.instanceForTest = _FakeGroupAlbumService(
+      photos: const [
+        {
+          'id': '101',
+          'photo_id': 'p1',
+          'photo_url': original,
+          'thumbnail_url': '$original?thumbnail=1',
+        },
+        {
+          'id': '102',
+          'photo_id': 'p2',
+          'photo_url': original,
+          'thumbnail_url': separate,
+        },
+        {
+          'id': '103',
+          'photo_id': 'p3',
+          'photo_url': 'http://127.0.0.1:13900/bucket/direct-c/p.png',
+          'thumbnail_url': 'http://127.0.0.1:13900/bucket/direct-c/p.png',
+          'photo_object_key': original,
+        },
+      ],
+      photoDetails: const {},
+    );
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: GroupAlbumPhotoPage(groupId: 'g1', albumId: 'a1'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final (index, key) in [(0, original), (1, separate), (2, original)]) {
+      final image = tester.widget<Image>(
+        find.descendant(
+          of: find.byKey(Key('group_album_photo_cell_$index')),
+          matching: find.byType(Image),
+        ),
+      );
+      expect((image.image as IMBoyCachedImageProvider).url, key);
+    }
+    // The test isolates reference selection from the attachment service.
+    for (var retry = 0; retry < 3; retry++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
   });
 
   testWidgets('photo list pushes detail route with photo_ids and index extra', (

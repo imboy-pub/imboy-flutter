@@ -162,6 +162,15 @@ void main() {
     test(
       'C2G $stage ${stale ? "rejects old session" : "normal encrypts"}',
       () async {
+        if (!stale) {
+          EncryptionModeService.debugFetcher = () async => {
+            'storage_mode': 'archived',
+            'e2ee_mode': 'optional',
+          };
+          addTearDown(() => EncryptionModeService.debugFetcher = null);
+          await EncryptionModeService.refresh();
+          expect(EncryptionModeService.current.requiresEncryption, isFalse);
+        }
         final deferred = _DeferredMegolm();
         if (stage == 'encrypted') {
           E2eeProtocolRegistry.resetForTest();
