@@ -76,7 +76,7 @@ macOS 桌面（无需真机）：同一套 integration_test 用 `-d macos`，并
 ## 构建
 
 > 脚本行为细节（full-selected 门禁、flavor、签名、产物路径）见 [构建与发布](../build-and-release.md)，此处只留命令索引。
-> 构建脚本前置：并排存在 `../imboy/` 仓，且其 `scripts/generate_product_features.py --check --require-profile full-selected` 通过。
+> 构建脚本前置：并排存在 `../imboy/` 仓，且其 `scripts/checks/features/generate_product_features.py --check --require-profile full-selected` 通过。
 
 | 命令 | 用途 | 真源 |
 |------|------|------|

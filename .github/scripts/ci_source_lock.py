@@ -238,7 +238,7 @@ def partition_product(candidate, partition):
 def generated_outputs(roots, product):
     require(product in {'phase1_delivery', 'full-selected'}, 'PRODUCT_PROFILE_INVALID')
     backend = roots['backend']
-    script = backend / 'scripts/generate_product_features.py'
+    script = backend / 'scripts/checks/features/generate_product_features.py'
     spec = importlib.util.spec_from_file_location('ci_locked_product_generator', script)
     generator = importlib.util.module_from_spec(spec)
     previous_bytecode = sys.dont_write_bytecode

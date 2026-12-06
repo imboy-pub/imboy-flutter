@@ -3,7 +3,7 @@
 > 最后更新 / Last updated：2026-11-06
 > 范围 / Scope：Flutter 客户端（iOS / Android / macOS）功能开关与实现状态
 > 真源 / Source of truth：
-> - 编译期产品面：`lib/app_core/feature_flags/generated_product_features.dart`（**生成物勿手改**，生成器 `imboy/scripts/generate_product_features.py`）
+> - 编译期产品面：`lib/app_core/feature_flags/generated_product_features.dart`（**生成物勿手改**，生成器 `imboy/scripts/checks/features/generate_product_features.py`）
 > - 产品清单 manifest：`imboy/config/product-feature-manifest.json`
 > - 一期交付面契约：`imboy/docs/product/packaging-contract.md` §9 phase1_delivery
 > - 功能注册表：`lib/app_core/feature_flags/app_feature_registry.dart`、`feature_keys.dart`

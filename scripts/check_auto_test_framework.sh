@@ -262,7 +262,7 @@ else
 fi
 
 # 7. product-feature-manifest 漂移（只读；未验证则阻塞）
-if [ ! -f "$BACKEND_ROOT/scripts/generate_product_features.py" ]; then
+if [ ! -f "$BACKEND_ROOT/scripts/checks/features/generate_product_features.py" ]; then
   DRIFT_STATUS="BLOCKED_PRODUCT_DRIFT"
   DRIFT_DETAIL="backend repo not available at $BACKEND_ROOT（CI 环境无 ../imboy；无法只读核对 profile 漂移）"
   printf 'BLOCKED_PRODUCT_DRIFT: %s\n' "$DRIFT_DETAIL"
@@ -278,7 +278,7 @@ elif (
   if [ "${IMBOY_ADMIN_ROOT+x}" = x ]; then
     drift_args+=(--admin-dir "$IMBOY_ADMIN_ROOT")
   fi
-  python3 scripts/generate_product_features.py "${drift_args[@]}"
+  python3 scripts/checks/features/generate_product_features.py "${drift_args[@]}"
 ) >"$AUTO_TEST_REPORT_ROOT/gate_drift.log" 2>&1; then
   DRIFT_STATUS="OK"
   DRIFT_DETAIL="product feature manifest 与当前产品生成物一致"

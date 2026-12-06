@@ -28,7 +28,7 @@ if ! grep -Fqx "# $BUILD_NAME" docs/changelog.md; then
   exit 2
 fi
 
-python3 "$BACKEND_ROOT/scripts/generate_product_features.py" \
+python3 "$BACKEND_ROOT/scripts/checks/features/generate_product_features.py" \
   --check --require-profile full-selected || {
   echo "测试/演示版本必须使用 full-selected 全 features 生成物" >&2
   exit 2
