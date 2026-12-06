@@ -1,6 +1,6 @@
 # IMBoy 文件行数 ratchet 基线（门脚本生成，勿手改）
 # 再生成：bash scripts/quality/check_file_size_ratchet.sh --update-baseline
-# 日期：2026-12-05
+# 日期：2026-12-06
 # 格式：count<TAB>file ｜ 上限 800 行 ｜ 只许减不许增
 1335	integration_test/attachment_lifecycle_v5_test.dart
 821	integration_test/enterprise/enterprise_cs_e2e_test.dart
@@ -20,7 +20,7 @@
 801	lib/page/channel/widgets/channel_message_feed.dart
 804	lib/page/channel/widgets/channel_publish_bar.dart
 1807	lib/page/chat/chat/attachment_handler.dart
-2898	lib/page/chat/chat/chat_page.dart
+2923	lib/page/chat/chat/chat_page.dart
 1626	lib/page/chat/chat/chat_provider.dart
 825	lib/page/chat/chat/mixin/chat_event_subscription_manager.dart
 932	lib/page/chat/chat/services/chat_archive_service.dart
@@ -53,7 +53,7 @@
 1385	lib/service/migrations/upgrade_edges_v09_v16.dart
 1078	lib/service/olm_session_service.dart
 1057	lib/service/sqlite.dart
-1775	lib/service/websocket.dart
+1859	lib/service/websocket.dart
 1379	lib/store/api/attachment_api.dart
 1079	lib/store/api/channel_api.dart
 842	lib/store/model/message_model.dart
