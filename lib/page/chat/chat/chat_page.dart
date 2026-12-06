@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:imboy/service/auth_session_scope.dart';
 import 'package:imboy/service/account_draft_store.dart';
+import 'package:imboy/service/websocket_events.dart'
+    show WebSocketStatusChangedEvent;
 import 'package:imboy/app_core/feature_flags/app_manifest_service.dart';
 import 'package:imboy/service/pending_text_send.dart';
 import 'package:imboy/config/env.dart';
@@ -685,6 +687,10 @@ class ChatPageState extends ConsumerState<ChatPage>
   StreamSubscription<E2EEKeyMismatchEvent>? _ssE2EEKeyMismatch;
   StreamSubscription<E2EEPeerKeyChangedEvent>? _ssE2EEPeerKeyChanged;
   StreamSubscription<ComplianceKeyChangedEvent>? _ssComplianceKeyChanged;
+  // GAP-3（M08）：WS 状态订阅——重连成功后为当前 C2C 会话重跑 lease
+  // preflight（租约绑定连接会话，重连即失效；服务端心跳即续租，无需
+  // 客户端心跳扩展）。
+  StreamSubscription<WebSocketStatusChangedEvent>? _ssWsStatus;
   // 禁言事件监听
   StreamSubscription<UserMutedEvent>? _ssUserMuted;
   StreamSubscription<UserUnmutedEvent>? _ssUserUnmuted;
@@ -739,6 +745,22 @@ class ChatPageState extends ConsumerState<ChatPage>
           AppLoading.showToast(error.message);
         }
       }, onError: (Object error) {});
+
+      // GAP-3（M08）：重连成功（status==connected）后重跑 journal C2C lease
+      // preflight。WebSocketService 内部按连接代次记忆 preflight：同一连接
+      // 上重复事件不会重发控制帧，只有真重连（代次更替）才发 fresh 帧。
+      if (_chatType == MessageFlowType.c2c) {
+        _ssWsStatus = AppEventBus.on<WebSocketStatusChangedEvent>().listen((
+          event,
+        ) {
+          if (!mounted || !_locationIsCurrent) return;
+          if (event.status == SocketStatus.connected.name) {
+            unawaited(
+              WebSocketService.to.prepareJournalC2cLease(widget.peerId),
+            );
+          }
+        }, onError: (Object error) {});
+      }
 
       // 监听E2EE密钥不匹配事件，引导用户重新登录
       _ssE2EEKeyMismatch = AppEventBus.on<E2EEKeyMismatchEvent>().listen((
@@ -911,6 +933,9 @@ class ChatPageState extends ConsumerState<ChatPage>
 
     // 取消 AppErrorEvent 本地监听器
     _ssAppErrorLocal?.cancel();
+
+    // GAP-3（M08）：取消 WS 状态订阅（lease preflight 重连联动）
+    _ssWsStatus?.cancel();
 
     // 取消 E2EE密钥不匹配事件监听器
     _ssE2EEKeyMismatch?.cancel();

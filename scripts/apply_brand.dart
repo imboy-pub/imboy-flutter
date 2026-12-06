@@ -21,7 +21,7 @@ void main() {
   final root = Directory.current.path;
   final backendRoot = Directory('$root/../imboy').absolute.path;
   final profileCheck = Process.runSync('python3', [
-    '$backendRoot/scripts/generate_product_features.py',
+    '$backendRoot/scripts/checks/features/generate_product_features.py',
     '--check',
     '--require-profile',
     'full-selected',

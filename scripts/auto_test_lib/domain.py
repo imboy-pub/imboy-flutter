@@ -862,7 +862,7 @@ def collect_preflight_snapshot(root: Path, run_root: Path) -> dict:
     root = Path(root)
     imboy = root.parent / 'imboy'
 
-    drift = _run(['python3', 'scripts/generate_product_features.py',
+    drift = _run(['python3', 'scripts/checks/features/generate_product_features.py',
                   '--check', '--require-profile', 'full-selected'], cwd=imboy)
     drift_stale = drift['exit_code'] != 0
 

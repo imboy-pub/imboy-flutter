@@ -50,6 +50,17 @@ part 'websocket_flush.dart';
 
 enum SocketStatus { connecting, connected, disconnected }
 
+/// GAP-3（M08）：服务端 WebSocket 关闭码处置分类。
+///
+/// - relogin：认证致命（4000/4006 既有语义；4001 = 服务端权威判定
+///   `session_revoked`——websocket_init/websocket_handle 会话门或
+///   heartbeat_reply revoked 路径，backend M07 十腿已验证），按服务端
+///   合同走既有重登流程，同时 journal-direct 面随会话降级停止。
+/// - backoffReconnect：瞬态断连（含 1013 Try Again Later：PG-down
+///   restricted / ws_capacity_full，服务端合同明确"客户端按既有失败路径
+///   指数退避"），走既有指数退避重连。
+enum WebSocketCloseDisposition { relogin, backoffReconnect }
+
 /// WebSocket framing 模式
 /// - none: v1 路径（JSON 文本 / 原始二进制）
 /// - v2: IMBoy 分层二进制协议 v2（通过 imboy.v2 子协议协商）
@@ -131,6 +142,56 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
   // 每次主动关闭都会使当前连接尝试失效，避免旧的 ready/error 回调
   // 在新连接建立后继续改写状态、channel 或连接完成器。
   int _connectionGeneration = 0;
+
+  // ---- GAP-3（M08）：journal C2C lease preflight 的连接级新鲜度 ----
+  // preflight 只对"当前连接代次"有效：任何连接丢失（_onClose/_onError/
+  // closeSocket）或代次更替都会使缓存失效，重连成功后的下一次 journal-
+  // direct 发送前必须重跑 prepareJournalC2cLease（fresh preflight 门控）。
+  // 服务端心跳续租合同（backend M07 十腿验证）：heartbeat_reply = 续租
+  // 重签发，客户端心跳帧无需新增 lease 字段；本缓存只是防止同一连接上
+  // 的重复 preflight 控制帧。
+  int _leasePreparedGeneration = -1;
+  final Set<String> _leasePreparedPeers = <String>{};
+
+  bool _journalC2cLeaseFresh(String peer) =>
+      _status == SocketStatus.connected &&
+      _leasePreparedGeneration == _connectionGeneration &&
+      _leasePreparedPeers.contains(peer);
+
+  void _invalidateJournalC2cLease() {
+    _leasePreparedGeneration = -1;
+    _leasePreparedPeers.clear();
+  }
+
+  /// 【测试】当前连接的 lease preflight 缓存是否仍然新鲜（仅测试使用）
+  @visibleForTesting
+  bool get journalC2cLeaseFreshForTest =>
+      _leasePreparedGeneration == _connectionGeneration &&
+      _leasePreparedPeers.isNotEmpty;
+
+  /// 【测试】注入连接代次（模拟重连后的代次更替，仅测试使用）
+  @visibleForTesting
+  void bumpConnectionGenerationForTest() => _connectionGeneration++;
+
+  /// 【测试】直接驱动连接关闭处置路径（仅测试使用）
+  @visibleForTesting
+  void handleCloseForTest(int closeCode, {String closeReason = ''}) =>
+      _handleConnectionClosed(closeCode, closeReason);
+
+  /// GAP-3：服务端关闭码 → 处置分类（冻结对照 backend 合同）。
+  @visibleForTesting
+  static WebSocketCloseDisposition classifyCloseDisposition(int closeCode) {
+    switch (closeCode) {
+      case 4000:
+      case 4001: // session_revoked（含 journal 会话 heartbeat revoked）
+      case 4006:
+        return WebSocketCloseDisposition.relogin;
+      default:
+        // 1013（session_check_unavailable / ws_capacity_full）与其余瞬态
+        // 断连：按既有指数退避重连路径。
+        return WebSocketCloseDisposition.backoffReconnect;
+    }
+  }
 
   /// 当前 WebSocket framing 模式（由子协议协商决定）
   FramingMode _framing = FramingMode.none;
@@ -1196,6 +1257,9 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     if (_status == SocketStatus.disconnected) return;
     iPrint('> ws_onError: 连接丢失');
     _updateStatus(SocketStatus.disconnected);
+    // GAP-3：传输层错误同样使 lease preflight 缓存失效（fresh preflight
+    // 门控对 _onClose 与 _onError 一视同仁）。
+    _invalidateJournalC2cLease();
     _cancelStream();
     _scheduleReconnection();
   }
@@ -1205,17 +1269,24 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     if (_status == SocketStatus.disconnected) return;
     final int closeCode = _channel?.closeCode ?? 0;
     final String closeReason = kIsWeb ? '' : _channel?.closeReason ?? '';
+    _handleConnectionClosed(closeCode, closeReason);
+  }
+
+  /// GAP-3（M08）：统一的连接关闭处置。除按分类走重登/退避重连外，
+  /// 任何连接丢失都必须失效 journal C2C lease preflight 缓存——重连后的
+  /// 第一次 journal-direct 发送需要 fresh preflight（租约绑定在旧连接的
+  /// 会话上，服务端心跳 revoked/重连都会使其作废）。
+  void _handleConnectionClosed(int closeCode, String closeReason) {
     iPrint('> ws_onClose: 连接丢失 $closeCode: $closeReason;');
 
     _updateStatus(SocketStatus.disconnected);
+    _invalidateJournalC2cLease();
 
-    switch (closeCode) {
-      case 4000:
-      case 4006:
+    switch (classifyCloseDisposition(closeCode)) {
+      case WebSocketCloseDisposition.relogin:
         _cancelStream(); // 先清理资源，再执行登出跳转
         unawaited(quitLoginAndNavigateToSignIn(source: 'websocket_relogin'));
-        break;
-      default:
+      case WebSocketCloseDisposition.backoffReconnect:
         _cancelStream();
         _scheduleReconnection();
     }
@@ -1286,6 +1357,8 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     iPrint('> ws: 手动关闭连接');
     _connectionGeneration++;
     _connecting = false;
+    // GAP-3：主动关闭同样作废 lease preflight 缓存（租约绑定旧连接会话）。
+    _invalidateJournalC2cLease();
     final pending = _connectCompleter;
     _connectCompleter = null;
     if (pending != null && !pending.isCompleted) pending.complete();
@@ -1541,9 +1614,15 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
   /// The lease is bound to the authenticated WebSocket session and peer. It is
   /// deliberately a direct control frame: it is not a user message, does not
   /// enter the retry/outbox queue, and its SERVER_ACK only confirms preparation.
+  ///
+  /// GAP-3（M08）：成功 preflight 按连接代次记忆（[_journalC2cLeaseFresh]）。
+  /// 同一连接上的重复调用直接复用（不发重复控制帧）；任何重连/断连都会使
+  /// 记忆失效，下一次调用重发 fresh preflight。服务端侧心跳即续租
+  /// （heartbeat_reply 重签发，backend M07 十腿验证），客户端心跳帧不变。
   Future<bool> prepareJournalC2cLease(String peerId) async {
     final peer = peerId.trim();
     if (kIsWeb || peer.isEmpty || !isWebWriterReady) return false;
+    if (_journalC2cLeaseFresh(peer)) return true;
     if (_status != SocketStatus.connected) {
       final pendingConnect = _connectCompleter;
       if (_connecting && pendingConnect != null) {
@@ -1561,7 +1640,12 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
       'payload': {'peer_id': peer},
       'created_at': DateTimeHelper.millisecond(),
     });
-    return sendDirect(request);
+    final sent = sendDirect(request);
+    if (sent) {
+      _leasePreparedGeneration = _connectionGeneration;
+      _leasePreparedPeers.add(peer);
+    }
+    return sent;
   }
 
   /// 同步发送消息（用于 ACK 等需要立即发送的场景）

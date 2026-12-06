@@ -798,7 +798,7 @@ if [ "$DRY_RUN" = "0" ]; then
   else
     BACKEND_ROOT="$WORKSPACE_ROOT/imboy"
     [ -d "$BACKEND_ROOT" ] || die "backend repo not found at $BACKEND_ROOT (required by the full-selected features gate)"
-    python3 "$BACKEND_ROOT/scripts/generate_product_features.py" --check --require-profile full-selected \
+    python3 "$BACKEND_ROOT/scripts/checks/features/generate_product_features.py" --check --require-profile full-selected \
       || die "backend product-features gate failed (full-selected profile required, same as existing release scripts; or set build_policy.features_gate=skip_with_disclosure for demo builds)"
   fi
 fi

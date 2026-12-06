@@ -48,11 +48,11 @@ def validate(manifest, catalog):
     return dict(manifest, schema_version=1, compiled_features=['fixture'],
         manifest_hash=hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest())
 def render(contract, *, app_dir, admin_dir):
-    roots = {'app': app_dir, 'admin': admin_dir, 'backend': Path(__file__).resolve().parents[1]}
+    roots = {'app': app_dir, 'admin': admin_dir, 'backend': Path(__file__).resolve().parents[3]}
     return {roots[name] / path: contract['profile'] + ':' + path + '\\n'
             for name, paths in GENERATED.items() for path in paths}
 ''' % source.GENERATED
-        self.put(self.roots['backend'] / 'scripts/generate_product_features.py', generator)
+        self.put(self.roots['backend'] / 'scripts/checks/features/generate_product_features.py', generator)
         self.put(self.roots['backend'] / source.PRODUCT_MANIFEST, '{"profile":"phase1_delivery"}\n')
         self.put(self.roots['app'] / source.FULL_MANIFEST, '{"profile":"full-selected"}\n')
         for relative in source.PRODUCT_VALIDATION_INPUTS[2:]:
@@ -103,7 +103,7 @@ def render(contract, *, app_dir, admin_dir):
         backend = self.roots['backend']
         if product == 'full-selected':
             (backend / source.PRODUCT_MANIFEST).write_bytes((self.roots['app'] / source.FULL_MANIFEST).read_bytes())
-        generator = runpy.run_path(str(backend / 'scripts/generate_product_features.py'))
+        generator = runpy.run_path(str(backend / 'scripts/checks/features/generate_product_features.py'))
         manifest = generator['read_manifest'](backend / source.PRODUCT_MANIFEST)
         contract = generator['validate'](manifest, {})
         for path, content in generator['render'](contract, app_dir=self.roots['app'], admin_dir=self.roots['admin']).items():
@@ -238,7 +238,7 @@ def render(contract, *, app_dir, admin_dir):
         self.prepare_product('full-selected')
         self.collect('linux:unit:full-selected', 'full-selected', change=lambda value:
                      value['results'][0]['product_artifact']['validation_inputs'].update(
-                         {'backend:scripts/generate_product_features.py': '0' * 64}))
+                         {'backend:scripts/checks/features/generate_product_features.py': '0' * 64}))
         report = self.verify()
         self.assertTrue(any('RESULT_SOURCE_IDENTITY_MISMATCH' in item for item in report['issues']))
         self.assertTrue(any('RESULT_PRODUCT_SOURCE_MISMATCH' in item for item in report['issues']))

@@ -169,12 +169,12 @@ class TestProductDriftAdminRoot(unittest.TestCase):
             app = root / 'app'
             backend = root / 'backend'
             (app / 'scripts' / 'auto_test_lib').mkdir(parents=True)
-            (backend / 'scripts').mkdir(parents=True)
+            (backend / 'scripts' / 'checks' / 'features').mkdir(parents=True)
             shutil.copyfile(GATE, app / 'scripts' / 'check_auto_test_framework.sh')
             (app / 'scripts' / 'auto_test.py').write_text('')
             (app / 'scripts' / 'capture_integration_screenshots.py').write_text('')
             (app / 'scripts' / 'auto_test_lib' / 'dummy.py').write_text('')
-            (backend / 'scripts' / 'generate_product_features.py').write_text(
+            (backend / 'scripts' / 'checks' / 'features' / 'generate_product_features.py').write_text(
                 'import json, os, sys\n'
                 'from pathlib import Path\n'
                 "Path(os.environ['GATE_ARGS_CAPTURE']).write_text(json.dumps(sys.argv[1:]))\n"

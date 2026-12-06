@@ -142,7 +142,7 @@ class AppFeatureRegistry {
   ///
   /// 与 [isEnabled] 的区别：**不要求键进入编译产品组合清单**
   /// （compiledProductFeatures）。该清单由后端 product-feature-manifest
-  /// 生成（imboy/scripts/generate_product_features.py，跨仓合同），表达
+  /// 生成（imboy/scripts/checks/features/generate_product_features.py，跨仓合同），表达
   /// 「本构建包含哪些业务域」；而灰度开关作用于已含业务域内的渐进放量，
   /// 只受本地硬关闭与远程 snapshot 控制：
   ///

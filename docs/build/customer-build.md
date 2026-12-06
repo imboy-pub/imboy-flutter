@@ -64,7 +64,7 @@ bash scripts/buildapp.sh yaoxin production all        # 现在 fail-closed（正
 
 ## 与既有脚本的关系（复用决策）
 
-- **复用**：`web/build_web.sh`（原样调用）、`scripts/check_sdk_compatibility.py`、后端 `generate_product_features.py --check --require-profile full-selected`（与现有一致的前置门）。
+- **复用**：`web/build_web.sh`（原样调用）、`scripts/check_sdk_compatibility.py`、后端 `scripts/checks/features/generate_product_features.py --check --require-profile full-selected`（与现有一致的前置门）。
 - **门策略**：客户配置 `build_policy.features_gate` 默认 `enforce`（与 vendor 发布一致）；demo/staging 可显式设 `skip_with_disclosure`（该分支不需要本机存在后端仓；跳过事实披露进 build-manifest；**production 无条件 enforce**）。
 - **不直接复用**（行为已核对，属 vendor 发布专用）：`build_android_apk.sh`（changelog 版本门 + vendor 支付宝 ID + `APP_ENV=pro` + pubspec 改写）、`build_ios.sh`（vendor 默认签名 + vendor 支付宝 UL）。buildapp.sh 以客户驱动的等价 flutter 命令替代，平台构建逻辑不复制重写。
 

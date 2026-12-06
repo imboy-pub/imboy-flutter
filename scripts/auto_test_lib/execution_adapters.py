@@ -163,7 +163,7 @@ PRODUCT_ARTIFACTS = (
     'android/app/src/release/AndroidManifest.xml',
 )
 PRODUCT_VALIDATION_INPUTS = (
-    'scripts/generate_product_features.py',
+    'scripts/checks/features/generate_product_features.py',
     'config/product-feature-manifest.json',
     'src/lib/imboy_feature.erl',
     'src/lib/imboy_plugin_registry.erl',
@@ -181,7 +181,7 @@ def _validated_product_artifacts(root: str, backend: str, signature: tuple) -> d
     """
     root_path, backend_path = Path(root), Path(backend)
     try:
-        script = backend_path / 'scripts/generate_product_features.py'
+        script = backend_path / 'scripts/checks/features/generate_product_features.py'
         spec = importlib.util.spec_from_file_location('imboy_execution_product_generator', script)
         generator = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(generator)
