@@ -64,6 +64,7 @@ import 'package:imboy/page/chat/chat/services/chat_burn_service.dart';
 import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart';
 
 import 'message_actions.dart';
+import 'message_offline.dart' show MessageOfflineService;
 import 'message_s2c.dart';
 import 'message_webrtc.dart';
 import 'notification.dart';
@@ -702,6 +703,19 @@ class MessageService with EventSubscriptionManager {
       return false;
     }
     iPrint('⏱️ [1] _receiveMessage 开始: $startTime, msgId: $msgId');
+
+    // M08A（C-04 §2 供给面 1）：在线投递信封 committed_seq 观测（C2C）。
+    // 契约休眠 → 零操作；信封无该字段（旧服务端）→ 不推进 committed。
+    if (chatType == 'C2C') {
+      try {
+        MessageOfflineService.instance.observeEnvelopeCommitted(data);
+      } on Object catch (e) {
+        iPrint(
+          '[device_sync] envelope committed observe failed: '
+          '${e.runtimeType}',
+        );
+      }
+    }
 
     // Live callbacks can overlap while a preceding revoke awaits the server.
     // Hold only the original with the same account, conversation and sender.

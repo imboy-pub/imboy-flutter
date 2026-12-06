@@ -93,6 +93,8 @@ class OfflineMessageWriter {
       Future<void> Function() afterCommit,
     })?
     actionPage,
+    Future<void> Function(Transaction txn, List<String> acknowledgedIds)?
+    onTransactionTail,
   }) async {
     if (messages.isEmpty && actionPage == null) return null;
     final user = UserRepoLocal.to;
@@ -589,6 +591,11 @@ class OfflineMessageWriter {
         }
         if (groupArchive != null) await _requireGroupArchive(txn, groupArchive);
         requireCurrent();
+        // M08A（T08 G2）：调用方的同事务尾钩（设备游标 applied 持久化）。
+        // 在闭包末尾执行：失败随本事务整体回滚，绝不半提交。
+        if (onTransactionTail != null) {
+          await onTransactionTail(txn, List<String>.from(ackMsgIds));
+        }
       });
       if (actionPage != null) await actionPage.afterCommit();
       requireCurrent();

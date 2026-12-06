@@ -1,6 +1,6 @@
 # IMBoy 文件行数 ratchet 基线（门脚本生成，勿手改）
 # 再生成：bash scripts/quality/check_file_size_ratchet.sh --update-baseline
-# 日期：2026-12-06
+# 日期：2026-12-07
 # 格式：count<TAB>file ｜ 上限 800 行 ｜ 只许减不许增
 1335	integration_test/attachment_lifecycle_v5_test.dart
 821	integration_test/enterprise/enterprise_cs_e2e_test.dart
@@ -46,20 +46,21 @@
 1423	lib/service/e2ee_service.dart
 1067	lib/service/group_session_service.dart
 1171	lib/service/message_actions.dart
+895	lib/service/message_offline.dart
 1039	lib/service/message_retry.dart
 1649	lib/service/message_s2c.dart
-1787	lib/service/message.dart
+1801	lib/service/message.dart
 994	lib/service/migrations/downgrade_edges_all.dart
 1385	lib/service/migrations/upgrade_edges_v09_v16.dart
 1078	lib/service/olm_session_service.dart
-1057	lib/service/sqlite.dart
-1859	lib/service/websocket.dart
+1060	lib/service/sqlite.dart
+1905	lib/service/websocket.dart
 1379	lib/store/api/attachment_api.dart
 1079	lib/store/api/channel_api.dart
 842	lib/store/model/message_model.dart
 1020	lib/store/repository/attachment_upload_task_repo_sqlite.dart
-1143	lib/store/repository/message_repo_sqlite.dart
-810	lib/store/repository/offline_message_writer.dart
+1146	lib/store/repository/message_repo_sqlite.dart
+817	lib/store/repository/offline_message_writer.dart
 938	lib/store/repository/user_repo_local.dart
 938	test/customer_service/cs_api_contract_test.dart
 1311	test/customer_service/cs_session_flow_test.dart

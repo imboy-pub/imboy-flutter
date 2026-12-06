@@ -6,13 +6,31 @@ Future<bool> _writeOfflineBatch(
   List<dynamic> messages,
   String type,
   void Function() requireCurrent,
-  HttpClient client,
-) async {
+  HttpClient client, {
+  int? responseCommittedSeq,
+}) async {
   if (messages.isEmpty) {
     return true;
   }
 
   iPrint('开始处理 $type 离线消息，共 ${messages.length} 条');
+
+  // M08A 活路径（休眠门卫）：仅 C2C 且契约激活时构建游标计划；runtime
+  // 为 null → 下方一切设备游标逻辑短路（零接触、零帧、零表访问）。
+  DeviceSyncCursorRuntime? deviceSyncRuntime;
+  Map<String, _DeviceCursorBatchPlan>? deviceCursorPlans;
+  if (type == 'C2C') {
+    try {
+      deviceSyncRuntime = await service._deviceSyncRuntimeFor();
+      requireCurrent();
+    } on Object {
+      // 运行时解析失败（会话切换/库不可用）不阻断既有离线拉取语义。
+      deviceSyncRuntime = null;
+    }
+    if (deviceSyncRuntime != null && deviceSyncRuntime.handlesC2c) {
+      deviceCursorPlans = <String, _DeviceCursorBatchPlan>{};
+    }
+  }
 
   try {
     // 转换消息数据格式，避免修改原始数据
@@ -23,6 +41,15 @@ Future<bool> _writeOfflineBatch(
           MessageOfflineService.normalizeForReceive(msg, type),
         );
       }
+    }
+
+    if (deviceCursorPlans != null) {
+      _observeBatchCommitted(
+        deviceCursorPlans,
+        deviceSyncRuntime!,
+        processedMessages,
+        responseCommittedSeq,
+      );
     }
 
     final encryptedAckIds = <String>[];
@@ -53,6 +80,7 @@ Future<bool> _writeOfflineBatch(
     }
 
     final ordinaryAckIds = <String>[];
+    final appliedDeviceClaims = <String, (int, String)>{};
     Object? ordinaryFailure;
     StackTrace? ordinaryFailureStack;
     if (ordinaryMessages.isNotEmpty) {
@@ -76,6 +104,22 @@ Future<bool> _writeOfflineBatch(
                   propagateErrors: true,
                 );
               },
+              // M08A（T08 G2）：C2C 批次的 applied 推进与机器持久化在
+              // 消息落库的同一事务内完成（调用位=写入器事务尾部）；任一
+              // 失败随事务整体回滚，绝不半提交。
+              onTransactionTail: deviceCursorPlans == null
+                  ? null
+                  : (txn, acknowledgedIds) {
+                      final plans = deviceCursorPlans!;
+                      final runtime = deviceSyncRuntime!;
+                      return _applyCursorClaimsInTransaction(
+                        plans,
+                        runtime,
+                        acknowledgedIds,
+                        appliedDeviceClaims,
+                        txn,
+                      );
+                    },
             );
         requireCurrent();
         if (terminalPage && kIsWeb) {
@@ -107,6 +151,25 @@ Future<bool> _writeOfflineBatch(
       await service._sendOfflineAck(type, msgIds, client, requireCurrent);
       requireCurrent();
     }
+
+    // M08A（C-05）：事务已成功提交的 applied 认领才允许入队 DEVICE_ACK；
+    // 队列合并 per-cursor 条目并按退避重试（确认/拒绝/超时语义见
+    // DeviceAckRetryQueue）。
+    if (appliedDeviceClaims.isNotEmpty) {
+      requireCurrent();
+      final runtime = deviceSyncRuntime!;
+      for (final entry in appliedDeviceClaims.entries) {
+        final plan = deviceCursorPlans![entry.key];
+        if (plan == null) continue;
+        runtime.enqueueAck(
+          plan.machine.key,
+          entry.value.$1,
+          lastEventId: entry.value.$2,
+        );
+      }
+      unawaited(runtime.ackQueue.pump());
+    }
+
     // 已提交的安全消息仍可 ACK，但失败批次不能推进游标或计为成功。
     if (ordinaryFailure != null) {
       Error.throwWithStackTrace(ordinaryFailure, ordinaryFailureStack!);
@@ -121,5 +184,112 @@ Future<bool> _writeOfflineBatch(
   } on Object catch (e) {
     iPrint('处理 $type 离线消息失败: ${e.runtimeType}');
     rethrow;
+  }
+}
+
+/// C2C 批次的设备游标计划：一个分区（会话域 c2c:{min}:{max}）一条。
+/// 收集本批信封的 conv_seq（位置→msg_id 锚）与 committed_seq 观测。
+class _DeviceCursorBatchPlan {
+  _DeviceCursorBatchPlan(this.machine);
+
+  final DeviceSyncCursorMachine machine;
+
+  /// 本批信封携带的 conv_seq → msg_id（相关性锚）。
+  final Map<int, String> seqToMsgId = {};
+
+  /// 事务尾部连续认领：从当前 applied 起，按本批已认账（acknowledged）
+  /// 的 msg_id 连续延伸；遇缺口/未认账位置即停（诚实窗口——绝不越过
+  /// 本地未应用的位置宣称 applied）。返回 null = 无可认领。
+  (int, String)? resolveAppliedClaim(Set<String> acknowledgedIds) {
+    final phase = machine.phase;
+    if (phase == DeviceSyncPhase.stale || machine.isRevoked) {
+      // STALE/REVOKED 需要走显式恢复/整备流（另卡），普通批次不得推进。
+      return null;
+    }
+    final committed = machine.watermarks.committedSeq;
+    var applied = machine.watermarks.appliedSeq;
+    var lastEventId = machine.lastEventId;
+    final seqs = seqToMsgId.keys.toList()..sort();
+    for (final seq in seqs) {
+      if (seq <= applied) continue;
+      if (seq != applied + 1) break; // 缺口：停止（诚实窗口）
+      if (seq > committed) break; // 无 committed 供给 → 不推进（诚实窗口）
+      final msgId = seqToMsgId[seq]!;
+      if (!acknowledgedIds.contains(msgId)) break;
+      applied = seq;
+      lastEventId = msgId;
+    }
+    if (applied > machine.watermarks.appliedSeq) {
+      return (applied, lastEventId);
+    }
+    return null;
+  }
+}
+
+/// 批级 committed 观测（C-04 §2）：响应级 committed_seq + 逐信封
+/// committed_seq 都作为 observeCommitted 输入；缺失/非法 → 不推进
+/// （诚实窗口，机器既有单调守卫处理越序）。
+void _observeBatchCommitted(
+  Map<String, _DeviceCursorBatchPlan> plans,
+  DeviceSyncCursorRuntime runtime,
+  List<Map<String, dynamic>> messages,
+  int? responseCommittedSeq,
+) {
+  final self = authSessionReader.current.uid;
+  if (self.isEmpty) return;
+  for (final msg in messages) {
+    final from = msg['from']?.toString() ?? '';
+    final to = msg['to']?.toString() ?? '';
+    final peer = from == self ? to : from;
+    if (peer.isEmpty) continue;
+    final key = DeviceCursorKey(
+      environment: currentEnv,
+      uid: self,
+      did: deviceId,
+      partitionKey: c2cPartitionKey(self, peer),
+    );
+    final plan = plans.putIfAbsent(
+      key.partitionKey,
+      () => _DeviceCursorBatchPlan(runtime.machineFor(key)),
+    );
+    final envelopeCommitted = parseSeqString(msg['committed_seq']);
+    if (envelopeCommitted != null && envelopeCommitted > 0) {
+      plan.machine.observeCommitted(envelopeCommitted);
+    }
+    final seq = parseSeqString(msg['conv_seq']);
+    final msgId = (msg['msg_id'] ?? msg['id'])?.toString() ?? '';
+    if (seq != null && seq > 0 && msgId.isNotEmpty) {
+      plan.seqToMsgId[seq] = msgId;
+    }
+  }
+  if (responseCommittedSeq == null || responseCommittedSeq <= 0) return;
+  for (final plan in plans.values) {
+    plan.machine.observeCommitted(responseCommittedSeq);
+  }
+}
+
+/// 消息落库事务尾部（OfflineMessageWriter 事务闭包内、提交前）：把每
+/// 个分区的连续 applied 认领推进到内存机器并随同一事务持久化（T08 G2）。
+/// [appliedClaims] 供提交成功后 enqueueAck 使用——本地事务未提交绝不
+/// 入队（C-05）。
+Future<void> _applyCursorClaimsInTransaction(
+  Map<String, _DeviceCursorBatchPlan> plans,
+  DeviceSyncCursorRuntime runtime,
+  List<String> acknowledgedIds,
+  Map<String, (int, String)> appliedClaims,
+  Transaction txn,
+) async {
+  final acknowledged = acknowledgedIds.toSet();
+  for (final entry in plans.entries) {
+    final plan = entry.value;
+    final claim = plan.resolveAppliedClaim(acknowledged);
+    if (claim == null) continue;
+    plan.machine.markApplied(claim.$1, lastEventId: claim.$2);
+    await runtime.persistMachineInTransaction(
+      txn,
+      plan.machine,
+      updatedAtMs: DateTimeHelper.millisecond(),
+    );
+    appliedClaims[entry.key] = claim;
   }
 }

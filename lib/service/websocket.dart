@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/widgets.dart'
     show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 import 'package:imboy/service/app_logger.dart';
+import 'package:imboy/service/device_sync/device_sync_ack_protocol.dart';
 import 'package:imboy/service/event_subscription_manager.dart';
 import 'package:imboy/service/events/events.dart';
 import 'package:imboy/service/ack_manager.dart';
@@ -104,6 +105,19 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
   static WebSocketService? _instance;
   static WebSocketService get to => _instance ??= WebSocketService._internal();
   WebSocketService._internal();
+
+  /// M08A：下行 DEVICE_ACK 确认/拒绝帧的拦截汇。
+  ///
+  /// 由活路径接线（MessageOfflineService 的设备游标运行时）注册；null =
+  /// 休眠（契约缺失或账号切换间隙）——device_ack_confirm/rejected/error
+  /// 帧仅记录丢弃，绝不进入通用 ACK/SERVER_ACK 追踪或事件总线（见
+  /// _dispatchBusinessMessage 的先行拦截分支）。
+  void Function(Map<String, dynamic> message)? onDeviceAckFrame;
+
+  /// Null-safe peek（不触发构造）：M08A 拆除/注册路径专用。直接用 `to`
+  /// 会在无 WS 会话的纯测试 zone 里首次构造单例，连带启动
+  /// PersistentMessageQueue 周期 Timer（测试不变量报 pending timer）。
+  static WebSocketService? get instanceOrNull => _instance;
 
   // 状态管理
   SocketStatus _status = SocketStatus.disconnected;
@@ -995,6 +1009,25 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
       var messageId = msg['id']?.toString() ?? '';
       msg['type'] = messageType;
 
+      // M08A（C-04 冻结 §6/§10.5）：DEVICE_ACK 下行确认/拒绝帧先行拦截。
+      // 它们是上行 device_ack 的异步回执（correlation=last_event_id，无
+      // 帧 id），绝不允许进入通用 ACK/SERVER_ACK 追踪、CLIENT_ACK 回执
+      // 或事件总线；休眠/账号切换间隙无处理器时仅记录丢弃。
+      if (action == DeviceAckProtocol.confirmAction ||
+          action == DeviceAckProtocol.rejectedAction ||
+          action == DeviceAckProtocol.errorAction) {
+        final handler = onDeviceAckFrame;
+        if (handler == null) {
+          iPrint(
+            '[WS] $action dropped (no device-ack handler) '
+            '[${message.length} bytes]',
+          );
+        } else {
+          handler(msg);
+        }
+        return;
+      }
+
       // 服务端 ACK/错误帧偶发不把 msgId 放在 id 字段（无帧头降级 JSON），
       // 跨常见字段名兜底提取，否则 CLIENT_ACK_ERROR 无法关联 → 确认超时重发死循环
       if (messageId.isEmpty) {
@@ -1689,6 +1722,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
               'message_revoke_ack',
               'message_edit_ack',
               'journal_c2c_lease',
+              'device_ack',
             }.contains(data['action']) ||
             !{'C2C', 'C2G', 'C2S'}.contains(data['type']) ||
             data['id']?.toString().isEmpty != false) {
@@ -1700,6 +1734,18 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
               data['to']?.toString().isNotEmpty == true &&
               payload is Map &&
               payload['peer_id']?.toString() == data['to']?.toString();
+        }
+        if (data['action'] == 'device_ack') {
+          // M08A：DEVICE_ACK 直控白名单（最小扩展）。仅接受结构完整的
+          // 游标认领帧；字段值不在此校验语义（服务端以认证上下文盖戳）。
+          return data['type'] == 'C2C' &&
+              payload is Map &&
+              payload['env']?.toString().isNotEmpty == true &&
+              payload['uid']?.toString().isNotEmpty == true &&
+              payload['did']?.toString().isNotEmpty == true &&
+              payload['partition_key']?.toString().isNotEmpty == true &&
+              RegExp(r'^[0-9]+$')
+                  .hasMatch(payload['applied_seq']?.toString() ?? '');
         }
         return payload is Map &&
             payload['original_msg_id']?.toString().isNotEmpty == true;

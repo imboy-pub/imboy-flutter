@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:imboy/component/helper/app_clock.dart';
 
 import 'package:imboy/component/helper/func.dart';
+import 'package:imboy/component/helper/datetime.dart' show DateTimeHelper;
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/component/http/channel_id_response_decoder.dart';
 import 'package:imboy/component/http/http_request_policy.dart';
@@ -17,12 +18,21 @@ import 'package:imboy/config/init.dart';
 import 'package:imboy/service/event_bus.dart';
 import 'package:imboy/service/auth_session_scope.dart';
 import 'package:imboy/service/events/common_events.dart';
+import 'package:imboy/service/device_sync/device_ack_ws_sender.dart';
+import 'package:imboy/service/device_sync/device_cursor_key.dart';
+import 'package:imboy/service/device_sync/device_sync_cursor_engine.dart';
+import 'package:imboy/service/device_sync/device_sync_cursor_machine.dart';
+import 'package:imboy/service/device_sync/device_sync_ack_protocol.dart';
+import 'package:imboy/app_core/feature_flags/app_manifest_service.dart'
+    show AppManifestService;
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/service/e2ee_health_check_service.dart';
 import 'package:imboy/service/storage.dart';
+import 'package:imboy/service/websocket.dart' show WebSocketService;
 import 'package:imboy/service/browser_attachment_durability.dart'
     show durableBrowserAccountDatabase;
 import 'package:imboy/service/sqlite.dart' show SqliteService;
+import 'package:sqflite_common/sqlite_api.dart' show Transaction;
 
 import 'message_s2c.dart';
 import 'message.dart';
@@ -46,7 +56,8 @@ class MessageOfflineService {
     .._c2gCursor = ''
     .._c2gCursorKey = ''
     .._s2cLastMsgAt = 0
-    .._pullCooldown.clear();
+    .._pullCooldown.clear()
+    .._teardownDeviceSyncRuntime();
 
   /// 私有构造函数
   MessageOfflineService._internal() {
@@ -129,6 +140,20 @@ class MessageOfflineService {
   /// 连续失败次数（指数退避）
   int _consecutivePullFailures = 0;
 
+  // ==================== M08A：L4 设备游标运行时（契约激活门控） ====================
+  // 全部接线以 DeviceSyncCursorEngine.maybe(...) != null 为前提：manifest
+  // 契约缺失/畸形 → runtime 为 null → 零接触、零帧、零表访问（legacy 毫秒
+  // 游标权威不变，no-touch 测试语义保持）。
+  DeviceSyncCursorRuntime? _deviceSyncRuntime;
+  DeviceAckWsSender? _deviceAckSender;
+  Timer? _deviceAckPumpTimer;
+
+  /// 当前 runtime 绑定作用域（env/uid/did/契约分区集）。作用域漂移
+  /// （账号/环境切换、契约变化）触发重建。
+  String _deviceSyncBinding = '';
+
+  static const Duration _deviceAckPumpInterval = Duration(seconds: 15);
+
   // ==================== 拉取埋点指标 ====================
   int _requestedTotal = 0;
   int _forceRequestedTotal = 0;
@@ -194,6 +219,10 @@ class MessageOfflineService {
     _c2gLastMsgAt = 0;
     _c2gCursor = '';
     _s2cLastMsgAt = 0;
+    // M08A：登出/账号切换路径（init.dart dispose 调用位）拆除设备游标
+    // 运行时：挂起的 ACK 队列清空、下行帧拦截汇注销。持久化行保留，
+    // 同作用域重登录由 restore 恢复。
+    _teardownDeviceSyncRuntime();
     _instance = null;
   }
 
@@ -604,12 +633,19 @@ class MessageOfflineService {
       return (fetched: 0, complete: true);
     }
 
+    // M08A（C-04 §2 供给面 2）：offline REST 响应级 committed_seq
+    //（响应级字段，行不加列）；缺失/非法 → null，不推进 committed。
+    final responseCommitted = parseSeqString(section['committed_seq']);
+
     final complete = await _writeOfflineBatch(
       this,
       rawList,
       chatType,
       requireCurrent,
       client,
+      responseCommittedSeq: responseCommitted != null && responseCommitted > 0
+          ? responseCommitted
+          : null,
     );
     requireCurrent();
     return (fetched: rawList.length, complete: complete);
@@ -678,6 +714,124 @@ class MessageOfflineService {
     persistCursor(Keys.offlineCursorC2c, _c2cLastMsgAt);
     persistCursor(Keys.offlineCursorC2g, _c2gLastMsgAt);
     persistCursor(Keys.offlineCursorS2c, _s2cLastMsgAt);
+  }
+
+  // ==================== M08A：设备游标运行时（激活门控接线） ====================
+
+  /// 解析（必要时重建）当前作用域的设备游标运行时。
+  ///
+  /// 契约缺失/畸形、env/uid/did 任一为空 → null 且确保既有运行时被拆除
+  /// （休眠门卫：零接触、零帧、零表访问）。运行时按 (env, uid, did, 契约
+  /// 分区集) 绑定；漂移即重建（账号切换路径不依赖调用方显式清理）。
+  Future<DeviceSyncCursorRuntime?> _deviceSyncRuntimeFor() async {
+    final environment = currentEnv;
+    final uid = authSessionReader.current.uid;
+    final did = deviceId;
+    if (environment.isEmpty || uid.isEmpty || did.isEmpty) {
+      if (_deviceSyncRuntime != null) _teardownDeviceSyncRuntime();
+      return null;
+    }
+    final manifest = AppManifestService.manifest;
+    final contract = manifest?.journalDeviceCursorContract;
+    if (contract == null) {
+      // 契约消失（服务端降级/清单刷新）：回到完全休眠。
+      if (_deviceSyncRuntime != null) _teardownDeviceSyncRuntime();
+      return null;
+    }
+    final partitions = contract.partitions.toList()..sort();
+    final binding = [environment, uid, did, ...partitions].join('\x1F');
+    final existing = _deviceSyncRuntime;
+    if (existing != null && binding == _deviceSyncBinding) return existing;
+
+    _teardownDeviceSyncRuntime();
+    final db = await SqliteService.to.db;
+    if (db == null) return null;
+    final sender = DeviceAckWsSender();
+    DeviceSyncCursorRuntime? runtime;
+    runtime = DeviceSyncCursorEngine.maybe(
+      manifest!.messageContracts,
+      db: db,
+      sender: sender,
+      onReprepare: (DeviceCursorKey key, int refusedSeq) {
+        // 整备重读（AHEAD/NON_MONOTONIC）：以持久化行的 applied 为本地
+        // 真源刷新挂起认领；引导/恢复流的完整 re-anchor 另卡交付。
+        final active = runtime;
+        if (active != null) {
+          unawaited(_refreshPendingClaimFromStore(active, key));
+        }
+      },
+    );
+    if (runtime == null) return null;
+    await runtime.restore(environment: environment, uid: uid, did: did);
+    // 下行 CONFIRM/REJECTED 拦截汇：休眠期为 null（websocket 侧仅记录
+    // 丢弃）。instanceOrNull：WS 未构造（纯测试 zone/极早期）时不触发
+    // 单例构造；无单例即无 socket，帧本就不可能到达。
+    WebSocketService.instanceOrNull?.onDeviceAckFrame =
+        sender.handleDownlinkFrame;
+    _deviceAckSender = sender;
+    _deviceSyncRuntime = runtime;
+    _deviceSyncBinding = binding;
+    // 退避重试的周期泵（队列自身合并并发 pump；空闲期无新批次时保证
+    // 挂起条目仍按退避时间表重试）。
+    _deviceAckPumpTimer ??= Timer.periodic(_deviceAckPumpInterval, (_) {
+      final active = _deviceSyncRuntime;
+      if (active != null) unawaited(active.ackQueue.pump());
+    });
+    return runtime;
+  }
+
+  Future<void> _refreshPendingClaimFromStore(
+    DeviceSyncCursorRuntime runtime,
+    DeviceCursorKey key,
+  ) async {
+    try {
+      final persisted = await runtime.store.load(key);
+      final entry = runtime.ackQueue.entryFor(key);
+      if (persisted == null || entry == null) return;
+      final applied = persisted.watermarks.appliedSeq;
+      if (applied > entry.appliedSeq) {
+        runtime.enqueueAck(key, applied, lastEventId: persisted.lastEventId);
+      }
+    } on Object catch (e) {
+      iPrint('[device_sync] reprepare re-read failed: ${e.runtimeType}');
+    }
+  }
+
+  /// 拆除设备游标运行时（登出/账号切换/契约消失/本地数据清除）。
+  void _teardownDeviceSyncRuntime() {
+    _deviceAckPumpTimer?.cancel();
+    _deviceAckPumpTimer = null;
+    _deviceSyncRuntime?.dispose();
+    _deviceSyncRuntime = null;
+    _deviceAckSender?.dispose();
+    _deviceAckSender = null;
+    _deviceSyncBinding = '';
+    WebSocketService.instanceOrNull?.onDeviceAckFrame = null;
+  }
+
+  /// 在线投递信封 committed_seq 观测（C-04 §2 供给面 1，M08A 消费）。
+  ///
+  /// 由 MessageService._receiveMessage（在线 C2C 与加密离线路径共用落库
+  /// 入口）调用：信封无 committed_seq（旧服务端）→ 不推进 committed
+  /// （诚实窗口）。休眠（无运行时）→ 零操作。纯内存水位推进，零表访问。
+  void observeEnvelopeCommitted(Map<String, dynamic> envelope) {
+    final runtime = _deviceSyncRuntime;
+    if (runtime == null || !runtime.handlesC2c) return;
+    final self = authSessionReader.current.uid;
+    if (self.isEmpty) return;
+    final from = envelope['from']?.toString() ?? '';
+    final to = envelope['to']?.toString() ?? '';
+    final peer = from == self ? to : from;
+    if (peer.isEmpty) return;
+    final committed = parseSeqString(envelope['committed_seq']);
+    if (committed == null || committed <= 0) return;
+    final key = DeviceCursorKey(
+      environment: currentEnv,
+      uid: self,
+      did: deviceId,
+      partitionKey: c2cPartitionKey(self, peer),
+    );
+    runtime.machineFor(key).observeCommitted(committed);
   }
 
   void _markPullSuccess({required int totalFetched}) {

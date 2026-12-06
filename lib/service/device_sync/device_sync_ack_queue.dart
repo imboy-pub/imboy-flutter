@@ -181,6 +181,10 @@ class DeviceAckRetryQueue {
         }
       case DeviceAckSendStatus.timeout:
       case DeviceAckSendStatus.transportError:
+      case DeviceAckSendStatus.rejectedTransient:
+        // TRANSIENT (C-04 §3, journal unreachable) keeps the same fail-closed
+        // backoff as transport failures: resend the SAME applied value, no
+        // reprepare — the claim itself was not refused.
         entry.attempts++;
         _scheduleRetry(entry);
         if (entry.attempts >= maxAttempts) {

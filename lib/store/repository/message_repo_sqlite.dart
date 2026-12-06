@@ -1022,6 +1022,8 @@ class MessageRepo implements MessageRepository {
       Future<void> Function() afterCommit,
     })?
     actionPage,
+    Future<void> Function(Transaction txn, List<String> acknowledgedIds)?
+    onTransactionTail,
   }) {
     if (groupArchive != null && (!trustedArchive || tableName != c2gTable)) {
       throw ArgumentError('Group archive requires its own message repository');
@@ -1079,6 +1081,7 @@ class MessageRepo implements MessageRepository {
       groupArchive: groupArchive,
       requireGroupOfflineCurrent: requireGroupOfflineCurrent,
       actionPage: actionPage,
+      onTransactionTail: onTransactionTail,
     );
   }
 

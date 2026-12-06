@@ -90,6 +90,35 @@ void main() {
       })!.code,
       DeviceAckRejectionCode.ahead,
     );
+    // C-04 §6 frozen REJECT shape (device_ack_rejected + reason), incl. the
+    // TRANSIENT code the MVP03 backend emits when the journal is unreachable.
+    expect(
+      DeviceAckRejection.fromWire({
+        'action': 'device_ack_rejected',
+        'reason': 'ACK_REJECTED_AHEAD',
+        'partition_key': 'c2c:1:2',
+        'correlation': 'evt-9',
+      })!.code,
+      DeviceAckRejectionCode.ahead,
+    );
+    expect(
+      DeviceAckRejection.fromWire({
+        'action': 'device_ack_rejected',
+        'reason': 'ACK_REJECTED_TRANSIENT',
+        'partition_key': 'c2c:1:2',
+        'correlation': 'evt-9',
+      })!.code,
+      DeviceAckRejectionCode.transient,
+    );
+    expect(
+      DeviceAckRejection.fromWire({
+        'action': 'device_ack_rejected',
+        'reason': 'ACK_REJECTED_NON_MONOTONIC',
+        'partition_key': 'c2c:1:2',
+        'correlation': 'evt-9',
+      })!.code,
+      DeviceAckRejectionCode.nonMonotonic,
+    );
     expect(DeviceAckConfirmation.fromWire({'action': 'other'}), isNull);
     // safeParseBigIntJson semantics: canonical decimal strings only.
     expect(parseSeqString('007'), isNull);
@@ -208,6 +237,32 @@ void main() {
     await queue.pump();
     expect(refused, [9]);
     expect(queue.pendingCount, 0); // maxAttempts exhausted → give-up path
+  });
+
+  test('TRANSIENT (journal unreachable, C-04 §3) keeps the entry on backoff '
+      'resending the SAME claim without needsReprepare', () async {
+    var clockMs = 0;
+    final sender = _ScriptedSender([
+      rejectionOf(DeviceAckRejectionCode.transient),
+      confirmOf(9),
+    ]);
+    final queue = DeviceAckRetryQueue(
+      ackSender: sender,
+      onConfirmed: (_, _) {},
+      clock: () => DateTime.fromMillisecondsSinceEpoch(clockMs),
+    );
+    queue.enqueue(keyOf('c2c:1:2'), 9);
+    await queue.pump();
+    final entry = queue.entryFor(keyOf('c2c:1:2'))!;
+    expect(entry.needsReprepare, isFalse); // not an 整备 case
+    expect(entry.attempts, 1);
+    expect(queue.pendingCount, 1);
+    clockMs += 3100;
+    await queue.pump();
+    // Resend of the SAME applied value; CONFIRM closes the entry.
+    expect(sender.received, hasLength(2));
+    expect(sender.received.last.appliedSeq, 9);
+    expect(queue.pendingCount, 0);
   });
 
   test(

@@ -26,6 +26,7 @@ abstract final class DeviceSyncCursorEngine {
     Map<String, dynamic> messageContracts, {
     required Database db,
     required DeviceAckSender sender,
+    void Function(DeviceCursorKey key, int refusedSeq)? onReprepare,
   }) {
     final contract = JournalDeviceCursorContract.fromMap(messageContracts);
     if (contract == null) return null;
@@ -33,6 +34,7 @@ abstract final class DeviceSyncCursorEngine {
       partitions: contract.partitions,
       db: db,
       ackSender: sender,
+      onReprepare: onReprepare,
     );
   }
 }
@@ -44,10 +46,12 @@ class DeviceSyncCursorRuntime {
     required this.partitions,
     required Database db,
     required DeviceAckSender ackSender,
+    void Function(DeviceCursorKey key, int refusedSeq)? onReprepare,
   }) : store = DeviceSyncCursorStore(db) {
     ackQueue = DeviceAckRetryQueue(
       ackSender: ackSender,
       onConfirmed: (key, acked) => machineFor(key).confirmAcked(acked),
+      onReprepare: onReprepare,
     );
   }
 
@@ -71,6 +75,17 @@ class DeviceSyncCursorRuntime {
       () => DeviceSyncCursorMachine(key: key),
     );
   }
+
+  /// Resolve (never create) the machine for a device-scoped partition.
+  /// Read side for DOWNLINK CONFIRM/REJECT routing: those frames carry only
+  /// `partition_key`; the device scope (env/uid/did) comes from the local
+  /// authenticated session. Returns null when this scope has no machine.
+  DeviceSyncCursorMachine? machineForPartition(
+    String partitionKey, {
+    required String environment,
+    required String uid,
+    required String did,
+  }) => _machines['$environment\x1F$uid\x1F$did\x1F$partitionKey'];
 
   /// Restore machines persisted for this device scope.
   Future<List<DeviceSyncCursorMachine>> restore({
@@ -118,5 +133,13 @@ class DeviceSyncCursorRuntime {
     ackQueue.dropCursor(key);
     _machines.remove(key.storageId);
     await store.delete(key);
+  }
+
+  /// Full teardown (logout / account switch): drop every in-memory machine
+  /// and every pending ACK claim. Persisted rows stay for the same-scope
+  /// re-login restore.
+  void dispose() {
+    ackQueue.clear();
+    _machines.clear();
   }
 }
