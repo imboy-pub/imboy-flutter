@@ -4,7 +4,7 @@
   "repositories": {
     "backend": {
       "repository": "imboy-pub/imboy",
-      "sha": "79ee792212fe34665b1939986fb4b928efec98c1"
+      "sha": "8f30136ac19aec58486363e1584eab4b1985e3a5"
     },
     "admin": {
       "repository": "imboy-pub/imboy-admin-frontend",
