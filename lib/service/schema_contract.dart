@@ -234,7 +234,7 @@ class SchemaContract {
     DatabaseExecutor db, {
     required int version,
   }) async {
-    final required = {37, 38, 39, 40, 41}.contains(version)
+    final required = {37, 38, 39, 40, 41, 42}.contains(version)
         ? <String, Set<String>>{
             ...requiredColumnsByVersion[36]!,
             'channel': {
@@ -242,9 +242,23 @@ class SchemaContract {
               'scope',
               'workspace_id',
             },
-            if (version >= 39 && version <= 41)
+            if (version >= 39 && version <= 42)
               'channel_inbox_preference': {'endpoint', 'channel_id', 'scope'},
             if (version == 41) 'attachment_upload_task': {'recovery_origin'},
+            if (version == 42)
+              'device_sync_cursor': {
+                'env',
+                'uid',
+                'did',
+                'partition_key',
+                'committed_seq',
+                'applied_seq',
+                'acked_seq',
+                'phase',
+                'last_event_id',
+                'history_window',
+                'updated_at',
+              },
           }
         : requiredColumnsByVersion[version] ?? const {};
     final violations = <String>[];
@@ -264,7 +278,7 @@ class SchemaContract {
         violations.add('missing column: $table.$col (v$version)');
       }
     }
-    if ({36, 37, 38, 39, 40, 41}.contains(version)) {
+    if ({36, 37, 38, 39, 40, 41, 42}.contains(version)) {
       for (final table in [
         'msg_c2c',
         'msg_c2g',
@@ -281,7 +295,7 @@ class SchemaContract {
         }
       }
     }
-    if (version >= 39 && version <= 41) {
+    if (version >= 39 && version <= 42) {
       final info = await db.rawQuery(
         'PRAGMA table_info(channel_inbox_preference)',
       );
@@ -312,7 +326,35 @@ class SchemaContract {
         violations.add('expected personal-only preference scope (v$version)');
       }
     }
-    if (version == 40 || version == 41) {
+    if (version == 42) {
+      // v42（M08A）：device_sync_cursor 行必须按完整 cursor_key 寻址
+      //（跨 did 零继承，T04 §5），水位列非负默认零。
+      final info = await db.rawQuery('PRAGMA table_info(device_sync_cursor)');
+      for (final column in [
+        'env',
+        'uid',
+        'did',
+        'partition_key',
+        'committed_seq',
+        'applied_seq',
+        'acked_seq',
+        'phase',
+        'last_event_id',
+        'history_window',
+        'updated_at',
+      ]) {
+        if (!info.any((row) => row['name'] == column)) {
+          violations.add('missing column: device_sync_cursor.$column (v42)');
+        }
+      }
+      final key = info.where((row) => (row['pk'] as int) > 0).toList()
+        ..sort((a, b) => (a['pk'] as int).compareTo(b['pk'] as int));
+      if (key.map((row) => row['name']).join(',') !=
+          'env,uid,did,partition_key') {
+        violations.add('expected full cursor_key composite primary key (v42)');
+      }
+    }
+    if (version == 40 || version == 41 || version == 42) {
       for (final table in messageFtsTables) {
         final name = '${table}_fts';
         final rows = await db.rawQuery(

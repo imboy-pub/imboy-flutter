@@ -1802,3 +1802,23 @@ PRAGMA user_version = 40;
 
 ALTER TABLE "attachment_upload_task" ADD COLUMN "recovery_origin" TEXT;
 PRAGMA user_version = 41;
+
+-- VERSION: 42
+-- DESC: L4 device sync cursor shadow table (M08A)
+
+CREATE TABLE IF NOT EXISTS device_sync_cursor (
+  env TEXT NOT NULL,
+  uid TEXT NOT NULL,
+  did TEXT NOT NULL,
+  partition_key TEXT NOT NULL,
+  committed_seq INTEGER NOT NULL DEFAULT 0,
+  applied_seq INTEGER NOT NULL DEFAULT 0,
+  acked_seq INTEGER NOT NULL DEFAULT 0,
+  phase TEXT NOT NULL DEFAULT 'bootstrap',
+  last_event_id TEXT NOT NULL DEFAULT '',
+  history_window INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (env, uid, did, partition_key)
+)
+;
+PRAGMA user_version = 42;

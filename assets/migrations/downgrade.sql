@@ -34,6 +34,12 @@
 -- PRAGMA user_version = 9;
 
 
+-- VERSION: 42
+-- DESC: drop L4 device sync cursor shadow table
+
+DROP TABLE IF EXISTS device_sync_cursor;
+PRAGMA user_version = 41;
+
 -- VERSION: 40
 -- DESC: restore v39 contentless indexes without changing messages
 
