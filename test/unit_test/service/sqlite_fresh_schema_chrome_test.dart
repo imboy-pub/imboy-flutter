@@ -67,7 +67,7 @@ Future<List<Map<String, Object?>>> _objects(common.Database db) => db.rawQuery(
 );
 
 Future<void> _verifyProductionSchema(common.Database db) async {
-  expect(await db.getVersion(), 41);
+  expect(await db.getVersion(), 42);
   final objects = await _objects(db);
   final tables = {
     for (final row in objects)
@@ -104,16 +104,16 @@ Future<void> _verifyProductionSchema(common.Database db) async {
   expect(
     objects.where((row) => row['type'] == 'trigger'),
     isEmpty,
-    reason: 'Fresh v41 must not silently activate the unregistered v38 draft',
+    reason: 'Fresh v42 must not silently activate the unregistered v38 draft',
   );
   final idColumn = (await db.rawQuery('PRAGMA table_info(msg_c2c)'))
       .singleWhere((row) => row['name'] == 'id');
   expect(idColumn['type'], 'TEXT');
-  expect(await SchemaContract.verifyInvariants(db, version: 41), isEmpty);
+  expect(await SchemaContract.verifyInvariants(db, version: 42), isEmpty);
   final meta = await ImboySchemaMeta.readAll(db);
-  expect(meta['schema_version'], '41');
+  expect(meta['schema_version'], '42');
   expect(meta['migration_state'], 'ok');
-  expect(meta['last_migration_id'], 'baseline_create_v41');
+  expect(meta['last_migration_id'], 'upgrade_v42_device_sync_cursor');
   expect(meta['schema_hash'], matches(RegExp(r'^[0-9a-f]{64}$')));
   expect(
     (await db.rawQuery('PRAGMA application_id')).single.values.single,
