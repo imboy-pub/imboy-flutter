@@ -176,7 +176,7 @@ jobs:
 
       - name: Upload Semgrep results
         if: ${{ !cancelled() && hashFiles('.security-reports/semgrep.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: .security-reports/semgrep.sarif
           category: semgrep
@@ -367,7 +367,7 @@ jobs:
 
       - name: Upload Trivy results
         if: ${{ !cancelled() && hashFiles('.security-reports/trivy.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: .security-reports/trivy.sarif
           category: trivy
