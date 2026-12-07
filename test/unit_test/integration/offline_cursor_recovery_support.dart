@@ -1,5 +1,5 @@
 // offline 游标恢复/重放隔离共享 fixture（拆分自 offline_cursor_recovery_test.dart，
-// file_size_ratchet <800 行约束）。
+// 历史 800 行统一阈值时期拆分）。
 //
 // OfflineFixtureAdapter：镜像服务端 created_at>=cursor 且未 ACK 谓词；
 // ScriptedPullAdapter：脚本化多页响应；fl04* helper：帧编码/测试库打开/token 安装。

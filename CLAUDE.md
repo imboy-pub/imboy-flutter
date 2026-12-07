@@ -117,6 +117,7 @@ flutter build ios                   # iOS 发布构建（iOS 无 flavor scheme�
 ### 开发规则
 
 - **Android 调试必须使用真机**，禁止用模拟器做功能验证。
+- 文件大小统一门禁：生产 Dart 源码最多 **1200 行**，`test/` 与 `integration_test/` 测试源码最多 **2000 行**；CI 按 PR base/head 对变更文件执行 ratchet，新超限文件阻断、历史超限文件只允许减少。细则与本地验证命令见 [scripts/quality/README.md](./scripts/quality/README.md)。
 - 后端代码位于 `../imboy/`（Erlang/OTP 28+）。
 
 ---

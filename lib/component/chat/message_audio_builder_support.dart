@@ -1,5 +1,5 @@
 // 语音消息 Builder 纯逻辑支撑件（A03；从 message_audio_builder_mobile.dart
-// 下沉，满足文件行数 ratchet ≤800）。
+// 下沉，保持移动端音频 Builder 与纯逻辑支撑职责分离。
 //
 // 只放无 State 依赖的纯逻辑与绘制器；播放控制、下载授权、生命周期仍归
 // message_audio_builder_mobile.dart 的 State。mobile 与本文件同目录、

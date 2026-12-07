@@ -1,6 +1,6 @@
 // FL-04 set_region 页面 widget 测试共享 fixture/harness。
 //
-// 拆分自 set_region_page_widget_test.dart（file_size_ratchet <800 行约束）：
+// 拆分自 set_region_page_widget_test.dart（历史 800 行统一阈值时期）：
 // 假 prefs registry / fixture Notifier / 语言重建壳 / 地区流程 pump 辅助 /
 // FakeGeoSource（geo_regions 选择器内存数据源）下沉至此；用例按业务域
 // 分布在 set_region_page_widget_test.dart 与

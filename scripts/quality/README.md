@@ -5,7 +5,7 @@
 | 门 | 范围 | 基线 | 状态 |
 |---|---|---|---|
 | `check_analyzer_ratchet.sh` | **全仓** analyzer | `analyzer_ratchet_baseline.txt`（**零基线**） | APP-02（2026-08-29）新增 |
-| `check_file_size_ratchet.sh` | **全仓** Dart 文件行数 | `file_size_baseline.txt`（117 个存量超限，2026-11-26 重采） | APP-02（2026-08-29）新增 |
+| `check_file_size_ratchet.sh` | **PR 变更文件** Dart 行数 | base/head 逐文件比较；`file_size_baseline.txt` 仅为历史审计快照 | APP-02（2026-08-29）新增 |
 | `check_analyze_increment.sh` | 双体验功能目录（16 前缀） | `analyze_baseline.txt` | 历史门，零基线后自动恒 PASS |
 
 ## 1. 全仓 analyzer ratchet 门（check_analyzer_ratchet.sh）
@@ -47,26 +47,28 @@ bash scripts/quality/check_analyzer_ratchet.sh --update-baseline   # 有意变�
 
 ### 规则
 
-编码规范：Dart 源文件 **< 800 行**。存量 117 个文件超限（2026-11-26 按当前仓库重新采样）（最大 5057 行，
-`test/unit_test/store/attachment_upload_task_recovery_test.dart`）已入基线，只防新增债务：
+分级阈值：生产 Dart 源码 **1200 行**；`test/` 与 `integration_test/` 下的测试源码 **2000 行**。行数仅作为复杂度信号，不能替代职责、依赖、状态复杂度评审。
 
-1. 新文件超 800 行（不在基线）→ FAIL；
-2. 基线内文件行数**增长** → FAIL（只许减不许增）；
-3. 行数下降 / 跌破 800 → 不失败，打印可收紧提示。
+门禁只比较 PR base/head 中发生变化的 Dart 文件，语义与 Backend/Admin 一致：
 
-范围：git 跟踪 + 未跟踪未忽略的 `*.dart`（新文件 commit 前也能被本地
-拦住）；排除 codegen（`.g/.freezed/.gr/.pb*`）、`plugin/**`（保留区）、
-`build/`、`.dart_tool/`。
+1. 新增文件超过其类别阈值 → FAIL；
+2. 已存在且超限的文件继续增长 → FAIL；
+3. 已存在的超限文件减少 → PASS，即使尚未降到阈值以内；
+4. 未修改的历史超限文件不阻断当前 PR，不要求一次性清理历史债务。
+
+范围：PR 变更中的手写 `*.dart`；测试路径为 `test/` 与 `integration_test/`；排除 codegen（`.g/.freezed/.gr/.pb*`）、`plugin/**`（保留区）、`build/`、`.dart_tool/`。
+
+`file_size_baseline.txt` 保留为旧统一 800 行策略的历史快照，不再参与当前门禁，也不应通过重采样来影响 PR 结果。
+边界回归测试覆盖生产 1200/1201、Unit Test 2000/2001、Integration Test 2000/2001，以及历史超限文件增长/缩减。
 
 ### 用法
 
 ```bash
-bash scripts/quality/check_file_size_ratchet.sh                     # 检查
-bash scripts/quality/check_file_size_ratchet.sh --update-baseline   # 有意变更后重采基线
+bash scripts/quality/check_file_size_ratchet.sh --base <base-sha> --head <head-sha>
+bash test/scripts/file_size_ratchet_test.sh
 ```
 
-退出码同上（0/1/2/64）。CI 接线：quality.yml `File size ratchet gate
-(800-line)` step。
+退出码：0 PASS / 1 超限或增长 / 2 BLOCKED（Git revision 或 diff 不可用）/ 64 参数错误。CI 接线：quality.yml 的 File size ratchet gate step，使用 PR base/head SHA。
 
 ## 3. 双体验功能目录增量门（check_analyze_increment.sh，历史门）
 
