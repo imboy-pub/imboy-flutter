@@ -5,7 +5,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CHECKER="$ROOT/scripts/quality/check_file_size_ratchet.sh"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+OUT=$(mktemp)
+trap 'rm -rf "$TMP"; rm -f "$OUT"' EXIT
 
 mkdir -p "$TMP/scripts/quality" "$TMP/lib" "$TMP/test" "$TMP/integration_test"
 cp "$CHECKER" "$TMP/scripts/quality/check_file_size_ratchet.sh"
@@ -34,13 +35,13 @@ run_expect() {
   local expected="$1"
   local base="$2"
   local head
-  head="$(git -C "$TMP" rev-parse HEAD)"
+  head="${3:-HEAD}"
   set +e
-  (cd "$TMP" && bash scripts/quality/check_file_size_ratchet.sh --base "$base" --head "$head") >"$TMP/output.txt" 2>&1
+  (cd "$TMP" && bash scripts/quality/check_file_size_ratchet.sh --base "$base" --head "$head") >"$OUT" 2>&1
   local actual=$?
   set -e
   if [ "$actual" -ne "$expected" ]; then
-    cat "$TMP/output.txt"
+    cat "$OUT"
     echo "Expected exit $expected, got $actual" >&2
     exit 1
   fi
@@ -61,6 +62,7 @@ commit_all "base"
 BASE="$(git -C "$TMP" rev-parse HEAD)"
 run_expect 0 "$BASE"
 run_expect 2 "missing-base-revision"
+run_expect 2 "$BASE" "missing-head-revision"
 
 # New over-limit production file fails.
 write_lines "$TMP/lib/new_production.dart" 1201
@@ -97,4 +99,43 @@ write_lines "$TMP/test/legacy_test.dart" 2101
 commit_all "grow historical test debt"
 run_expect 1 "$BASE"
 
-echo "PASS: changed-file ratchet enforces production=1200 and tests=2000"
+# Both branch tips fit separately; the actual two-parent checkout exceeds 1200.
+reset_base
+seq 1190 > "$TMP/lib/parallel.dart"
+commit_all "fork point"
+fork=$(git -C "$TMP" rev-parse HEAD)
+git -C "$TMP" checkout -qb feature
+for i in {1..10}; do echo "feature-$i"; done >> "$TMP/lib/parallel.dart"
+commit_all "feature appends ten"
+run_expect 0 "$fork"
+git -C "$TMP" checkout -qb target "$fork"
+{ seq -10 -1; cat "$TMP/lib/parallel.dart"; } > "$TMP/new"
+mv "$TMP/new" "$TMP/lib/parallel.dart"
+commit_all "target prepends ten"
+run_expect 0 "$fork"
+git -C "$TMP" merge -q --no-ff feature -m "test merge"
+run_expect 1 HEAD^1 HEAD
+
+# A same-tier rename preserves debt and the tightened count follows its new path.
+git -C "$TMP" mv lib/legacy.dart 'lib/renamed legacy.dart'
+write_lines "$TMP/lib/renamed legacy.dart" 1250
+commit_all "rename and shrink"
+run_expect 0 HEAD^1
+write_lines "$TMP/lib/renamed legacy.dart" 1260
+commit_all "grow from the tighter count"
+run_expect 1 HEAD^1
+
+# Inject failures at each Git scan boundary. A failed read must not look empty.
+real_git=$(command -v git)
+mkdir -p "$TMP/shim"
+cat > "$TMP/shim/git" <<'SH'
+#!/bin/sh
+if [ "$1" = "$FAIL_SUBCOMMAND" ]; then exit 42; fi
+exec "$REAL_GIT" "$@"
+SH
+chmod +x "$TMP/shim/git"
+for operation in diff cat-file; do
+  PATH="$TMP/shim:$PATH" REAL_GIT="$real_git" FAIL_SUBCOMMAND="$operation" run_expect 2 HEAD^1
+done
+
+echo "PASS: file-size boundaries, merged result, rename, tightening and scan failures"

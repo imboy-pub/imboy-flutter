@@ -292,16 +292,30 @@ jobs:
 
       # ----------------------------------------------------------------
       # 1.7) 文件行数 ratchet 门：生产源码 1200 行 / 测试源码 2000 行。
-      # 比较 PR base/head 变更文件；新增超限或已有超限文件增长即 FAIL，未修改历史债务不阻断。
+      # 比较目标父提交与本次检出的测试合并提交；新增超限或已有超限文件增长即 FAIL，未修改历史债务不阻断。
       # ----------------------------------------------------------------
       - name: File size ratchet tier boundary tests
         run: bash test/scripts/file_size_ratchet_test.sh
 
       - name: File size ratchet gate (production 1200 / tests 2000)
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: bash scripts/quality/check_file_size_ratchet.sh --base "$BASE_SHA" --head "$HEAD_SHA"
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          head=$(git rev-parse --verify HEAD)
+          [[ "$head" == "$GITHUB_SHA" ]] || { echo 'BLOCKED: checkout differs from event SHA'; exit 2; }
+          base=HEAD^1
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              [[ "$(git show -s --format=%P HEAD)" == "$PR_BASE $PR_HEAD" ]] || {
+                echo 'BLOCKED: expected a test merge with the event base and PR head as parents'; exit 2
+              } ;;
+            push)
+              [[ -n "$PUSH_BEFORE" ]] || { echo 'BLOCKED: push before SHA is missing'; exit 2; }
+              base="$PUSH_BEFORE" ;;
+          esac
+          bash scripts/quality/check_file_size_ratchet.sh --base "$base" --head "$head"
 
   # ----------------------------------------------------------------
   # 2) Secrets — gitleaks

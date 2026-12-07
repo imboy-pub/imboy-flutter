@@ -4,7 +4,7 @@
 # Production Dart: 1200 lines.
 # test/ and integration_test/ Dart: 2000 lines.
 #
-# New over-limit files fail. Existing over-limit files may only shrink.
+# New over-limit files fail. Existing over-limit files must not grow.
 # Unchanged historical debt is not required to be removed in one PR.
 # The legacy file_size_baseline.txt is retained for audit history only.
 #
@@ -40,51 +40,54 @@ done
   exit 64
 }
 
-git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1 || {
-  echo "BLOCKED: base revision is unavailable: $BASE" >&2
-  exit 2
-}
-git rev-parse --verify "$HEAD^{commit}" >/dev/null 2>&1 || {
-  echo "BLOCKED: head revision is unavailable: $HEAD" >&2
+blocked() {
+  echo "BLOCKED: $*" >&2
   exit 2
 }
 
-DIFF_FILE="$(mktemp)"
+BASE=$(git rev-parse --verify --end-of-options "$BASE^{commit}") || blocked "base revision is unavailable"
+HEAD=$(git rev-parse --verify --end-of-options "$HEAD^{commit}") || blocked "head revision is unavailable"
+
+limit_for() {
+  case "$1" in
+    *.g.dart|*.freezed.dart|*.gr.dart|*.pb.dart|*.pbenum.dart|*.pbjson.dart|*.pbserver.dart|plugin/*|build/*|.dart_tool/*)
+      echo 0 ;;
+    test/*.dart|integration_test/*.dart) echo "$TEST_MAX_LINES" ;;
+    *.dart) echo "$PRODUCTION_MAX_LINES" ;;
+    *) echo 0 ;;
+  esac
+}
+
+lines_at() {
+  git cat-file blob "$1:$2" | awk 'END { print NR + 0 }'
+}
+
+DIFF_FILE="$(mktemp)" || blocked "cannot create scan file"
 trap 'rm -f "$DIFF_FILE"' EXIT
-if ! git diff --name-only -z --diff-filter=ACMR "$BASE...$HEAD" -- '*.dart' >"$DIFF_FILE"; then
-  echo "BLOCKED: git diff could not enumerate changed Dart files" >&2
-  exit 2
-fi
-mapfile -d '' -t CHANGED_FILES < "$DIFF_FILE"
+git diff --name-status --find-renames -z --diff-filter=ACMRT "$BASE" "$HEAD" -- '*.dart' >"$DIFF_FILE" ||
+  blocked "git diff could not enumerate changed Dart files"
 
 CHECKED=0
 FAILURES=0
-
-for FILE in "${CHANGED_FILES[@]}"; do
-  case "$FILE" in
-    *.g.dart|*.freezed.dart|*.gr.dart|*.pb.dart|*.pbenum.dart|*.pbjson.dart|*.pbserver.dart|plugin/*|build/*|.dart_tool/*)
-      continue ;;
+while IFS= read -r -d '' STATUS; do
+  IFS= read -r -d '' FILE || blocked "incomplete diff record"
+  OLD_FILE="$FILE"
+  case "$STATUS" in
+    R*|C*) IFS= read -r -d '' FILE || blocked "incomplete rename/copy record" ;;
   esac
-
-  case "$FILE" in
-    test/*|integration_test/*)
-      LIMIT="$TEST_MAX_LINES" ;;
-    *)
-      LIMIT="$PRODUCTION_MAX_LINES" ;;
-  esac
-
-  NEW_LINES="$(git show "$HEAD:$FILE" | awk 'END { print NR + 0 }')"
+  LIMIT=$(limit_for "$FILE")
+  [ "$LIMIT" -ne 0 ] || continue
+  NEW_LINES=$(lines_at "$HEAD" "$FILE") || blocked "cannot count head blob: $FILE"
   CHECKED=$((CHECKED + 1))
-  if [ "$NEW_LINES" -le "$LIMIT" ]; then
-    continue
-  fi
+  [ "$NEW_LINES" -gt "$LIMIT" ] || continue
 
-  if git cat-file -e "$BASE:$FILE" 2>/dev/null; then
-    OLD_LINES="$(git show "$BASE:$FILE" | awk 'END { print NR + 0 }')"
-  else
-    OLD_LINES=0
-  fi
-
+  OLD_LINES=0
+  case "$STATUS" in
+    M|R*)
+      if [ "$(limit_for "$OLD_FILE")" = "$LIMIT" ]; then
+        OLD_LINES=$(lines_at "$BASE" "$OLD_FILE") || blocked "cannot count base blob: $OLD_FILE"
+      fi ;;
+  esac
   if [ "$OLD_LINES" -eq 0 ]; then
     echo "FAIL: NEW $FILE ($NEW_LINES lines; limit $LIMIT)"
     FAILURES=$((FAILURES + 1))
@@ -92,9 +95,9 @@ for FILE in "${CHANGED_FILES[@]}"; do
     echo "FAIL: GROW $FILE ($OLD_LINES -> $NEW_LINES lines; limit $LIMIT)"
     FAILURES=$((FAILURES + 1))
   else
-    echo "PASS: SHRINK $FILE ($OLD_LINES -> $NEW_LINES lines; still above $LIMIT)"
+    echo "PASS: $FILE ($OLD_LINES -> $NEW_LINES lines; still above $LIMIT)"
   fi
-done
+done < "$DIFF_FILE"
 
 echo "File-size ratchet: production=$PRODUCTION_MAX_LINES / tests=$TEST_MAX_LINES; changed Dart files checked=$CHECKED"
 if [ "$FAILURES" -gt 0 ]; then

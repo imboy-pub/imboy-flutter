@@ -49,12 +49,13 @@ bash scripts/quality/check_analyzer_ratchet.sh --update-baseline   # 有意变�
 
 分级阈值：生产 Dart 源码 **1200 行**；`test/` 与 `integration_test/` 下的测试源码 **2000 行**。行数仅作为复杂度信号，不能替代职责、依赖、状态复杂度评审。
 
-门禁只比较 PR base/head 中发生变化的 Dart 文件，语义与 Backend/Admin 一致：
+PR 门禁对比检出的测试合并提交及其第一父提交，按合并后的文件行数检测新增债务。
 
 1. 新增文件超过其类别阈值 → FAIL；
 2. 已存在且超限的文件继续增长 → FAIL；
-3. 已存在的超限文件减少 → PASS，即使尚未降到阈值以内；
-4. 未修改的历史超限文件不阻断当前 PR，不要求一次性清理历史债务。
+3. 已存在的超限文件持平或减少 → PASS，即使尚未降到阈值以内；
+4. Git 识别出的同档重命名承继旧文件行数；复制、跨档移动或从排除范围移入按目标新文件处理。
+5. 未修改的历史超限文件不阻断当前 PR，不要求一次性清理历史债务。
 
 范围：PR 变更中的手写 `*.dart`；测试路径为 `test/` 与 `integration_test/`；排除 codegen（`.g/.freezed/.gr/.pb*`）、`plugin/**`（保留区）、`build/`、`.dart_tool/`。
 
@@ -68,7 +69,7 @@ bash scripts/quality/check_file_size_ratchet.sh --base <base-sha> --head <head-s
 bash test/scripts/file_size_ratchet_test.sh
 ```
 
-退出码：0 PASS / 1 超限或增长 / 2 BLOCKED（Git revision 或 diff 不可用）/ 64 参数错误。CI 接线：quality.yml 的 File size ratchet gate step，使用 PR base/head SHA。
+退出码：0 PASS / 1 超限或增长 / 2 BLOCKED（Git revision 或 diff 不可用）/ 64 参数错误。CI 接线：quality.yml 的 File size ratchet gate step，核验 PR 事件中 base/head 与测试合并提交的两个父节点一致。Push 使用事件 before 与当前 checkout；定时或手动运行比较当前提交与第一父。Git diff 与任一 blob 读取失败会阻断。
 
 ## 3. 双体验功能目录增量门（check_analyze_increment.sh，历史门）
 
@@ -128,7 +129,7 @@ pre-commit 已有 staged 文件级快速反馈，全仓门放 pre-push 与 CI。
 | 基线 | 生成命令 |
 |---|---|
 | `analyzer_ratchet_baseline.txt` | `bash scripts/quality/check_analyzer_ratchet.sh --update-baseline` |
-| `file_size_baseline.txt` | `bash scripts/quality/check_file_size_ratchet.sh --update-baseline` |
+| `file_size_baseline.txt` | 历史快照，当前文件行数门禁直接读取两个 Git 提交 |
 | `analyze_baseline.txt` | `bash scripts/quality/check_analyze_increment.sh --update-baseline` |
 
 重采基线必须与引发变更的代码**同一个提交** review，防止借基线掩盖新增问题。
