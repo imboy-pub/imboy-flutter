@@ -58,6 +58,7 @@ const _tables = {
   'user_group',
   'user_tag',
   'channel_inbox_preference',
+  'device_sync_cursor',
   '_imboy_schema_meta',
 };
 
@@ -113,7 +114,7 @@ Future<void> _verifyProductionSchema(common.Database db) async {
   final meta = await ImboySchemaMeta.readAll(db);
   expect(meta['schema_version'], '42');
   expect(meta['migration_state'], 'ok');
-  expect(meta['last_migration_id'], 'upgrade_v42_device_sync_cursor');
+  expect(meta['last_migration_id'], 'baseline_create_v42');
   expect(meta['schema_hash'], matches(RegExp(r'^[0-9a-f]{64}$')));
   expect(
     (await db.rawQuery('PRAGMA application_id')).single.values.single,
