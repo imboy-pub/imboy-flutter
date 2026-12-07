@@ -5,7 +5,7 @@
 //   - ws_fl02_local_recovery_test.dart（FL-02 LOCAL:01-04 系列）
 //
 // 拆分说明（ratchet APP-02）：原 ws_action_error_handling_test.dart 单文件
-// 989 行超过 800 行上限，按业务域拆为上述两文件；共享桩/帧构造器/最小 DDL
+// 989 行超过历史统一 800 行阈值，按业务域拆为上述两文件；共享桩/帧构造器/最小 DDL
 // 内存库/生命周期样板逐字下沉至此（仅改符号名前缀），用例与 group 结构等价，
 // 不改 ratchet baseline/阈值。
 library;

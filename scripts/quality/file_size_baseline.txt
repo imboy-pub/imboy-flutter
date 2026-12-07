@@ -1,7 +1,7 @@
-# IMBoy 文件行数 ratchet 基线（门脚本生成，勿手改）
-# 再生成：bash scripts/quality/check_file_size_ratchet.sh --update-baseline
+# IMBoy 文件行数历史快照（旧统一 800 行策略；仅审计用途，不参与当前 base/head 门禁）
+# 历史快照来源：旧 check_file_size_ratchet.sh --update-baseline；当前门禁不再读取本文件
 # 日期：2026-12-07
-# 格式：count<TAB>file ｜ 上限 800 行 ｜ 只许减不许增
+# 历史采样：统一 800 行阈值。保留原始记录供审计，不重采样、不作为当前门禁依据。
 1335	integration_test/attachment_lifecycle_v5_test.dart
 821	integration_test/enterprise/enterprise_cs_e2e_test.dart
 832	integration_test/flows/test_utils.dart

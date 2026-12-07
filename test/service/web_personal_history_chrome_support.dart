@@ -1,6 +1,6 @@
 // FL-04:LOCAL:07/:08 个人云端历史 Web 边界（chrome）共享 harness。
 //
-// 拆分自 web_personal_history_chrome_test.dart（file_size_ratchet <800 行约束）：
+// 拆分自 web_personal_history_chrome_test.dart（历史 800 行统一阈值时期）：
 // fixture 服务端 / 事件构造 / 上行代理 / 引擎解密注入 / 公共 setUp harness
 // 下沉至此；用例按业务域分布在 web_personal_history_chrome*_test.dart。
 // 本文件不含用例；`@TestOn('chrome')` 由各 test 文件自行声明。

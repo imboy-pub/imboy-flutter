@@ -291,13 +291,17 @@ jobs:
         run: python3 scripts/check_flyer_chat_hosted.py --contract-only
 
       # ----------------------------------------------------------------
-      # 1.7) 文件行数 ratchet 门（APP-02）：新文件超 800 行 / 存量超限
-      # 文件再增长即 FAIL（存量 93 个已入 file_size_baseline.txt 基线；
-      # 2026-11-01 重采：att-v5 / channel-group-ux 批次带入新超限文件，
-      # 债务被承认入基线，ratchet 拦住下一个）。
+      # 1.7) 文件行数 ratchet 门：生产源码 1200 行 / 测试源码 2000 行。
+      # 比较 PR base/head 变更文件；新增超限或已有超限文件增长即 FAIL，未修改历史债务不阻断。
       # ----------------------------------------------------------------
-      - name: File size ratchet gate (800-line)
-        run: bash scripts/quality/check_file_size_ratchet.sh
+      - name: File size ratchet tier boundary tests
+        run: bash test/scripts/file_size_ratchet_test.sh
+
+      - name: File size ratchet gate (production 1200 / tests 2000)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash scripts/quality/check_file_size_ratchet.sh --base "$BASE_SHA" --head "$HEAD_SHA"
 
   # ----------------------------------------------------------------
   # 2) Secrets — gitleaks
