@@ -10,8 +10,8 @@
 > - 默认不得 commit、push、合并、部署、执行生产写入或接触真实用户数据；需要时另行授权。
 > - 不得通过删除/弱化测试、扩大 skip、关闭门禁或伪造证据制造 PASS。
 > - 报告实际执行的命令、退出码、结果、未执行项和证据位置；未执行不得声称通过。
-- A/B 档必须覆盖 Backend、Flutter、Admin 的业务链路、接口/数据契约、联调和验收；只修改确有必要的仓库，但评估所有实际消费者。
-- C 档必须明确选择前后端联调测试、仅前端测试或仅后端测试之一；不得以 Mock 或单仓测试冒充端到端验收。
+> - A/B 档必须覆盖 Backend、Flutter、Admin 的业务链路、接口/数据契约、联调和验收；只修改确有必要的仓库，但评估所有实际消费者。
+> - C 档必须明确选择前后端联调测试、仅前端测试或仅后端测试之一；不得以 Mock 或单仓测试冒充端到端验收。
 > - 客户场景必须读取 docs/reference/feature-status.md、CLAUDE.md、DESIGN.md 和当前生成的功能 manifest；区分源码存在、编译选入、服务端运行时开关、真实设备验收四个层次。
 > - 当前一期音视频只选入已登录 App 用户的一对一 rtc；rtc_group 需独立编译选入且同时通过运行时开关，本次组合未选入；访客和 Web 坐席音视频不随之开放。
 > - SQLite 迁移唯一真源为 lib/service/migrations/manifest_all.dart；assets/migrations/*.sql 与 embedded 常量是生成物，不得直接编辑。
