@@ -318,6 +318,34 @@ jobs:
           bash scripts/quality/check_file_size_ratchet.sh --base "$base" --head "$head"
 
   # ----------------------------------------------------------------
+  # GOV-V2 NEW-06/07/08 adapter: PR test assurance + baseline provenance.
+  # Keep Flutter-native analyzer/file-size thresholds unchanged.
+  # ----------------------------------------------------------------
+  governance-assurance:
+    name: Governance assurance (test assertions / ratchet baselines)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install pinned governance parser
+        run: python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+      - name: Test governance failure semantics
+        run: python3 -m unittest discover -s test/tooling -p 'test_governance_assurance.py' -v
+      - name: Audit removed assertions and baseline approvals
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/quality/check_governance_assurance.py --repo-root .
+
+  # ----------------------------------------------------------------
   # 2) Secrets — gitleaks
   # ----------------------------------------------------------------
   secrets-scan:
@@ -333,9 +361,22 @@ jobs:
           set -euo pipefail
           # Install gitleaks
           curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz -C /tmp gitleaks
+          set +e
           /tmp/gitleaks detect --no-git --config .gitleaks.toml --redact --no-banner \
-            --report-format json --report-path /tmp/leaks.json || true
-          count=$(jq '. | length' /tmp/leaks.json 2>/dev/null || echo 0)
+            --report-format json --report-path /tmp/leaks.json
+          scan_exit=$?
+          set -e
+          if [ "$scan_exit" -gt 1 ]; then
+            echo "::error::BLOCKED: gitleaks scanner failed (exit=$scan_exit)"
+            exit 2
+          fi
+          test -s /tmp/leaks.json || { echo "::error::BLOCKED: gitleaks report missing or empty"; exit 2; }
+          jq -e 'type == "array"' /tmp/leaks.json >/dev/null || {
+            echo "::error::BLOCKED: gitleaks report is not a valid JSON array"; exit 2;
+          }
+          count=$(jq -er 'length' /tmp/leaks.json) || {
+            echo "::error::BLOCKED: cannot parse gitleaks finding count"; exit 2;
+          }
           echo "leaks=$count"
           if [ "$count" -gt 22 ]; then
             echo "::error::Gitleaks $count leaks, exceeds baseline 22 (ratchet)"

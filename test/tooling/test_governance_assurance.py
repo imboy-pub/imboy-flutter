@@ -1,0 +1,225 @@
+"""Regression tests for Flutter governance assurance and baseline provenance."""
+import importlib.util
+import hashlib
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location(
+    "flutter_governance", ROOT / "scripts/quality/check_governance_assurance.py"
+)
+gate = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(gate)
+
+
+class FlutterGovernanceAssuranceTests(unittest.TestCase):
+    def git_fixture(self, before: str, after: str, filename: str = "test/example_test.dart"):
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "config", "user.name", "GOV Test"], check=True)
+        subprocess.run(["git", "-C", str(root), "config", "user.email", "gov@example.invalid"], check=True)
+        path = root / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(before, encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(root), "commit", "-qm", "base"], check=True)
+        base = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+        path.write_text(after, encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(root), "commit", "-qm", "change"], check=True)
+        head = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+        return tmp, root, base, head
+
+    def test_dart_expect_and_expect_later_removals_are_detected(self):
+        for assertion in (
+            "    expect(actual, expected);\n",
+            "    await expectLater(future, completes);\n",
+            "    assert(value == expected);\n",
+            "    verify(() => mock.call()).called(1);\n",
+            "    verifyNever(() => mock.call());\n",
+            "    fail('unexpected');\n",
+            "    testWidgets('case', (tester) async {}, skip: true);\n",
+        ):
+            with self.subTest(assertion=assertion):
+                tmp, root, base, head = self.git_fixture(
+                    "void testCase() {\n" + assertion + "}\n",
+                    "void testCase() {}\n",
+                )
+                try:
+                    changes = [("M", "test/example_test.dart")]
+                    self.assertTrue(gate.removed_test_assurance(root, base, head, changes))
+                finally:
+                    tmp.cleanup()
+
+    def test_deleted_and_renamed_test_paths_are_classified(self):
+        self.assertTrue(gate.is_test("test/widget_test.dart"))
+        self.assertTrue(gate.is_test("integration_test/login_test.dart"))
+        self.assertTrue(gate.is_test("test/unit_test.py"))
+
+    def test_test_assurance_requires_label_and_rationale(self):
+        changes = [("M", "test/widget_test.dart")]
+        errors = gate.validate(Path("."), changes, {"pull_request": {}}, "a", "b", True)
+        self.assertTrue(any("test-assurance-approved" in error for error in errors), errors)
+        self.assertTrue(any("Test assurance rationale" in error for error in errors), errors)
+
+    def test_approved_test_assurance_change_passes(self):
+        event = {"pull_request": {
+            "labels": [{"name": "test-assurance-approved"}],
+            "body": "Test assurance rationale: replaced with an equivalent stronger property test.",
+        }}
+        self.assertEqual([], gate.validate(
+            Path("."), [("M", "test/widget_test.dart")], event, "a", "b", True
+        ))
+
+    def test_coverage_configuration_changes_require_assurance(self):
+        for path in (
+            "coverage/lcov.info",
+            ".coveragerc",
+            ".nycrc",
+            "codecov.yml",
+            "tool/vitest.config.ts",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(gate.is_coverage_config(path))
+                errors = gate.validate(
+                    Path("."), [("M", path)], {"pull_request": {}}, "a", "b", False
+                )
+                self.assertTrue(any("test-assurance-approved" in error for error in errors), errors)
+                self.assertTrue(any("Test assurance rationale" in error for error in errors), errors)
+
+    def test_flutter_ratchet_baseline_paths_are_protected(self):
+        for path in (
+            "scripts/quality/analyzer_ratchet_baseline.txt",
+            "scripts/quality/i18n_hardcoded_baseline.txt",
+            "scripts/quality/riverpod_lifecycle_baseline.txt",
+            "scripts/quality/analyze_baseline.txt",
+            "scripts/quality/file_size_baseline.txt",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(gate.is_baseline(path))
+
+    def test_ledger_cannot_be_changed_without_baseline_file(self):
+        errors = gate.validate(
+            Path("."), [("M", gate.LEDGER)], {"pull_request": {}}, "a", "b", False
+        )
+        self.assertTrue(any("ledger cannot change without" in error for error in errors), errors)
+
+    def write_ledger(self, root: Path, base: str, head: str, path: str):
+        before = gate.blob_sha(root, base, path)
+        after = gate.blob_sha(root, head, path)
+        ledger = root / gate.LEDGER
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        ledger.write_text(yaml.safe_dump({
+            "schema_version": 2,
+            "records": [{
+                "id": "FLUTTER-BASELINE-001",
+                "files": [path],
+                "reason": "verified baseline update",
+                "linked_issue": "#1",
+                "owner": "flutter",
+                "reviewer": "maintainer",
+                "before_commit_sha": base,
+                "before_blob_shas": {path: before},
+                "after_blob_shas": {path: after},
+                "generated_by": "pinned analyzer toolchain",
+                "summary": "updated only the declared baseline",
+            }],
+        }), encoding="utf-8")
+
+    def test_baseline_record_validates_exact_blob_provenance(self):
+        path = "scripts/quality/analyzer_ratchet_baseline.txt"
+        tmp, root, base, head = self.git_fixture("old\n", "new\n", path)
+        try:
+            self.write_ledger(root, base, head, path)
+            errors = gate.validate_baseline_record(
+                root, {path}, "Baseline change record: FLUTTER-BASELINE-001", base, head
+            )
+            self.assertEqual([], errors)
+        finally:
+            tmp.cleanup()
+
+    def test_baseline_record_rejects_wrong_blob_sha(self):
+        path = "scripts/quality/analyzer_ratchet_baseline.txt"
+        tmp, root, base, head = self.git_fixture("old\n", "new\n", path)
+        try:
+            self.write_ledger(root, base, head, path)
+            ledger = root / gate.LEDGER
+            data = yaml.safe_load(ledger.read_text(encoding="utf-8"))
+            data["records"][0]["after_blob_shas"][path] = "a" * 40
+            ledger.write_text(yaml.safe_dump(data), encoding="utf-8")
+            errors = gate.validate_baseline_record(
+                root, {path}, "Baseline change record: FLUTTER-BASELINE-001", base, head
+            )
+            self.assertTrue(any("does not match" in error for error in errors), errors)
+        finally:
+            tmp.cleanup()
+
+    def test_baseline_record_must_exactly_cover_changed_paths(self):
+        path = "scripts/quality/analyzer_ratchet_baseline.txt"
+        tmp, root, base, head = self.git_fixture("old\n", "new\n", path)
+        try:
+            self.write_ledger(root, base, head, path)
+            errors = gate.validate_baseline_record(
+                root, {path, "scripts/quality/i18n_hardcoded_baseline.txt"},
+                "Baseline change record: FLUTTER-BASELINE-001", base, head
+            )
+            self.assertTrue(any("exactly match changed baselines" in error for error in errors), errors)
+        finally:
+            tmp.cleanup()
+
+    def test_missing_pr_context_is_not_accepted(self):
+        self.assertTrue(gate.validate(
+            Path("."), [], {}, "a", "b", False
+        ))
+
+
+    def test_quality_workflow_requires_all_mandatory_jobs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / ".github/workflows/quality.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text("jobs:\n  flutter-analyze:\n    steps:\n      - run: echo ok\n", encoding="utf-8")
+            errors = gate.workflow_errors(root)
+            self.assertTrue(any("mandatory quality job missing" in item for item in errors), errors)
+
+    def test_quality_workflow_allows_failure_artifact_collection_with_explicit_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / ".github/workflows/quality.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text(
+                "jobs:\n"
+                "  auto-test-framework:\n    steps:\n      - run: echo ok\n"
+                "  sqlite-migration-gate:\n    steps:\n      - run: echo ok\n"
+                "  flutter-analyze:\n    steps:\n      - run: |\n          formatter || true\n          echo artifact\n          exit 1\n"
+                "  secrets-scan:\n    steps:\n      - run: echo ok\n"
+                "  governance-assurance:\n    steps:\n      - run: python3 check_governance_assurance.py\n",
+                encoding="utf-8",
+            )
+            errors = gate.workflow_errors(root)
+            self.assertFalse(any("shell success fallback" in item for item in errors), errors)
+
+    def test_quality_workflow_rejects_bypasses_in_mandatory_jobs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / ".github/workflows/quality.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text(
+                "jobs:\n"
+                "  auto-test-framework:\n    steps:\n      - run: echo ok || true\n"
+                "  sqlite-migration-gate:\n    steps:\n      - run: echo ok\n"
+                "  flutter-analyze:\n    continue-on-error: true\n    steps:\n      - run: echo ok\n"
+                "  secrets-scan:\n    steps:\n      - run: echo ok\n"
+                "  governance-assurance:\n    steps:\n      - run: python3 check_governance_assurance.py\n",
+                encoding="utf-8",
+            )
+            errors = gate.workflow_errors(root)
+            self.assertTrue(any("shell success fallback" in item for item in errors), errors)
+            self.assertTrue(any("job-level continue-on-error" in item for item in errors), errors)
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
