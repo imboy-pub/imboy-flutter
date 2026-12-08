@@ -832,19 +832,15 @@ class MessageS2CService {
     }
 
     iPrint('🔔 [S2C] 收到 group_member_join 消息');
-    iPrint('  ├─ userId: $userId');
-    iPrint('  ├─ gid: $gid');
 
     final joinRes = await GroupListService().memberJoin(
       groupId: gid,
       userId: userId,
-      // G-04：payload 自带的 joiner 资料直通落库，非好友成员不再显示空名/灰像
+      // G-04 资料直通：payload 优先，contact 兜底（见 GroupListService.memberJoin）
       nickname: nickname,
       avatar: avatar,
       account: account,
     );
-
-    iPrint('📢 [S2C] 发布 join_group 事件到 ChatExtendEvent');
 
     AppEventBus.fire(
       ChatExtendEvent(
