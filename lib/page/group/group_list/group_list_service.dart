@@ -606,32 +606,43 @@ class GroupListService {
   }
 
   /// 成员离开群组
+  ///
+  /// G-13.2：全函数兜底——本方法是 S2C group_member_leave 的本地投影，
+  /// 经离线批次事务（propagateErrors: true）调用；任何异常（含 **Error**，
+  /// 如驱动层 StateError）逃逸都会让整批普通消息不 ACK，服务端重推形成
+  /// 毒丸循环。退群已由服务端裁决，本地投影失败只记日志，不向调用方传播。
   Future<void> memberLeave({
     required String groupId,
     required String userId,
   }) async {
-    GroupRepo gRepo = GroupRepo();
-    GroupModel? g = await gRepo.findById(groupId);
-    iPrint("memberLeave gid=$groupId exists=${g != null}");
+    try {
+      GroupRepo gRepo = GroupRepo();
+      GroupModel? g = await gRepo.findById(groupId);
+      iPrint("memberLeave gid=$groupId exists=${g != null}");
 
-    if (userId == UserRepoLocal.to.currentUid) {
-      await GroupMemberRepo().deleteByGid(groupId);
-      await gRepo.delete(groupId);
-    } else {
-      int res = await GroupMemberRepo().delete(groupId, userId);
-      iPrint("memberLeave $res;");
-      // FL-G01：本地无群行（新装/已解散清理/未同步）时跳过计数回写——
-      // 此前 g! 在离线批次事务内抛 Null check error，卡死整批消息 ACK。
-      // G-13.4：计数下限 0，不得减成负数（成员行删除本身已生效）。
-      if (g != null) {
-        int nextCount = g.memberCount - 1;
-        await gRepo.save(groupId, {
-          GroupRepo.memberCount: nextCount > 0 ? nextCount : 0,
-        });
+      if (userId == UserRepoLocal.to.currentUid) {
+        await GroupMemberRepo().deleteByGid(groupId);
+        await gRepo.delete(groupId);
+      } else {
+        int res = await GroupMemberRepo().delete(groupId, userId);
+        iPrint("memberLeave $res;");
+        // FL-G01：本地无群行（新装/已解散清理/未同步）时跳过计数回写——
+        // 此前 g! 在离线批次事务内抛 Null check error，卡死整批消息 ACK。
+        // G-13.4：计数下限 0，不得减成负数（成员行删除本身已生效）。
+        if (g != null) {
+          int nextCount = g.memberCount - 1;
+          await gRepo.save(groupId, {
+            GroupRepo.memberCount: nextCount > 0 ? nextCount : 0,
+          });
+        }
       }
+    } on Object catch (e, s) {
+      // G-13.2：Exception 与 Error 一并接住，保证离线批次 ACK 不被毒丸。
+      iPrint("memberLeave swallowed (local projection failure): $e\n$s");
     }
     // 本地成员落库后 fire：群头像拼图缓存（GroupAvatarMemberCache）按 gid
-    // 即时失效，返回会话列表立刻反映成员变化。
+    // 即时失效，返回会话列表立刻反映成员变化。放在兜底之外：即使本地
+    // 投影失败（异常已吞），退群事实成立，缓存仍须失效。
     AppEventBus.fire(
       GroupMemberUpdateEvent(
         groupId: groupId,
