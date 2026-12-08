@@ -19,7 +19,7 @@ class MentionCandidate {
   /// 头像URL
   final String avatar;
 
-  /// 角色 (1=成员, 2=嘉宾, 3=管理员, 4=群主)
+  /// 角色 (1=成员, 2=嘉宾, 3=管理员, 4=群主, 5=副群主)
   final int role;
 
   /// 是否是 @所有人 选项
@@ -83,13 +83,18 @@ class MentionCandidate {
 
 /// Group 角色工具函数（可跨组件复用）
 ///
-/// Group 角色值: 1=成员, 2=嘉宾, 3=管理员, 4=群主
+/// Group 角色值: 1=成员, 2=嘉宾, 3=管理员, 4=群主, 5=副群主
+/// （与后端 `imboy/src/logic/group_role.hrl` 及 `GroupRole` 值对象一致）
 
-/// 获取角色显示文本（i18n：复用 t.group.groupOwner / t.group.groupAdmin / t.group.groupGuest）
+/// 获取角色显示文本（i18n：复用 t.group.groupOwner / t.group.groupAdmin /
+/// t.group.groupGuest；副群主无 group 命名空间键，复用
+/// t.enterpriseApp.groupRoleViceOwner）
 String groupRoleLabel(int role) {
   switch (role) {
     case 4:
       return t.group.groupOwner;
+    case 5:
+      return t.enterpriseApp.groupRoleViceOwner;
     case 3:
       return t.group.groupAdmin;
     case 2:
@@ -100,11 +105,13 @@ String groupRoleLabel(int role) {
 }
 
 /// 获取角色标签背景颜色
-/// DESIGN.md 双蓝策略：群主用 iosOrange 强调（区分品牌蓝）/ 管理员用 primary
+/// DESIGN.md 双蓝策略：群主用 iosOrange 强调（区分品牌蓝）/
+/// 管理员与副群主用 primary（副群主与管理员同权限族，徽标文字区分）
 Color groupRoleBgColor(int role, ColorScheme colorScheme) {
   switch (role) {
     case 4:
       return AppColors.iosOrange.withValues(alpha: 0.1);
+    case 5:
     case 3:
       return colorScheme.primary.withValues(alpha: 0.1);
     default:
@@ -117,6 +124,7 @@ Color groupRoleFgColor(int role, ColorScheme colorScheme) {
   switch (role) {
     case 4:
       return AppColors.iosOrange;
+    case 5:
     case 3:
       return colorScheme.primary;
     default:
