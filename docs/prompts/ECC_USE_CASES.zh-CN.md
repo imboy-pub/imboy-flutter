@@ -292,7 +292,6 @@ $production-audit $deployment-patterns
 > 本组面向客户业务场景复刻。每个场景提供三条独立提示词：A 新增功能；B 优化现有功能（重点适用于新模型复审旧 AI 代码）；C 测试现有功能。将提示词中的“客户”替换为具体客户、行业、角色和目标流程。
 
 
-
 #### ECC-090 · 客户聊天 App 复刻方案
 
 **预计执行时间（单选一种模式）：A 新增功能 90 分钟 · B 优化现有功能 60 分钟 · C 测试现有功能 45 分钟**
@@ -307,17 +306,8 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：客户聊天 App 复刻方案（个人即时通讯客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/messaging/、lib/page/chat/、lib/page/conversation/；integration_test/chat/、integration_test/two_client/、integration_test/demo_flow/dual_account_message_flow_test.dart。重点核对消息收发、ACK、离线同步、会话列表和多账号/多设备一致性。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -328,19 +318,10 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：客户聊天 App 复刻方案（个人即时通讯客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/messaging/、lib/page/chat/、lib/page/conversation/；integration_test/chat/、integration_test/two_client/、integration_test/demo_flow/dual_account_message_flow_test.dart。重点核对消息收发、ACK、离线同步、会话列表和多账号/多设备一致性。
-
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -351,13 +332,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：客户聊天 App 复刻方案（个人即时通讯客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/messaging/、lib/page/chat/、lib/page/conversation/；integration_test/chat/、integration_test/two_client/、integration_test/demo_flow/dual_account_message_flow_test.dart。重点核对消息收发、ACK、离线同步、会话列表和多账号/多设备一致性。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
@@ -378,17 +353,8 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：客户社群 App 复刻方案（群组协作客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/group_collab/、lib/page/group/、lib/page/contact/；integration_test/group/、integration_test/demo_flow/group_collaboration_flow_test.dart、group_creation_management_flow_test.dart、group_member_role_flow_test.dart。重点核对群创建、成员权限、邀请/退出、群公告、日程、任务和投票。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -399,19 +365,10 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：客户社群 App 复刻方案（群组协作客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/group_collab/、lib/page/group/、lib/page/contact/；integration_test/group/、integration_test/demo_flow/group_collaboration_flow_test.dart、group_creation_management_flow_test.dart、group_member_role_flow_test.dart。重点核对群创建、成员权限、邀请/退出、群公告、日程、任务和投票。
-
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -422,13 +379,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：客户社群 App 复刻方案（群组协作客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/group_collab/、lib/page/group/、lib/page/contact/；integration_test/group/、integration_test/demo_flow/group_collaboration_flow_test.dart、group_creation_management_flow_test.dart、group_member_role_flow_test.dart。重点核对群创建、成员权限、邀请/退出、群公告、日程、任务和投票。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
@@ -449,17 +400,8 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：客户内容频道 App 复刻方案（频道订阅客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/channel_content/、lib/page/channel/；integration_test/channel/、integration_test/demo_flow/channel_creator_flow_test.dart、paid_channel_flow_test.dart、channel_readonly_flow_test.dart。核对频道发布、订阅、评论、订单/付费与只读访问边界。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -470,19 +412,10 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：客户内容频道 App 复刻方案（频道订阅客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/channel_content/、lib/page/channel/；integration_test/channel/、integration_test/demo_flow/channel_creator_flow_test.dart、paid_channel_flow_test.dart、channel_readonly_flow_test.dart。核对频道发布、订阅、评论、订单/付费与只读访问边界。
-
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -493,13 +426,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：客户内容频道 App 复刻方案（频道订阅客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/channel_content/、lib/page/channel/；integration_test/channel/、integration_test/demo_flow/channel_creator_flow_test.dart、paid_channel_flow_test.dart、channel_readonly_flow_test.dart。核对频道发布、订阅、评论、订单/付费与只读访问边界。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
@@ -520,17 +447,8 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：客户动态社区 App 复刻方案（朋友圈客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/moment_social/、lib/page/moment/；integration_test/moment/、integration_test/micro_community/、integration_test/demo_flow/moments_flow_test.dart。区分朋友圈与微社区的内容、可见性、互动、删除和举报流程。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -541,19 +459,10 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：客户动态社区 App 复刻方案（朋友圈客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/moment_social/、lib/page/moment/；integration_test/moment/、integration_test/micro_community/、integration_test/demo_flow/moments_flow_test.dart。区分朋友圈与微社区的内容、可见性、互动、删除和举报流程。
-
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -564,13 +473,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：客户动态社区 App 复刻方案（朋友圈客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/moment_social/、lib/page/moment/；integration_test/moment/、integration_test/micro_community/、integration_test/demo_flow/moments_flow_test.dart。区分朋友圈与微社区的内容、可见性、互动、删除和举报流程。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
@@ -591,17 +494,8 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：客户登录/扫码登录/多账号体验（登录、账号和设备）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/identity/、lib/page/passport/、lib/page/qrcode/、lib/page/scanner/；integration_test/auth/、integration_test/passport/、integration_test/scanner/、test/auto_test/specs/passport-login.json、passport-signup.json。核对密码/扫码/OIDC 等真实认证路径、多账号隔离、设备会话和登录失败恢复。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -612,19 +506,10 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：客户登录/扫码登录/多账号体验（登录、账号和设备）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/identity/、lib/page/passport/、lib/page/qrcode/、lib/page/scanner/；integration_test/auth/、integration_test/passport/、integration_test/scanner/、test/auto_test/specs/passport-login.json、passport-signup.json。核对密码/扫码/OIDC 等真实认证路径、多账号隔离、设备会话和登录失败恢复。
-
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -635,13 +520,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：客户登录/扫码登录/多账号体验（登录、账号和设备）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/identity/、lib/page/passport/、lib/page/qrcode/、lib/page/scanner/；integration_test/auth/、integration_test/passport/、integration_test/scanner/、test/auto_test/specs/passport-login.json、passport-signup.json。核对密码/扫码/OIDC 等真实认证路径、多账号隔离、设备会话和登录失败恢复。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
@@ -662,17 +541,8 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：客户消息互动与效率工具（聊天消息丰富交互）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/enterprise/、lib/modules/enterprise_oa/、lib/modules/organization/、lib/page/workspace/；integration_test/enterprise/、integration_test/workspace/、test/organization/。核对组织目录、成员、OA 登录、工作台、工作空间权限与本地存储隔离。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -683,19 +553,10 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：客户消息互动与效率工具（聊天消息丰富交互）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/enterprise/、lib/modules/enterprise_oa/、lib/modules/organization/、lib/page/workspace/；integration_test/enterprise/、integration_test/workspace/、test/organization/。核对组织目录、成员、OA 登录、工作台、工作空间权限与本地存储隔离。
-
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -706,13 +567,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：客户消息互动与效率工具（聊天消息丰富交互）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/enterprise/、lib/modules/enterprise_oa/、lib/modules/organization/、lib/page/workspace/；integration_test/enterprise/、integration_test/workspace/、test/organization/。核对组织目录、成员、OA 登录、工作台、工作空间权限与本地存储隔离。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
@@ -733,17 +588,8 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：客户媒体/位置消息场景（多媒体与位置共享）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/attachments/、lib/page/camera/、lib/page/chat/、lib/service/geo_regions/；integration_test/attachment_lifecycle_v5_test.dart、integration_test/uiux/location_recovery_native_test.dart、integration_test/uiux/location_poi_response_gate.dart。核对图片/文件上传下载、断点续传、附件授权、位置消息和宿主地区 SDK adapter。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -754,19 +600,10 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：客户媒体/位置消息场景（多媒体与位置共享）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/attachments/、lib/page/camera/、lib/page/chat/、lib/service/geo_regions/；integration_test/attachment_lifecycle_v5_test.dart、integration_test/uiux/location_recovery_native_test.dart、integration_test/uiux/location_poi_response_gate.dart。核对图片/文件上传下载、断点续传、附件授权、位置消息和宿主地区 SDK adapter。
-
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -777,13 +614,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：客户媒体/位置消息场景（多媒体与位置共享）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/attachments/、lib/page/camera/、lib/page/chat/、lib/service/geo_regions/；integration_test/attachment_lifecycle_v5_test.dart、integration_test/uiux/location_recovery_native_test.dart、integration_test/uiux/location_poi_response_gate.dart。核对图片/文件上传下载、断点续传、附件授权、位置消息和宿主地区 SDK adapter。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
@@ -804,19 +635,10 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：客户一对一音视频与群通话能力边界（音视频客户端）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/page/live_room/、lib/page/chat/、lib/page/contact/、当前 RTC service 与 provider 的真实目录；integration_test/rtc/、integration_test/rtc/rtc_negative_matrix_test.dart、rtc_relay_realdevice_test.dart。真实媒体链路必须双端真机验证；不得把模拟呼叫状态通过当作媒体验收。
 
 当前功能边界必须以 docs/reference/feature-status.md 和生成 manifest 为准：一期组合只开放已登录 App 用户的一对一 rtc；群通话需要独立编译选入 rtc_group 且同时启用父功能 rtc，本次组合未选入 rtc_group；访客和 Web 坐席音视频不随之开放。不得把群通话代码、路由或测试存在等同于当前已交付。核验好友/黑名单约束、聊天/联系人入口、呼叫状态机、权限关闭时拒接与清理、LiveKit 媒体链路和双端真实设备结果；缺设备或媒体环境时标 BLOCKED。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -827,21 +649,12 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：客户一对一音视频与群通话能力边界（音视频客户端）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/page/live_room/、lib/page/chat/、lib/page/contact/、当前 RTC service 与 provider 的真实目录；integration_test/rtc/、integration_test/rtc/rtc_negative_matrix_test.dart、rtc_relay_realdevice_test.dart。真实媒体链路必须双端真机验证；不得把模拟呼叫状态通过当作媒体验收。
 
 当前功能边界必须以 docs/reference/feature-status.md 和生成 manifest 为准：一期组合只开放已登录 App 用户的一对一 rtc；群通话需要独立编译选入 rtc_group 且同时启用父功能 rtc，本次组合未选入 rtc_group；访客和 Web 坐席音视频不随之开放。不得把群通话代码、路由或测试存在等同于当前已交付。核验好友/黑名单约束、聊天/联系人入口、呼叫状态机、权限关闭时拒接与清理、LiveKit 媒体链路和双端真实设备结果；缺设备或媒体环境时标 BLOCKED。
 
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
-
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -852,15 +665,9 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：客户一对一音视频与群通话能力边界（音视频客户端）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/page/live_room/、lib/page/chat/、lib/page/contact/、当前 RTC service 与 provider 的真实目录；integration_test/rtc/、integration_test/rtc/rtc_negative_matrix_test.dart、rtc_relay_realdevice_test.dart。真实媒体链路必须双端真机验证；不得把模拟呼叫状态通过当作媒体验收。
 
 当前功能边界必须以 docs/reference/feature-status.md 和生成 manifest 为准：一期组合只开放已登录 App 用户的一对一 rtc；群通话需要独立编译选入 rtc_group 且同时启用父功能 rtc，本次组合未选入 rtc_group；访客和 Web 坐席音视频不随之开放。不得把群通话代码、路由或测试存在等同于当前已交付。核验好友/黑名单约束、聊天/联系人入口、呼叫状态机、权限关闭时拒接与清理、LiveKit 媒体链路和双端真实设备结果；缺设备或媒体环境时标 BLOCKED。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
@@ -881,17 +688,8 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：客户安全聊天和密钥管理 UI（端到端加密客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/security_privacy/、lib/modules/messaging/；integration_test/e2ee_release/、integration_test/e2ee_cross_platform_interop_test.dart、integration_test/e2ee_cross_platform_group_interop_test.dart、integration_test/settings/。核对设备绑定、密钥备份/恢复、跨平台互操作、密文传输和本地密钥保护。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -902,19 +700,10 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：客户安全聊天和密钥管理 UI（端到端加密客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/security_privacy/、lib/modules/messaging/；integration_test/e2ee_release/、integration_test/e2ee_cross_platform_interop_test.dart、integration_test/e2ee_cross_platform_group_interop_test.dart、integration_test/settings/。核对设备绑定、密钥备份/恢复、跨平台互操作、密文传输和本地密钥保护。
-
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -925,13 +714,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：客户安全聊天和密钥管理 UI（端到端加密客户端体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/security_privacy/、lib/modules/messaging/；integration_test/e2ee_release/、integration_test/e2ee_cross_platform_interop_test.dart、integration_test/e2ee_cross_platform_group_interop_test.dart、integration_test/settings/。核对设备绑定、密钥备份/恢复、跨平台互操作、密文传输和本地密钥保护。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
@@ -952,17 +735,8 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：客户企业通讯录和协作工作台（组织与工作台体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/enterprise/、lib/modules/enterprise_app/、lib/modules/organization/、lib/page/workspace/；integration_test/enterprise/、integration_test/workspace/、test/enterprise/、test/enterprise_app/。核对通讯录同步、成员范围、工作台入口、应用凭据和组织/工作空间权限。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -973,19 +747,10 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：客户企业通讯录和协作工作台（组织与工作台体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/enterprise/、lib/modules/enterprise_app/、lib/modules/organization/、lib/page/workspace/；integration_test/enterprise/、integration_test/workspace/、test/enterprise/、test/enterprise_app/。核对通讯录同步、成员范围、工作台入口、应用凭据和组织/工作空间权限。
-
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -996,13 +761,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：客户企业通讯录和协作工作台（组织与工作台体验）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/enterprise/、lib/modules/enterprise_app/、lib/modules/organization/、lib/page/workspace/；integration_test/enterprise/、integration_test/workspace/、test/enterprise/、test/enterprise_app/。核对通讯录同步、成员范围、工作台入口、应用凭据和组织/工作空间权限。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
@@ -1023,17 +782,8 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：客户客服 App/坐席端复刻方案（客服坐席工作台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/customer_service/、lib/modules/talk_record/、lib/page/chat/；integration_test/customer_service/、test/customer_service/、integration_test/talk_record_owned_capture_test.dart、talk_record_owned_lifecycle_test.dart。核对访客/坐席身份、会话状态、SSE、附件和录音生命周期。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -1044,19 +794,10 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：客户客服 App/坐席端复刻方案（客服坐席工作台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/customer_service/、lib/modules/talk_record/、lib/page/chat/；integration_test/customer_service/、test/customer_service/、integration_test/talk_record_owned_capture_test.dart、talk_record_owned_lifecycle_test.dart。核对访客/坐席身份、会话状态、SSE、附件和录音生命周期。
-
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -1067,13 +808,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：客户客服 App/坐席端复刻方案（客服坐席工作台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/customer_service/、lib/modules/talk_record/、lib/page/chat/；integration_test/customer_service/、test/customer_service/、integration_test/talk_record_owned_capture_test.dart、talk_record_owned_lifecycle_test.dart。核对访客/坐席身份、会话状态、SSE、附件和录音生命周期。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
@@ -1094,17 +829,8 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：客户充值/账单/订阅中心复刻（钱包与支付客户端）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/page/wallet/、lib/page/billing/；integration_test/wallet/、integration_test/full_acceptance/billing/、test/auto_test/specs/wallet-transfer.json、integration_test/demo_flow/wallet_transfer_flow_test.dart。核对钱包余额、充值/提现、账单、支付回调状态和重复操作幂等。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -1115,19 +841,10 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：客户充值/账单/订阅中心复刻（钱包与支付客户端）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/page/wallet/、lib/page/billing/；integration_test/wallet/、integration_test/full_acceptance/billing/、test/auto_test/specs/wallet-transfer.json、integration_test/demo_flow/wallet_transfer_flow_test.dart。核对钱包余额、充值/提现、账单、支付回调状态和重复操作幂等。
-
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -1138,13 +855,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：客户充值/账单/订阅中心复刻（钱包与支付客户端）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/page/wallet/、lib/page/billing/；integration_test/wallet/、integration_test/full_acceptance/billing/、test/auto_test/specs/wallet-transfer.json、integration_test/demo_flow/wallet_transfer_flow_test.dart。核对钱包余额、充值/提现、账单、支付回调状态和重复操作幂等。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
@@ -1165,17 +876,8 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：设备管理与推送体验（多设备登录、通知设置和推送排障）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/service/push_notification_service.dart、message_notifications.dart、notification_provider.dart、jpush_flutter_binding.dart；test/unit_test/service/push_token_lifecycle_test.dart、notification_service_test.dart、jpush_flutter_binding_test.dart、test/deeplink_push_stack_probe_test.dart。核对设备 token 注册/撤销、通知 payload、DND 和深链路由。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -1186,19 +888,10 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：设备管理与推送体验（多设备登录、通知设置和推送排障）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/service/push_notification_service.dart、message_notifications.dart、notification_provider.dart、jpush_flutter_binding.dart；test/unit_test/service/push_token_lifecycle_test.dart、notification_service_test.dart、jpush_flutter_binding_test.dart、test/deeplink_push_stack_probe_test.dart。核对设备 token 注册/撤销、通知 payload、DND 和深链路由。
-
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -1209,13 +902,7 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：设备管理与推送体验（多设备登录、通知设置和推送排障）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/service/push_notification_service.dart、message_notifications.dart、notification_provider.dart、jpush_flutter_binding.dart；test/unit_test/service/push_token_lifecycle_test.dart、notification_service_test.dart、jpush_flutter_binding_test.dart、test/deeplink_push_stack_probe_test.dart。核对设备 token 注册/撤销、通知 payload、DND 和深链路由。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
@@ -1236,19 +923,10 @@ $product-capability $orch-add-feature $dart-flutter-patterns $tdd-workflow
 
 业务场景：举报、位置与个人数据控制（隐私设置、位置授权、举报与账号本地数据控制）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：为该场景新增功能。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/security_privacy/、lib/modules/ops_governance/、lib/modules/social_graph/、lib/service/account_local_data_service.dart、account_local_data_inventory.dart；integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核对举报、位置授权、账号本地数据清理/删除、账号切换与个人历史的真实边界。
 
 个人数据与本地生命周期入口：lib/service/account_local_data_inventory.dart、account_local_data_service.dart、account_local_data_ownership.dart、account_local_files.dart、personal_history_key_service.dart、native_personal_history_sync.dart、web_personal_history_sync.dart；回归锚点包括 integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核验账号本地数据盘点/清理、临时导出文件归属、加密历史备份/恢复和账号切换的真实支持范围；不得假定所有数据都能恢复、导出或服务端可见，也不得在未授权时触碰真实用户数据。
 
-读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
-
-为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-运行相关定向测试和契约/架构门禁。只修改批准范围，不 commit、不 push、不合并、不部署。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
@@ -1259,21 +937,12 @@ $brownfield-retrospective $flutter-dart-code-review $tdd-workflow $verification-
 
 业务场景：举报、位置与个人数据控制（隐私设置、位置授权、举报与账号本地数据控制）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/security_privacy/、lib/modules/ops_governance/、lib/modules/social_graph/、lib/service/account_local_data_service.dart、account_local_data_inventory.dart；integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核对举报、位置授权、账号本地数据清理/删除、账号切换与个人历史的真实边界。
 
 个人数据与本地生命周期入口：lib/service/account_local_data_inventory.dart、account_local_data_service.dart、account_local_data_ownership.dart、account_local_files.dart、personal_history_key_service.dart、native_personal_history_sync.dart、web_personal_history_sync.dart；回归锚点包括 integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核验账号本地数据盘点/清理、临时导出文件归属、加密历史备份/恢复和账号切换的真实支持范围；不得假定所有数据都能恢复、导出或服务端可见，也不得在未授权时触碰真实用户数据。
 
-按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
-
 重点检查：逻辑正确性、边界条件、异常处理、幂等与重试、安全、性能热点、重复/过度抽象、可维护性和跨端一致性；特别排查只改响应未改查询/持久化、只修主路径漏掉其他分支、字段/可空性漂移、异常吞掉、UI-only 权限、mock 通过但真实路径失败、测试与实现共享错误假设等 AI 常见盲点。
 
-每项发现提供文件/行号、证据、影响、风险和最小修复方案。优先行为保持型优化；先新增/修正测试证明问题，再做最小改动。涉及公共 API/WS、数据库结构、E2EE、权限语义或用户可见行为变化时先请求确认。Riverpod、MVVM/Repository、public.dart、SQLite migration manifest、WebSocket/WebRTC、DESIGN.md 和平台差异。
-
-先在会话中输出基线和差距清单；不要自动创建 docs/retro 或重复报告。对范围内明确且行为保持的改进可以实施；完成后运行相关测试、静态检查和 diff review，报告改动前后证据与未验证项。不 commit、不 push、不合并、不部署。
 ```
 
 **C · 测试现有功能 · `test-collaboration` + `ai-regression-testing` + `verification-loop`**
@@ -1284,15 +953,9 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 业务场景：举报、位置与个人数据控制（隐私设置、位置授权、举报与账号本地数据控制）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
-任务：测试现有功能，独立验证旧 AI 模型生成的实现。
-
-先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、DESIGN.md、docs/reference/feature-status.md、docs/README.md、API/WS/数据契约、真实代码和测试。以当前编译 profile、服务端运行时 feature gate 和真实设备证据区分 CURRENT、PLANNED、LOCKED、UNKNOWN、NOT_VERIFIED；不能把入口、源码或测试存在等同于功能已开放或端到端交付。
-
 当前代码/测试定位锚点：lib/modules/security_privacy/、lib/modules/ops_governance/、lib/modules/social_graph/、lib/service/account_local_data_service.dart、account_local_data_inventory.dart；integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核对举报、位置授权、账号本地数据清理/删除、账号切换与个人历史的真实边界。
 
 个人数据与本地生命周期入口：lib/service/account_local_data_inventory.dart、account_local_data_service.dart、account_local_data_ownership.dart、account_local_files.dart、personal_history_key_service.dart、native_personal_history_sync.dart、web_personal_history_sync.dart；回归锚点包括 integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核验账号本地数据盘点/清理、临时导出文件归属、加密历史备份/恢复和账号切换的真实支持范围；不得假定所有数据都能恢复、导出或服务端可见，也不得在未授权时触碰真实用户数据。
-
-先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
 针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
 
