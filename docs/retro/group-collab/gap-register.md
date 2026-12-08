@@ -44,8 +44,8 @@
 
 | ID | 优先级 | 证据 | 修法 | 状态 |
 |---|---|---|---|---|
-| G-07 | P2 | group_vote_page.dart:87-142 / group_task_page.dart:126-152 / group_schedule_page.dart:82-100 三创建页无请求级防重（重试双建） | 三页面 in-flight 锁 + 单测；requestId 受理合同需后端配合——只做客户端半边，后端依赖记录于本表 | pending |
-| G-06 | P2 | widgets/group_info_card.dart:50-51 + group_detail_page.dart:328-331 编辑入口无角色门（后端恒 success 是根因 BE-P2-2，只记录不改后端） | 编辑入口按 `GroupDetailService.role()`（owner/vice）置灰 + 行为矩阵测试补用例（Flutter 半边） | pending |
+| G-07 | P2 | group_vote_page.dart:87-142 / group_task_page.dart:126-152 / group_schedule_page.dart:82-100 三创建页无请求级防重（重试双建） | 三页面 in-flight 锁 + 单测；requestId 受理合同需后端配合——只做客户端半边，后端依赖记录于本表 | ✅ done：20d8ef4f5(test)+7f7b99d35(fix) 三页合一；统一「忽略」策略（实例级 `_creatingXxx` + try/finally 全程包裹，取消/失败/异常路径均释放，原有行为零语义变化）；测试经 `HttpClient.adapterForTest`（仓内既有 @visibleForTesting 注入点）Dio adapter 层按 URI 计数，stub 挂起精确构造在途窗口；RED=在途二次触发 POST 计数 2，GREEN=1；**后端依赖（根治项）：服务端 requestId 幂等受理**（同 requestId 重复受理返首次结果）——覆盖弱网重放/多端并发/崩溃重装，客户端锁只防同一 UI 会话内双击，已写入提交 message 与测试文件头注释，需后端另行立项 |
+| G-06 | P2 | widgets/group_info_card.dart:50-51 + group_detail_page.dart:328-331 编辑入口无角色门（后端恒 success 是根因 BE-P2-2，只记录不改后端） | 编辑入口按 `GroupDetailService.role()`（owner/vice）置灰 + 行为矩阵测试补用例（Flutter 半边） | ✅ done：ec67d598c(RED)+300fe5e1a(fix)；新增纯函数 `canEditGroupInfo`（委托 `GroupRole.isSeniorAdmin` code∈{4,5}，未知/非法 code fail-closed=false）；三道防线=入口隐藏+外层 onTap 置 null+点击时以 provider 最新 role 重判（竞态双保险）；口径与后端 `?IS_OWNER_OR_VICE_OWNER` 一致（admin=3 不在编辑权限域，已读后端源码证实）。**后端依赖（只记录）：BE-P2-2 `group_handler.erl:543-548` 吞一切错误恒 200 success（含越权拒绝也 success），客户端门=假成功防线，根治在后端**。page/group 全目录 450/450 绿 |
 
 ## 测试缺口处置
 
