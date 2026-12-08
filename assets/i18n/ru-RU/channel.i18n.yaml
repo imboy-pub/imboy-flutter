@@ -165,6 +165,9 @@ orderPaidAt: Время оплаты
 orderPaymentMethod: Способ оплаты
 orderStatusCancelled: Отменён
 orderStatusExpired: Истёк
+# G-F01: пустое состояние paywall при выключенном feature flag (compiledChannelPaywall=null)
+paywallUnavailable: Платные функции недоступны
+paywallUnavailableHint: Платный контент этого канала пока недоступен. Загляните позже.
 orderStatusLabel: Статус
 orderStatusPaid: Оплачен
 orderStatusPending: Ожидает оплаты

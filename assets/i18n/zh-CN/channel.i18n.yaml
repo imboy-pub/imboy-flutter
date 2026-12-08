@@ -137,6 +137,9 @@ orderStatusRefunded: 已退款
 orderStatusCancelled: 已取消
 orderStatusRefunding: 退款中
 orderStatusExpired: 已过期
+# G-F01：feature flag 关闭时付费墙兜底空态（compiledChannelPaywall=null）
+paywallUnavailable: 付费功能未开放
+paywallUnavailableHint: 该频道的付费内容暂未开放，稍后再来看看
 # 订单详情 + 退款
 orderDetail: 订单详情
 orderNo: 订单号

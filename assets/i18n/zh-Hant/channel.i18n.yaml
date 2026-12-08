@@ -135,6 +135,9 @@ orderStatusRefunded: 已退費
 orderStatusCancelled: 已撤銷
 orderStatusRefunding: 退費中
 orderStatusExpired: 已過期
+# G-F01：feature flag 關閉時付費牆兜底空態（compiledChannelPaywall=null）
+paywallUnavailable: 付費功能未開放
+paywallUnavailableHint: 該頻道的付費內容暫未開放，稍後再來看看
 # 訂單詳情 + 退費
 orderDetail: 訂單詳情
 orderNo: 訂單編號

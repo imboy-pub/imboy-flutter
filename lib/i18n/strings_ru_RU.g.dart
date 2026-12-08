@@ -538,6 +538,8 @@ class _Translations$channel$ru_RU extends Translations$channel$zh_CN {
 	@override String get orderPaymentMethod => 'Способ оплаты';
 	@override String get orderStatusCancelled => 'Отменён';
 	@override String get orderStatusExpired => 'Истёк';
+	@override String get paywallUnavailable => 'Платные функции недоступны';
+	@override String get paywallUnavailableHint => 'Платный контент этого канала пока недоступен. Загляните позже.';
 	@override String get orderStatusLabel => 'Статус';
 	@override String get orderStatusPaid => 'Оплачен';
 	@override String get orderStatusPending => 'Ожидает оплаты';
@@ -4584,6 +4586,8 @@ extension on TranslationsRuRu {
 			'channel.orderPaymentMethod' => 'Способ оплаты',
 			'channel.orderStatusCancelled' => 'Отменён',
 			'channel.orderStatusExpired' => 'Истёк',
+			'channel.paywallUnavailable' => 'Платные функции недоступны',
+			'channel.paywallUnavailableHint' => 'Платный контент этого канала пока недоступен. Загляните позже.',
 			'channel.orderStatusLabel' => 'Статус',
 			'channel.orderStatusPaid' => 'Оплачен',
 			'channel.orderStatusPending' => 'Ожидает оплаты',
@@ -4685,10 +4689,10 @@ extension on TranslationsRuRu {
 			'chat.groupFileUrlInvalid' => 'Недействительный адрес файла',
 			'chat.groupFilePreview' => 'Предпросмотр файла',
 			'chat.groupFileUnnamed' => 'Файл без названия',
-			'chat.groupFileCategoryEmpty' => ({required Object category}) => 'В категории ${category} нет файлов',
-			'chat.groupFileEmpty' => 'Нет файлов группы',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryEmpty' => ({required Object category}) => 'В категории ${category} нет файлов',
+			'chat.groupFileEmpty' => 'Нет файлов группы',
 			'chat.groupFileCategoryDoc' => 'Документы',
 			'chat.groupFileCategoryImage' => 'Изображения',
 			'chat.groupFileCategoryVideo' => 'Видео',
@@ -5199,10 +5203,10 @@ extension on TranslationsRuRu {
 			'common.tipConnectDesc' => 'Нет сети',
 			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
 			'common.tipDeleteContact' => ({required Object param}) => 'Удалить контакт "${param}" и удалить историю чата с этим контактом',
-			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'Занимает ${param1}% памяти устройства (${param2})',
-			'common.tipDraft' => 'Черновик',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'Занимает ${param1}% памяти устройства (${param2})',
+			'common.tipDraft' => 'Черновик',
 			'common.tipFailed' => 'Операция не удалась!',
 			'common.tipSuccess' => 'Операция успешна!',
 			'common.tipTips' => 'Советы',
@@ -5713,10 +5717,10 @@ extension on TranslationsRuRu {
 			'common.webAudioNotSupported' => 'Воспроизведение голосовых сообщений в Web не поддерживается',
 			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'Не удалось создать ключ: ${error}',
 			'common.redPacket' => 'Красный конверт',
-			'common.transfer' => 'Перевод',
-			'common.withdraw' => 'Вывод средств',
 			_ => null,
 		} ?? switch (path) {
+			'common.transfer' => 'Перевод',
+			'common.withdraw' => 'Вывод средств',
 			'common.redPacketSend' => 'Отправить конверт',
 			'common.redPacketDetail' => 'Детали конверта',
 			'common.transferSend' => 'Сделать перевод',
@@ -6227,10 +6231,10 @@ extension on TranslationsRuRu {
 			'error.e2eeErrPolicyNotReady' => 'Политика сквозного шифрования ещё не готова, повторите попытку позже',
 			'error.liveRoomTitleRequired' => 'Введите название',
 			'group.enterSameGroup' => 'Войти в одну группу с друзьями рядом',
-			'group.enterTheGroup' => 'Войти в эту группу',
-			'group.groupAlias' => 'Мой никнейм в этой группе',
 			_ => null,
 		} ?? switch (path) {
+			'group.enterTheGroup' => 'Войти в эту группу',
+			'group.groupAlias' => 'Мой никнейм в этой группе',
 			'group.groupAlbum' => 'Альбом группы',
 			'group.groupDissolve' => 'Роспуск группы',
 			'group.groupLeave' => 'Покинуть группу',
@@ -6741,10 +6745,10 @@ extension on TranslationsRuRu {
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Приглашение ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Цель ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => 'Нажмите на приглашение, чтобы принять его напрямую — токен не нужен;\nпосле принятия членство определяет сервер.',
-			'organization.invitations.revokeAction' => 'Отозвать',
-			'organization.invitations.acceptAction' => 'Принять приглашение',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.revokeAction' => 'Отозвать',
+			'organization.invitations.acceptAction' => 'Принять приглашение',
 			'organization.invitations.rejectAction' => 'Отклонить',
 			'organization.departments.title' => 'Управление отделами',
 			'organization.departments.statusLine' => ({required Object status}) => 'Статус: ${status}',
@@ -7255,10 +7259,10 @@ extension on TranslationsRuRu {
 			'talkRecord.fieldTitlePlaceholder' => 'Необязательно, поможет найти позже',
 			'talkRecord.filterAll' => 'Все',
 			'talkRecord.filterOwned' => 'Мои',
-			'talkRecord.filterShared' => 'Доступные мне',
-			'talkRecord.grantEditCandidateEmpty' => 'Нет кандидатов для выдачи доступа',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterShared' => 'Доступные мне',
+			'talkRecord.grantEditCandidateEmpty' => 'Нет кандидатов для выдачи доступа',
 			'talkRecord.grantEditCandidateSearchHint' => 'Поиск по имени или аккаунту',
 			'talkRecord.grantEditCandidateSection' => 'Выберите, кому выдать доступ',
 			'talkRecord.grantEditCandidatesUnavailable' => 'Каталог кандидатов временно недоступен, попробуйте позже.',
