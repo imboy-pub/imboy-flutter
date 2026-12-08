@@ -125,6 +125,8 @@ void main() {
     final sub = AppEventBus.on<ChatExtendEvent>().listen(chatEvents.add);
     try {
       await GroupListService().memberLeave(groupId: gid, userId: uid);
+      // broadcast 流异步分发，让出一轮微任务再断言
+      await Future<void>.delayed(Duration.zero);
     } finally {
       await sub.cancel();
     }

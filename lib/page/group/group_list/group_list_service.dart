@@ -653,8 +653,10 @@ class GroupListService {
       iPrint("memberLeave gid=$groupId exists=${g != null}");
 
       if (userId == UserRepoLocal.to.currentUid) {
-        await GroupMemberRepo().deleteByGid(groupId);
-        await gRepo.delete(groupId);
+        // G-02：self 退群复用 GroupDetailService.cleanData 的既有清理
+        // 语义（会话+消息事务清理、成员/群行删除、refresh_conversations
+        // 广播）——此前只删成员/群两行，会话与消息残留仍可发送。
+        await GroupDetailService().cleanData(groupId);
       } else {
         int res = await GroupMemberRepo().delete(groupId, userId);
         iPrint("memberLeave $res;");
