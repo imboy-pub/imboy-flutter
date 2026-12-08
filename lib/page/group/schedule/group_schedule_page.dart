@@ -79,25 +79,36 @@ class _GroupSchedulePageState extends ConsumerState<GroupSchedulePage>
     }
   }
 
+  /// G-07：创建请求级 in-flight 防重——提交开始置忙、finally 释放；
+  /// 在途时重复触发直接忽略（防弱网重试/双击造成重复日程）。仅覆盖
+  /// 同一 UI 会话；跨端根治依赖服务端 requestId 幂等受理（后端依赖）。
+  bool _creatingSchedule = false;
+
   Future<void> _createSchedule() async {
-    final draft = await showCupertinoDialog<GroupScheduleDraft>(
-      context: context,
-      builder: (_) => const GroupScheduleCreateDialog(),
-    );
-    if (draft == null || !mounted) return;
-    final schedule = await GroupScheduleService.to.createSchedule(
-      groupId: widget.groupId,
-      title: draft.title,
-      startTime: draft.start.millisecondsSinceEpoch ~/ 1000,
-    );
-    if (!mounted) return;
-    if (schedule == null) {
-      AppLoading.showError(t.common.tipFailed);
-    } else {
-      _loadSchedules();
-      if (schedule['message_status'] == 'failed') {
-        AppLoading.showError(t.common.sendFailed);
+    if (_creatingSchedule) return;
+    _creatingSchedule = true;
+    try {
+      final draft = await showCupertinoDialog<GroupScheduleDraft>(
+        context: context,
+        builder: (_) => const GroupScheduleCreateDialog(),
+      );
+      if (draft == null || !mounted) return;
+      final schedule = await GroupScheduleService.to.createSchedule(
+        groupId: widget.groupId,
+        title: draft.title,
+        startTime: draft.start.millisecondsSinceEpoch ~/ 1000,
+      );
+      if (!mounted) return;
+      if (schedule == null) {
+        AppLoading.showError(t.common.tipFailed);
+      } else {
+        _loadSchedules();
+        if (schedule['message_status'] == 'failed') {
+          AppLoading.showError(t.common.sendFailed);
+        }
       }
+    } finally {
+      _creatingSchedule = false;
     }
   }
 

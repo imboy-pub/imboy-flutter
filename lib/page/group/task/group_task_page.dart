@@ -123,27 +123,38 @@ class _GroupTaskPageState extends ConsumerState<GroupTaskPage>
     }
   }
 
-  Future<void> _createTask() async {
-    final t = context.t;
-    final form = await showGroupTaskFormDialog(
-      context,
-      dialogTitle: t.groupTask.createTask,
-    );
+  /// G-07：创建请求级 in-flight 防重——提交开始置忙、finally 释放；
+  /// 在途时重复触发直接忽略（防弱网重试/双击造成重复任务）。仅覆盖
+  /// 同一 UI 会话；跨端根治依赖服务端 requestId 幂等受理（后端依赖）。
+  bool _creatingTask = false;
 
-    if (form == null || !mounted) return;
-    final task = await GroupTaskService.to.createTask(
-      groupId: widget.groupId,
-      title: form.title,
-      description: form.description,
-    );
-    if (!mounted) return;
-    if (task != null) {
-      _loadTasks();
-      if (task['message_status'] == 'failed') {
-        AppLoading.showError(t.common.sendFailed);
+  Future<void> _createTask() async {
+    if (_creatingTask) return;
+    _creatingTask = true;
+    try {
+      final t = context.t;
+      final form = await showGroupTaskFormDialog(
+        context,
+        dialogTitle: t.groupTask.createTask,
+      );
+
+      if (form == null || !mounted) return;
+      final task = await GroupTaskService.to.createTask(
+        groupId: widget.groupId,
+        title: form.title,
+        description: form.description,
+      );
+      if (!mounted) return;
+      if (task != null) {
+        _loadTasks();
+        if (task['message_status'] == 'failed') {
+          AppLoading.showError(t.common.sendFailed);
+        }
+      } else {
+        AppLoading.showError(t.common.tipFailed);
       }
-    } else {
-      AppLoading.showError(t.common.tipFailed);
+    } finally {
+      _creatingTask = false;
     }
   }
 
