@@ -380,8 +380,7 @@ void main() {
                 'evictedLiveImage=$evictedLiveImage, '
                 'postEvictStatus=${PaintingBinding.instance.imageCache.statusForKey(thumbnailKey)}, '
                 'galleryProviderStatus=${status.toString()}, '
-                'galleryRawImages=${find.descendant(of: find.byType(PhotoViewGallery), matching: find.byType(RawImage)).evaluate().length}, '
-                'galleryErrors=${find.text(t.common.operationFailedAgainLater).evaluate().length}';
+                'galleryRawImages=${find.descendant(of: find.byType(PhotoViewGallery), matching: find.byType(RawImage)).evaluate().length}';
           },
         );
         expect(find.byType(PhotoViewGallery), findsOneWidget);
