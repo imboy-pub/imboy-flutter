@@ -34,6 +34,51 @@ class FlutterGovernanceAssuranceTests(unittest.TestCase):
         head = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
         return tmp, root, base, head
 
+    def test_atomgit_merge_request_payload_normalizes_labels_body_and_shas(self):
+        payload = {
+            "event_type": "merge_request",
+            "git_commit_no": "b" * 40,
+            "git_target_branch_commit_no": "a" * 40,
+            "labels": [{"name": "test-assurance-approved"}],
+            "object_attributes": {
+                "iid": 42,
+                "description": "Test assurance rationale: reviewed replacement.",
+            },
+        }
+        event = gate.normalize_pr_event(payload)
+        self.assertEqual(("a" * 40, "b" * 40), gate.event_revisions(payload))
+        self.assertEqual(
+            [{"name": "test-assurance-approved"}],
+            event["pull_request"]["labels"],
+        )
+        self.assertIn("Test assurance rationale:", event["pull_request"]["body"])
+
+    def test_atomgit_context_pull_request_payload_is_supported(self):
+        payload = {"pull_request": {
+            "labels": [{"name": "ratchet-baseline-approved"}],
+            "body": "Baseline change record: FLUTTER-BASELINE-001",
+            "base": {"sha": "a" * 40},
+            "head": {"sha": "b" * 40},
+        }}
+        self.assertEqual(("a" * 40, "b" * 40), gate.event_revisions(payload))
+        self.assertIn(
+            "ratchet-baseline-approved",
+            {x["name"] for x in gate.normalize_pr_event(payload)["pull_request"]["labels"]},
+        )
+
+    def test_gitcode_workflow_requires_governance_assurance_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / ".gitcode/workflows/quality.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text(
+                "jobs:\n"
+                "  analyzer-ratchet:\n    steps:\n      - run: bash ratchet.sh\n",
+                encoding="utf-8",
+            )
+            errors = gate.gitcode_workflow_errors(root)
+            self.assertTrue(any("governance-assurance" in item for item in errors), errors)
+
     def test_dart_expect_and_expect_later_removals_are_detected(self):
         for assertion in (
             "    expect(actual, expected);\n",
