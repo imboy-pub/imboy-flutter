@@ -622,6 +622,17 @@ class GroupListService {
         ),
       );
       await gRepo.save(groupId, {GroupRepo.memberCount: g.memberCount + 1});
+      // G-05：对齐 memberLeave 的既有 fire 模式——首次落库（成员集合
+      // 变化）后发 GroupMemberUpdateEvent('join')，群头像拼图缓存
+      // （GroupAvatarMemberCache）按 gid 即时失效；重复 join 不发
+      // （成员集合未变化，缓存仍然有效）。
+      AppEventBus.fire(
+        GroupMemberUpdateEvent(
+          groupId: groupId,
+          userId: userId,
+          changeType: 'join',
+        ),
+      );
     }
     return {"isFirst": gm == null ? true : false};
   }
