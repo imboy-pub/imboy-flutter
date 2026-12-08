@@ -172,8 +172,9 @@ Widget _host(ValueNotifier<ImageMessage> message, ChatController controller) =>
 Future<void> _pumpUntil(
   WidgetTester tester,
   bool Function() complete,
-  String reason,
-) async {
+  String reason, {
+  String Function()? diagnostics,
+}) async {
   // Advance provider retry timers while allowing real socket/file/codec work.
   // A broken production path must fail an image assertion, never hang forever.
   for (var i = 0; i < 150 && !complete(); i++) {
@@ -182,7 +183,13 @@ Future<void> _pumpUntil(
     });
     await tester.pump(const Duration(milliseconds: 50));
   }
-  expect(complete(), isTrue, reason: reason);
+  expect(
+    complete(),
+    isTrue,
+    reason: diagnostics == null
+        ? reason
+        : '$reason; diagnostics: ${diagnostics()}',
+  );
 }
 
 bool _hasDecodedImage(WidgetTester tester, Finder scope) => tester
@@ -335,19 +342,48 @@ void main() {
 
         // Remove this resource's cache, keeping the account/generation intact,
         // so opening the real gallery must authorize/download/decode again.
+        final thumbnailProvider = chatUiDefaultImageProviderFactory(sending);
+        final thumbnailContext = tester.element(
+          find.byType(ChatUiImageMessage),
+        );
+        final thumbnailKey = await thumbnailProvider.obtainKey(
+          createLocalImageConfiguration(thumbnailContext),
+        );
+        var evictedLiveImage = false;
         await tester.runAsync(() async {
-          await chatUiDefaultImageProviderFactory(sending).evict();
+          // ImageProvider.evict() does not remove a still-listened live image
+          // by default. The thumbnail remains mounted behind the gallery, so
+          // explicitly evict the live stream to make this a genuine cold-cache
+          // recovery test rather than silently reusing decoded in-memory pixels.
+          evictedLiveImage = PaintingBinding.instance.imageCache.evict(
+            thumbnailKey,
+            includeLive: true,
+          );
           await IMBoyCacheManager().removeResource(
             _objectKey,
             owner: AccountLocalTaskOwner.capture(),
           );
           resolver.invalidate(_objectKey);
         });
+        final galleryProvider = chatUiDefaultImageProviderFactory(sending);
         await tester.tap(find.byKey(_openGallery));
         await _pumpUntil(
           tester,
           () => _hasDecodedImage(tester, find.byType(PhotoViewGallery)),
           'Opening the existing gallery must render the decrypted full image',
+          diagnostics: () {
+            final status = PaintingBinding.instance.imageCache.statusForKey(
+              galleryProvider,
+            );
+            final registered = AttachmentOpenRegistry.lookup(_objectKey);
+            return 'grants=${backend.grants}, deniedGrants=${backend.deniedGrants}, '
+                'downloads=${backend.downloads}, unexpected=${backend.unexpected}, '
+                'registryPresent=${registered != null}, '
+                'evictedLiveImage=$evictedLiveImage, '
+                'postEvictStatus=${PaintingBinding.instance.imageCache.statusForKey(thumbnailKey)}, '
+                'galleryProviderStatus=${status.toString()}, '
+                'galleryRawImages=${find.descendant(of: find.byType(PhotoViewGallery), matching: find.byType(RawImage)).evaluate().length}';
+          },
         );
         expect(find.byType(PhotoViewGallery), findsOneWidget);
         expect(backend.grants, 5);
