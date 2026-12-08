@@ -303,6 +303,20 @@ class ChannelRepo {
     );
   }
 
+  /// 复位频道购买权益（G-C01：退款反向同步）。
+  ///
+  /// 退款后 [ChannelModel.hasPurchased] 必须立即失效——若等下一次
+  /// 详情网络刷新才对齐，离线/刷新失败期间本地缓存会继续放行付费内容。
+  /// 列名与 channel 表 v30 schema 一致（has_purchased）。
+  Future<int> resetHasPurchased(String channelId) async {
+    return await _db.update(
+      tableName,
+      {'has_purchased': 0},
+      where: '$id = ?',
+      whereArgs: [channelId],
+    );
+  }
+
   // ==================== 未读计数管理 ====================
 
   /// 更新未读计数

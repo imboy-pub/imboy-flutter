@@ -176,6 +176,7 @@ class MessageS2CService {
     'channel_invitation_created',
     'channel_invitation_accepted',
     'channel_order_paid',
+    'channel_order_refunded',
     'channel_unread_count',
     'user_muted',
     'group_member_mute',
@@ -543,6 +544,10 @@ class MessageS2CService {
           break;
         case 'channel_order_paid':
           await _handleChannelOrderPaid(payloadMap);
+          break;
+        case 'channel_order_refunded':
+          // G-C01：退款反向同步（镜像 channel_order_paid 的注册方式）
+          await _handleChannelOrderRefunded(payloadMap);
           break;
         case 'channel_unread_count':
           // 频道未读计数更新
