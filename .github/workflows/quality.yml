@@ -318,6 +318,27 @@ jobs:
           bash scripts/quality/check_file_size_ratchet.sh --base "$base" --head "$head"
 
   # ----------------------------------------------------------------
+  # GOV-V2 NEW-06/07/08 — local fail-closed and change-approval adapter.
+  # This complements, and does not replace, the four existing required jobs.
+  # ----------------------------------------------------------------
+  governance-controls:
+    name: Governance controls (NEW-06/07/08)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Test governance controls
+        run: python3 -m unittest discover -s scripts/quality -p 'governance_controls_regression.py' -v
+      - name: Audit required jobs and PR change approvals
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/quality/check_governance_controls.py --repo-root .
+
+  # ----------------------------------------------------------------
   # 2) Secrets — gitleaks
   # ----------------------------------------------------------------
   secrets-scan:
@@ -333,9 +354,22 @@ jobs:
           set -euo pipefail
           # Install gitleaks
           curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz -C /tmp gitleaks
+          set +e
           /tmp/gitleaks detect --no-git --config .gitleaks.toml --redact --no-banner \
-            --report-format json --report-path /tmp/leaks.json || true
-          count=$(jq '. | length' /tmp/leaks.json 2>/dev/null || echo 0)
+            --report-format json --report-path /tmp/leaks.json
+          scan_exit=$?
+          set -e
+          if [ "$scan_exit" -gt 1 ]; then
+            echo "::error::BLOCKED: gitleaks scanner failed (exit=$scan_exit)"
+            exit 2
+          fi
+          test -s /tmp/leaks.json || { echo "::error::BLOCKED: gitleaks report missing or empty"; exit 2; }
+          jq -e 'type == "array"' /tmp/leaks.json >/dev/null || {
+            echo "::error::BLOCKED: gitleaks report is not a valid JSON array"; exit 2;
+          }
+          count=$(jq -er 'length' /tmp/leaks.json) || {
+            echo "::error::BLOCKED: cannot parse gitleaks finding count"; exit 2;
+          }
           echo "leaks=$count"
           if [ "$count" -gt 22 ]; then
             echo "::error::Gitleaks $count leaks, exceeds baseline 22 (ratchet)"
