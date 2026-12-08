@@ -20,13 +20,16 @@ SPEC.loader.exec_module(gate)
 
 
 class FlutterGovernanceAssuranceTests(unittest.TestCase):
-    def atomgit_fixture_env(self, root):
+    def fixture_env(self, root, provider, event):
         for relative in (".github/workflows/quality.yml", ".gitcode/workflows/quality.yml"):
             (root / relative).parent.mkdir(parents=True)
             shutil.copyfile(ROOT / relative, root / relative)
-        env = {k: v for k, v in os.environ.items()
-               if k not in {"GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "BASE_SHA", "HEAD_SHA"}}
-        env.update(ATOMGIT_EVENT_NAME="MR", ATOMGIT_EVENT_PATH=str(root / "event.json"))
+        env = {k: v for k, v in os.environ.items() if k not in {
+            "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "ATOMGIT_EVENT_NAME",
+            "ATOMGIT_EVENT_PATH", "BASE_SHA", "HEAD_SHA",
+        }}
+        env[f"{provider}_EVENT_NAME"] = event
+        env[f"{provider}_EVENT_PATH"] = str(root / "event.json")
         return env
 
     def git_fixture(self, before: str, after: str, filename: str = "test/example_test.dart"):
@@ -112,6 +115,37 @@ class FlutterGovernanceAssuranceTests(unittest.TestCase):
     def test_repository_quality_workflows_pass_the_self_audit(self):
         self.assertEqual([], gate.workflow_errors(ROOT))
 
+    def test_github_ci_rechecks_approval_changes_for_main_and_dev(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        triggers = workflow.get("on", workflow.get(True))
+        self.assertEqual({"main", "dev"}, set(triggers["pull_request"]["branches"]))
+        self.assertLessEqual({"opened", "synchronize", "reopened", "labeled", "unlabeled", "edited"},
+                             set(triggers["pull_request"]["types"]))
+        self.assertEqual("./.github/workflows/quality.yml", workflow["jobs"]["quality-gates"]["uses"])
+
+    def test_github_label_and_pr_body_edits_recheck_assurance(self):
+        tmp, root, base, head = self.git_fixture(
+            "void main() { expect(true, isTrue); }\n", "void main() {}\n")
+        with tmp:
+            env = self.fixture_env(root, "GITHUB", "pull_request")
+            path = Path(env["GITHUB_EVENT_PATH"])
+            label = {"name": "test-assurance-approved"}
+            rationale = "Test assurance rationale: reviewed."
+            for action, labels, body, expected in (
+                ("labeled", [label], rationale, "gate PASS"),
+                ("unlabeled", [], rationale, "requires maintainer label"),
+                ("edited", [label], "", "requires Test assurance rationale"),
+                ("edited", [label], rationale, "gate PASS"),
+            ):
+                with self.subTest(action=action, expected=expected):
+                    event = {"action": action, "pull_request": {
+                        "base": {"sha": base}, "head": {"sha": head}, "labels": labels, "body": body}}
+                    path.write_text(json.dumps(event), encoding="utf-8")
+                    result = subprocess.run([sys.executable, str(SPEC.origin), "--repo-root", str(root)],
+                                            env=env, capture_output=True, text=True)
+                    self.assertEqual(int(expected != "gate PASS"), result.returncode, result.stdout)
+                    self.assertIn(expected, result.stdout)
+
     def test_atomgit_trigger_subscription_and_checker_step_binding(self):
         relative = Path(".gitcode/workflows/quality.yml")
         source = (ROOT / relative).read_text(encoding="utf-8")
@@ -165,7 +199,7 @@ class FlutterGovernanceAssuranceTests(unittest.TestCase):
         tmp, root, base, head = self.git_fixture("// before\n", "// after\n")
         with tmp:
             event = {"pull_request": {"base": {"sha": base}, "head": {"sha": head}, "labels": [], "body": ""}}
-            env = self.atomgit_fixture_env(root)
+            env = self.fixture_env(root, "ATOMGIT", "MR")
             path = Path(env["ATOMGIT_EVENT_PATH"])
             for name, revision, expected in (("MR", head, "gate PASS"), ("MR", "HEAD", "immutable"),
                                              ("unknown", head, "unrecognized")):
@@ -184,7 +218,7 @@ class FlutterGovernanceAssuranceTests(unittest.TestCase):
         with tmp:
             payload = {"object_attributes": {"description": "Test assurance rationale: reviewed."},
                        "git_target_branch_commit_no": base, "git_commit_no": head}
-            env = self.atomgit_fixture_env(root)
+            env = self.fixture_env(root, "ATOMGIT", "MR")
             path = Path(env["ATOMGIT_EVENT_PATH"])
             for action in ("open", "update", "reopen", "labeled", "unlabeled"):
                 with self.subTest(action=action):
