@@ -1,9 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/config/const.dart';
 import 'package:imboy/page/group/group_list/group_list_service.dart';
+import 'package:imboy/service/event_bus.dart';
+import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// FL-G01 / G-13.4 毒丸防线：memberLeave 的本地健壮性合同。
@@ -15,6 +18,22 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 /// 1. 本地无群行 → 不抛异常、不产生幽灵群行；
 /// 2. member_count 下限 0（对齐领域层负计数规整惯例）；
 /// 3. 正常路径 member_count-1 回归保护。
+///
+/// G-13.2 补充：memberLeave 全函数兜底——任何异常（含 **Error**，
+/// 如底层驱动抛的 StateError）都不得逃逸到离线批次事务，否则整批
+/// 普通消息不 ACK，服务端重推形成毒丸循环。
+
+/// isOpen=true 但任何查询都抛 Error 的测试哨兵（模拟驱动层故障：
+/// sqflite 在句柄关闭/损坏时抛的是 StateError 这类 Error 而非 Exception）。
+class _ThrowingErrorDb implements Database {
+  @override
+  bool get isOpen => true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('injected driver error');
+}
+
 void main() {
   late Database db;
 
@@ -49,6 +68,34 @@ void main() {
   tearDown(() async {
     SqliteService.setDbForTest(null);
     await db.close();
+  });
+
+  test('G-13.2: memberLeave 抛 Error 时就地兜底，不向离线批次逃逸', () async {
+    // 注入「任何查询都抛 StateError（Error）」的驱动故障。
+    // 修复前：StateError 穿透 memberLeave 一路逃到离线批次事务
+    // （propagateErrors: true）→ 整批普通消息不 ACK → 毒丸重推循环。
+    SqliteService.setDbForTest(_ThrowingErrorDb());
+    final leaveEvents = <GroupMemberUpdateEvent>[];
+    final sub = AppEventBus.on<GroupMemberUpdateEvent>().listen(
+      leaveEvents.add,
+    );
+    try {
+      // 期望：memberLeave 自己吞掉 Error 并完成（离线事务不感知），
+      // 退群头像缓存失效事件仍按既有语义 fire（服务器已裁决退群）。
+      await GroupListService().memberLeave(
+        groupId: '9007199254741010',
+        userId: '9007199254740993',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        leaveEvents.where((e) => e.changeType == 'leave'),
+        isNotEmpty,
+        reason: '本地兜底后仍须 fire 群头像缓存失效事件',
+      );
+    } finally {
+      await sub.cancel();
+      SqliteService.setDbForTest(null);
+    }
   });
 
   test('FL-G01: 本地无群行时 memberLeave 不崩溃且不产生幽灵群行', () async {
