@@ -65,6 +65,7 @@ void main() {
         is_friend INTEGER NOT NULL DEFAULT 0,
         is_from INTEGER NOT NULL DEFAULT 0,
         category_id INTEGER NOT NULL DEFAULT 0,
+        account_type INTEGER NOT NULL DEFAULT 0,
         last_seen_at INTEGER
       )
     ''');

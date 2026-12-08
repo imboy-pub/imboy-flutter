@@ -838,6 +838,10 @@ class MessageS2CService {
     final joinRes = await GroupListService().memberJoin(
       groupId: gid,
       userId: userId,
+      // G-04：payload 自带的 joiner 资料直通落库，非好友成员不再显示空名/灰像
+      nickname: nickname,
+      avatar: avatar,
+      account: account,
     );
 
     iPrint('📢 [S2C] 发布 join_group 事件到 ChatExtendEvent');

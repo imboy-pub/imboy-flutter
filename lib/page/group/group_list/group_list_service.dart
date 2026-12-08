@@ -569,9 +569,18 @@ class GroupListService {
   }
 
   /// 成员加入群组
+  ///
+  /// [nickname]/[avatar]/[account]：WS group_member_join payload 自带的
+  /// joiner 资料。G-04：**payload 优先，contact（好友表）仅兜底**——
+  /// 非好友成员没有好友行，payload 是唯一资料来源；此前只读 contact，
+  /// 非好友成员落库名/头像全空。payload 提供了任一资料时跳过 contact
+  /// enrichment（不为每个陌生人 join 白打一发 user/show）。
   Future<Map<String, dynamic>?> memberJoin({
     required String groupId,
     required String userId,
+    String? nickname,
+    String? avatar,
+    String? account,
   }) async {
     GroupRepo gRepo = GroupRepo();
     GroupModel? g = await gRepo.findById(groupId);
@@ -586,16 +595,28 @@ class GroupListService {
     GroupMemberRepo gmRepo = GroupMemberRepo();
     GroupMemberModel? gm = await gmRepo.findByUserId(groupId, userId);
     if (gm == null) {
-      ContactModel? c = await ContactRepo().findByUid(userId);
+      // payload 有任一资料即视为齐全，缺失字段以空串兜底（显示层已有
+      // 灰格/默认名处理）；只有 payload 全空（老服务端/字段漏发）才回退
+      // contact 补齐好友昵称头像。
+      final hasPayloadProfile = strNoEmpty(nickname) || strNoEmpty(avatar);
+      ContactModel? c;
+      if (!hasPayloadProfile) {
+        c = await ContactRepo().findByUid(userId);
+      }
+      final joinNickname = strNoEmpty(nickname)
+          ? nickname!
+          : (c?.nickname ?? '');
+      final joinAvatar = strNoEmpty(avatar) ? avatar! : (c?.avatar ?? '');
+      final joinAccount = strNoEmpty(account) ? account! : (c?.account ?? '');
       await gmRepo.insert(
         GroupMemberModel(
           id: null,
           groupId: groupId,
           userId: userId,
-          alias: c?.nickname ?? '',
-          nickname: c?.nickname ?? '',
-          avatar: c?.avatar ?? '',
-          account: c?.account ?? '',
+          alias: joinNickname,
+          nickname: joinNickname,
+          avatar: joinAvatar,
+          account: joinAccount,
           sign: c?.sign ?? '',
           createdAt: DateTimeHelper.millisecond(),
         ),
