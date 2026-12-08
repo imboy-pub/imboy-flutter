@@ -27,6 +27,46 @@ on:
   workflow_dispatch:
 
 jobs:
+  file-size-ratchet:
+    name: File size ratchet (1200 production / 2000 tests)
+    runs-on: [ubuntu-latest, x64, small]
+    timeout-minutes: 5
+    steps:
+      - name: 检出完整提交历史
+        uses: checkout
+        with:
+          fetch-depth: 0
+      - name: PR changed-file Dart size ratchet
+        env:
+          ATOMGIT_EVENT_NAME: ${{ atomgit.event_name }}
+          ATOMGIT_EVENT_PATH: ${{ atomgit.event_path }}
+        run: |
+          set -euo pipefail
+          case "$ATOMGIT_EVENT_NAME" in
+            MR|mr|pull_request|merge_request) ;;
+            *) echo "SKIP: changed-file ratchet runs on PR/MR events"; exit 0 ;;
+          esac
+          refs_file=$(mktemp)
+          trap 'rm -f "$refs_file"' EXIT
+          python3 - "$ATOMGIT_EVENT_PATH" > "$refs_file" <<'PY'
+          import json, re, sys
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          pr = payload.get("pull_request")
+          if isinstance(pr, dict):
+              base = (pr.get("base") or {}).get("sha", "")
+              head = (pr.get("head") or {}).get("sha", "")
+          else:
+              attrs = payload.get("object_attributes") or {}
+              base = payload.get("git_target_branch_commit_no") or (attrs.get("target_branch_commit") or {}).get("id", "")
+              head = payload.get("git_commit_no") or (attrs.get("last_commit") or {}).get("id", "")
+          if not re.fullmatch(r"[0-9a-f]{40}", base) or not re.fullmatch(r"[0-9a-f]{40}", head):
+              raise SystemExit("BLOCKED: AtomGit PR event lacks immutable base/head SHAs")
+          print(base)
+          print(head)
+          PY
+          mapfile -t refs < "$refs_file"
+          test "${#refs[@]}" -eq 2 || { echo "BLOCKED: PR refs are incomplete"; exit 2; }
+          bash scripts/quality/check_file_size_ratchet.sh --base "${refs[0]}" --head "${refs[1]}"
   governance-assurance:
     name: GOV-V2 test assurance and baseline approvals
     runs-on: [ubuntu-latest, x64, small]
