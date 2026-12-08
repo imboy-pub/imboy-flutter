@@ -1,8 +1,12 @@
 """Regression tests for Flutter governance assurance and baseline provenance."""
 import importlib.util
 import hashlib
+import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import yaml
@@ -16,6 +20,15 @@ SPEC.loader.exec_module(gate)
 
 
 class FlutterGovernanceAssuranceTests(unittest.TestCase):
+    def atomgit_fixture_env(self, root):
+        for relative in (".github/workflows/quality.yml", ".gitcode/workflows/quality.yml"):
+            (root / relative).parent.mkdir(parents=True)
+            shutil.copyfile(ROOT / relative, root / relative)
+        env = {k: v for k, v in os.environ.items()
+               if k not in {"GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "BASE_SHA", "HEAD_SHA"}}
+        env.update(ATOMGIT_EVENT_NAME="MR", ATOMGIT_EVENT_PATH=str(root / "event.json"))
+        return env
+
     def git_fixture(self, before: str, after: str, filename: str = "test/example_test.dart"):
         tmp = tempfile.TemporaryDirectory()
         root = Path(tmp.name)
@@ -95,6 +108,94 @@ class FlutterGovernanceAssuranceTests(unittest.TestCase):
             )
             errors = gate.gitcode_workflow_errors(root)
             self.assertTrue(any("governance-assurance" in item for item in errors), errors)
+
+    def test_repository_quality_workflows_pass_the_self_audit(self):
+        self.assertEqual([], gate.workflow_errors(ROOT))
+
+    def test_atomgit_trigger_subscription_and_checker_step_binding(self):
+        relative = Path(".gitcode/workflows/quality.yml")
+        source = (ROOT / relative).read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / relative
+            workflow.parent.mkdir(parents=True)
+            doc = yaml.safe_load(source)
+            trigger = doc.get("on", doc.get(True))["pull_request"]
+            trigger["types"].remove("update")
+            checker_step = doc["jobs"]["file-size-ratchet"]["steps"][-1]
+            checker_step["env"].pop("ATOMGIT_EVENT_PATH")
+            workflow.write_text(yaml.safe_dump(doc), encoding="utf-8")
+            errors = gate.gitcode_workflow_errors(root)
+            self.assertTrue(any("pull_request must subscribe" in item for item in errors), errors)
+            self.assertIn("GitCode file-size-ratchet checker step missing ATOMGIT_EVENT_PATH binding", errors)
+            checker_step["name"] = checker_step["run"]
+            checker_step["run"] = "echo done"
+            workflow.write_text(yaml.safe_dump(doc), encoding="utf-8")
+            self.assertIn("GitCode file-size-ratchet does not invoke its authoritative checker",
+                          gate.gitcode_workflow_errors(root))
+
+    def test_gitcode_size_step_checks_both_payload_shapes_at_the_line_limits(self):
+        workflow = yaml.safe_load((ROOT / ".gitcode/workflows/quality.yml").read_text(encoding="utf-8"))
+        command = workflow["jobs"]["file-size-ratchet"]["steps"][-1]["run"]
+        cases = [
+            ("pull_request", "lib/example.dart", 1200),
+            ("MR", "test/example_test.dart", 2000),
+        ]
+        for event_name, path, limit in cases:
+            for count in (limit, limit + 1):
+                with self.subTest(event_name=event_name, count=count):
+                    tmp, root, base, head = self.git_fixture("// old\n", "// new\n" * count, path)
+                    with tmp:
+                        script = Path("scripts/quality/check_file_size_ratchet.sh")
+                        (root / script).parent.mkdir(parents=True)
+                        shutil.copyfile(ROOT / script, root / script)
+                        payload = ({"pull_request": {"base": {"sha": base}, "head": {"sha": head}}}
+                                   if event_name == "pull_request" else {
+                                       "object_attributes": {}, "git_target_branch_commit_no": base,
+                                       "git_commit_no": head})
+                        event_path = root / "event.json"
+                        event_path.write_text(json.dumps(payload), encoding="utf-8")
+                        env = dict(os.environ, ATOMGIT_EVENT_NAME=event_name, ATOMGIT_EVENT_PATH=str(event_path))
+                        result = subprocess.run(["bash", "-c", command], cwd=root, env=env,
+                                                capture_output=True, text=True)
+                        self.assertEqual(int(count > limit), result.returncode, result.stdout + result.stderr)
+                        self.assertIn("changed Dart files checked=1", result.stdout)
+
+    def test_atomgit_unknown_event_and_symbolic_revision_are_blocked(self):
+        tmp, root, base, head = self.git_fixture("// before\n", "// after\n")
+        with tmp:
+            event = {"pull_request": {"base": {"sha": base}, "head": {"sha": head}, "labels": [], "body": ""}}
+            env = self.atomgit_fixture_env(root)
+            path = Path(env["ATOMGIT_EVENT_PATH"])
+            for name, revision, expected in (("MR", head, "gate PASS"), ("MR", "HEAD", "immutable"),
+                                             ("unknown", head, "unrecognized")):
+                with self.subTest(name=name, revision=revision):
+                    event["pull_request"]["head"]["sha"] = revision
+                    path.write_text(json.dumps(event), encoding="utf-8")
+                    env["ATOMGIT_EVENT_NAME"] = name
+                    result = subprocess.run([sys.executable, str(SPEC.origin), "--repo-root", str(root)],
+                                            env=env, capture_output=True, text=True)
+                    self.assertEqual(0 if expected == "gate PASS" else 1, result.returncode, result.stdout)
+                    self.assertIn(expected, result.stdout)
+
+    def test_atomgit_label_events_recheck_the_current_approval(self):
+        tmp, root, base, head = self.git_fixture(
+            "void main() { expect(true, isTrue); }\n", "void main() {}\n")
+        with tmp:
+            payload = {"object_attributes": {"description": "Test assurance rationale: reviewed."},
+                       "git_target_branch_commit_no": base, "git_commit_no": head}
+            env = self.atomgit_fixture_env(root)
+            path = Path(env["ATOMGIT_EVENT_PATH"])
+            for action in ("open", "update", "reopen", "labeled", "unlabeled"):
+                with self.subTest(action=action):
+                    payload["action"] = action
+                    approved = action == "labeled"
+                    payload["labels"] = [{"title": "test-assurance-approved"}] if approved else []
+                    path.write_text(json.dumps(payload), encoding="utf-8")
+                    result = subprocess.run([sys.executable, str(SPEC.origin), "--repo-root", str(root)],
+                                            env=env, capture_output=True, text=True)
+                    self.assertEqual(0 if approved else 1, result.returncode, result.stdout + result.stderr)
+                    self.assertIn("gate PASS" if approved else "requires maintainer label", result.stdout)
 
     def test_dart_expect_and_expect_later_removals_are_detected(self):
         for assertion in (

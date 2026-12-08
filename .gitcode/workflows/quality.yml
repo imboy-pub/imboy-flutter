@@ -22,7 +22,7 @@ on:
   push:
     branches: [main, dev]
   pull_request:
-    types: [opened, updated, reopened, labeled, unlabeled]
+    types: [open, update, reopen, labeled, unlabeled]
     branches: [main]
   workflow_dispatch:
 
@@ -42,9 +42,10 @@ jobs:
           ATOMGIT_EVENT_PATH: ${{ atomgit.event_path }}
         run: |
           set -euo pipefail
-          case "$ATOMGIT_EVENT_NAME" in
-            MR|mr|pull_request|merge_request) ;;
-            *) echo "SKIP: changed-file ratchet runs on PR/MR events"; exit 0 ;;
+          case "${ATOMGIT_EVENT_NAME,,}" in
+            mr|pull_request|pull_request_target|merge_request|merge_request_target|'pull request') ;;
+            push|push_hook|workflow_dispatch|schedule|scheduler) echo "SKIP: non-PR event"; exit 0 ;;
+            *) echo "BLOCKED: unrecognized AtomGit event name" >&2; exit 2 ;;
           esac
           refs_file=$(mktemp)
           trap 'rm -f "$refs_file"' EXIT
