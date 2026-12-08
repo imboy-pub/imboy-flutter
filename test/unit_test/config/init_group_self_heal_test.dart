@@ -76,10 +76,12 @@ void main() {
         AppInitializer.triggerGroupMembershipSelfHeal(source: 'app_resume'),
         AppInitializer.triggerGroupMembershipSelfHeal(source: 'login'),
       ]);
-      expect(results, everyElement({'skipped': 1, 'errors': 1, 'reason': 500}));
+      // G-13.2 起 StateError 由自愈函数自身兜底（skipped=0, errors=1），
+      // 不再穿透到 trigger 的 on Object 兜底（skipped=1）。
+      expect(results, everyElement({'skipped': 0, 'errors': 1, 'reason': 500}));
       expect(
         await AppInitializer.triggerGroupMembershipSelfHeal(source: 'retry'),
-        {'skipped': 1, 'errors': 1, 'reason': 500},
+        {'skipped': 0, 'errors': 1, 'reason': 500},
       );
     } finally {
       SqliteService.setDbForTest(null);
