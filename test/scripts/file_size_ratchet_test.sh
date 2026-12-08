@@ -31,20 +31,19 @@ commit_all() {
   git -C "$TMP" commit -qm "$1"
 }
 
-run_expect() {
-  local expected="$1"
-  local base="$2"
-  local head
-  head="${3:-HEAD}"
-  set +e
-  (cd "$TMP" && bash scripts/quality/check_file_size_ratchet.sh --base "$base" --head "$head") >"$OUT" 2>&1
-  local actual=$?
-  set -e
+expect_exit() {
+  local expected="$1" actual=0
+  shift
+  (cd "$TMP" && "$@") >"$OUT" 2>&1 || actual=$?
   if [ "$actual" -ne "$expected" ]; then
     cat "$OUT"
     echo "Expected exit $expected, got $actual" >&2
     exit 1
   fi
+}
+
+run_expect() {
+  expect_exit "$1" bash scripts/quality/check_file_size_ratchet.sh --base "$2" --head "${3:-HEAD}"
 }
 
 reset_base() {
@@ -125,6 +124,108 @@ write_lines "$TMP/lib/renamed legacy.dart" 1260
 commit_all "grow from the tighter count"
 run_expect 1 HEAD^1
 
+# Moving test debt into production and copying production debt create new
+# destinations under the production cap, even when the source contents match.
+reset_base
+git -C "$TMP" mv test/legacy_test.dart lib/former_test.dart
+commit_all "move test debt to production"
+run_expect 1 "$BASE"
+grep -Fq 'NEW lib/former_test.dart (2100 lines; limit 1200)' "$OUT"
+reset_base
+cp "$TMP/lib/legacy.dart" "$TMP/lib/copy.dart"
+commit_all "copy production debt"
+run_expect 1 "$BASE"
+grep -Fq 'NEW lib/copy.dart (1300 lines; limit 1200)' "$OUT"
+
+# Reuse the actual PR step so switching it back to the raw feature tip fails
+# this regression too. The test needs only the Bash, Git and Python already used.
+pr_step=$(python3 - "$ROOT/.github/workflows/quality.yml" <<'PYTHON'
+from pathlib import Path
+import re
+import sys
+import textwrap
+
+source = Path(sys.argv[1]).read_text()
+header = "      - name: File size ratchet gate (production 1200 / tests 2000)\n"
+step = source.split(header, 1)[1].split("\n      - ", 1)[0]
+run = re.search(r"^        run: \|\n((?:          [^\n]*\n)+)", step, re.MULTILINE)
+if not run:
+    sys.exit("Missing the PR file-size gate run block")
+print(textwrap.dedent(run[1]))
+PYTHON
+)
+
+pr_expect() {
+  local sha
+  sha=$(git -C "$TMP" rev-parse HEAD)
+  expect_exit "$1" env GITHUB_EVENT_NAME=pull_request GITHUB_SHA="${4:-$sha}" \
+    PR_BASE="$2" PR_HEAD="$3" bash -e -o pipefail -c "$pr_step"
+}
+
+# Both branches remove lines 301..500. The target adds 100 separate lines;
+# the feature adds 50 elsewhere. Git takes the deletion once and both additions.
+reset_base
+parallel="$TMP/lib/over_limit.dart"
+seq 1500 > "$parallel"
+commit_all "parallel ancestor"
+ancestor=$(git -C "$TMP" rev-parse HEAD)
+edit_parallel() {
+  awk -v after="$1" -v added="$2" '
+    NR <= 300 || NR > 500 { print }
+    NR == after { for (i = 1; i <= added; i++) print "insert " after " " i }
+  ' "$parallel" > "$TMP/.git/parallel-edit"
+  mv "$TMP/.git/parallel-edit" "$parallel"
+}
+
+edit_parallel 1000 100
+commit_all "main shrinks to 1400"
+main=$(git -C "$TMP" rev-parse HEAD)
+[ "$(wc -l < "$parallel")" -eq 1400 ]
+run_expect 0 "$ancestor"
+
+git -C "$TMP" checkout -q --detach "$ancestor"
+edit_parallel 1250 50
+commit_all "feature shrinks to 1350"
+feature=$(git -C "$TMP" rev-parse HEAD)
+[ "$(wc -l < "$parallel")" -eq 1350 ]
+run_expect 0 "$ancestor"
+pr_expect 2 "$main" "$feature"  # A raw feature tip cannot certify a merge.
+git -C "$TMP" checkout -q --detach "$main"
+git -C "$TMP" merge -q --no-ff "$feature" -m "test reductions"
+[ "$(wc -l < "$parallel")" -eq 1450 ]
+pr_expect 1 "$main" "$feature"
+grep -Fq 'GROW lib/over_limit.dart (1400 -> 1450 lines; limit 1200)' "$OUT"
+pr_expect 2 "$ancestor" "$feature"       # Stale target SHA.
+pr_expect 2 "$main" "$ancestor"          # Stale feature SHA.
+pr_expect 2 "$main" "$feature" "$main"   # Wrong checkout.
+
+# A behind branch merging an independent file at the limit still passes.
+git -C "$TMP" checkout -q --detach "$ancestor"
+write_lines "$TMP/lib/valid.dart" 1200
+commit_all "independent feature"
+independent=$(git -C "$TMP" rev-parse HEAD)
+git -C "$TMP" checkout -q --detach "$main"
+git -C "$TMP" merge -q --no-ff "$independent" -m "valid merge"
+pr_expect 0 "$main" "$independent"
+
+# An add/add conflict produces no candidate. Neither the old target nor a
+# stale merge checkout can stand in for these two tips.
+echo main > "$TMP/lib/conflict.dart"
+commit_all "target conflict edit"
+conflict_base=$(git -C "$TMP" rev-parse HEAD)
+git -C "$TMP" checkout -q --detach "$independent"
+echo feature > "$TMP/lib/conflict.dart"
+commit_all "feature conflict edit"
+conflict_head=$(git -C "$TMP" rev-parse HEAD)
+git -C "$TMP" checkout -q --detach "$conflict_base"
+if git -C "$TMP" merge -q --no-ff "$conflict_head" -m "conflicted merge"; then
+  echo "Expected an add/add conflict" >&2
+  exit 1
+fi
+[ -n "$(git -C "$TMP" ls-files -u -- lib/conflict.dart)" ]
+pr_expect 2 "$conflict_base" "$conflict_head"
+git -C "$TMP" merge --abort
+
 # Inject failures at each Git scan boundary. A failed read must not look empty.
 real_git=$(command -v git)
 mkdir -p "$TMP/shim"
@@ -138,4 +239,4 @@ for operation in diff cat-file; do
   PATH="$TMP/shim:$PATH" REAL_GIT="$real_git" FAIL_SUBCOMMAND="$operation" run_expect 2 HEAD^1
 done
 
-echo "PASS: file-size boundaries, merged result, rename, tightening and scan failures"
+echo "PASS: file-size boundaries, parallel reductions, identity, conflicts, rename and scan failures"
