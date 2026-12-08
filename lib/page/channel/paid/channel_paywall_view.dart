@@ -6,6 +6,7 @@ import 'package:imboy/component/helper/func.dart' show iPrint;
 import 'package:imboy/component/ui/app_loading.dart';
 import 'package:imboy/component/ui/cupertino_modal_surface.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/page/channel/channel_order_status_ui.dart';
 import 'package:imboy/page/channel/channel_payment_method_sheet.dart';
 import 'package:imboy/page/channel/channel_purchase_provider.dart';
 import 'package:imboy/service/payment_launcher.dart' show PaymentLaunchResult;
@@ -375,36 +376,16 @@ class _ChannelPaywallViewState extends ConsumerState<ChannelPaywallView> {
     await context.push('/channel/order/$orderNo');
   }
 
+  // P3：改派订单列表/详情页共用的 channelOrderStatusStyle——此前的私有
+  // 映射漏掉 refunding(5)，退款中订单在 paywall「我的订单」里显示成
+  // 「未知」；映射对齐 imboy/src/repo/channel_order_repo.erl 权威状态。
   String _orderStatusLabel(int status) {
     final t = context.t;
-    switch (status) {
-      case ChannelOrderStatus.pending:
-        return t.chat.orderStatusPending;
-      case ChannelOrderStatus.paid:
-        return t.chat.orderStatusPaid;
-      case ChannelOrderStatus.refunded:
-        return t.chat.orderStatusRefunded;
-      case ChannelOrderStatus.cancelled:
-        return t.common.orderStatusCancelled;
-      case ChannelOrderStatus.expired:
-        return t.chat.orderStatusExpired;
-      default:
-        return t.common.orderStatusUnknown;
-    }
+    return channelOrderStatusStyle(status, t).$1;
   }
 
   Color _orderStatusColor(int status) {
-    switch (status) {
-      case ChannelOrderStatus.paid:
-        return AppColors.iosGreen;
-      case ChannelOrderStatus.pending:
-        return AppColors.iosOrange;
-      case ChannelOrderStatus.refunded:
-      case ChannelOrderStatus.cancelled:
-      case ChannelOrderStatus.expired:
-        return AppColors.iosGray;
-      default:
-        return AppColors.iosGray;
-    }
+    final t = context.t;
+    return channelOrderStatusStyle(status, t).$2;
   }
 }
