@@ -156,11 +156,13 @@ class GroupMemberRepo {
     if (sign != null) {
       data[GroupMemberRepo.sign] = json[GroupMemberRepo.sign];
     }
-    String? account = json.containsKey(GroupMemberRepo.account)
-        ? json[GroupMemberRepo.account].toString()
-        : null;
-    if (account != null) {
-      data[GroupMemberRepo.account] = account;
+    // account：key 存在才写。宽松解析（G-13.1）：null/空 → null（保留
+    // null→null 语义），不能用 toString()——null 会被序列化成字符串
+    // "null" 落库成脏数据，后续按 account 查询/合并会错配。
+    if (json.containsKey(GroupMemberRepo.account)) {
+      data[GroupMemberRepo.account] = parseModelNullableString(
+        json[GroupMemberRepo.account],
+      );
     }
 
     String? inviteCode = json[GroupMemberRepo.inviteCode] as String?;

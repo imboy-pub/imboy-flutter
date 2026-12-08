@@ -4,6 +4,7 @@
 ///   - MentionCandidate factories (all / fromGroupMember alias-vs-nickname / json)
 ///   - MentionCandidate role getters (isAdmin / showRoleBadge / roleText)
 ///   - groupRoleLabel + groupRoleBgColor + groupRoleFgColor (色彩矩阵)
+///     含 role=5 副群主徽标（F-4：badge 空白回归）
 ///   - MentionData add/remove/cursor 操作 + json roundtrip + hasAllMention
 ///   - MentionRange json roundtrip + 默认值兜底
 ///   - MentionState copyWith + filteredCandidates (排除自己 + 关键词过滤)
@@ -401,6 +402,24 @@ void main() {
       expect(fg, colorScheme.primary);
     });
 
+    test('vice_owner (5) → 与 admin 同族主色徽标（不空白）', () {
+      final bg = groupRoleBgColor(5, colorScheme);
+      final fg = groupRoleFgColor(5, colorScheme);
+      // 复用 admin（primary）渲染模式：双蓝策略里 iosOrange 仅留给群主。
+      expect(bg.r, colorScheme.primary.r);
+      expect(bg.a, lessThan(1.0));
+      expect(fg, colorScheme.primary);
+      // 与 admin case 完全同色，杜绝 role=5 落到默认 surface/onSurfaceVariant。
+      expect(
+        groupRoleBgColor(5, colorScheme),
+        groupRoleBgColor(3, colorScheme),
+      );
+      expect(
+        groupRoleFgColor(5, colorScheme),
+        groupRoleFgColor(3, colorScheme),
+      );
+    });
+
     test('member/guest/unknown → bg 走 surface，fg 走 onSurfaceVariant', () {
       for (final role in [0, 1, 2, 99]) {
         expect(
@@ -432,10 +451,14 @@ void main() {
       expect(groupRoleLabel(2), '嘉宾');
     });
 
+    test('role 5 (副群主) → 副群主（F-4：不再返回空白）', () {
+      // 复用 enterpriseApp 命名空间既有键（group 命名空间无 viceOwner 键）。
+      expect(groupRoleLabel(5), '副群主');
+    });
+
     test('role 1 / 0 / unknown → 空字符串', () {
       expect(groupRoleLabel(1), '');
       expect(groupRoleLabel(0), '');
-      expect(groupRoleLabel(5), '', reason: '副群主(5) 当前没有专属 label，返回空');
       expect(groupRoleLabel(99), '');
     });
   });
@@ -447,6 +470,12 @@ void main() {
 
     test('admin.roleText → "管理员"', () {
       expect(admin.roleText, '管理员');
+    });
+
+    test('viceOwner.roleText → "副群主"（F-4：不再是空白徽标）', () {
+      expect(viceOwner.roleText, '副群主');
+      // role=5 与 admin/owner 一样属于展示徽标的管理角色。
+      expect(viceOwner.showRoleBadge, isTrue);
     });
 
     test('member.roleText → ""', () {
