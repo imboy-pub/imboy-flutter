@@ -84,60 +84,71 @@ class _GroupVotePageState extends ConsumerState<GroupVotePage> {
     }
   }
 
+  /// G-07：创建请求级 in-flight 防重——提交开始置忙、finally 释放；
+  /// 在途时重复触发直接忽略（防弱网重试/双击造成重复投票）。仅覆盖
+  /// 同一 UI 会话；跨端根治依赖服务端 requestId 幂等受理（后端依赖）。
+  bool _creatingVote = false;
+
   Future<void> _createVote() async {
-    final titleController = TextEditingController();
-    final optionsController = TextEditingController();
+    if (_creatingVote) return;
+    _creatingVote = true;
+    try {
+      final titleController = TextEditingController();
+      final optionsController = TextEditingController();
 
-    final result = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (ctx) => CupertinoAlertDialog(
-        title: Text(t.groupVote.createVote),
-        content: GroupVoteInputFields(
-          titleController: titleController,
-          optionsController: optionsController,
+      final result = await showCupertinoDialog<bool>(
+        context: context,
+        builder: (ctx) => CupertinoAlertDialog(
+          title: Text(t.groupVote.createVote),
+          content: GroupVoteInputFields(
+            titleController: titleController,
+            optionsController: optionsController,
+          ),
+          actions: [
+            CupertinoDialogAction(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(t.common.cancel),
+            ),
+            CupertinoDialogAction(
+              isDefaultAction: true,
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(t.common.confirm),
+            ),
+          ],
         ),
-        actions: [
-          CupertinoDialogAction(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(t.common.cancel),
-          ),
-          CupertinoDialogAction(
-            isDefaultAction: true,
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(t.common.confirm),
-          ),
-        ],
-      ),
-    );
-
-    if (result == true && titleController.text.isNotEmpty) {
-      final options = optionsController.text
-          .split('\n')
-          .where((s) => s.trim().isNotEmpty)
-          .toList();
-
-      // 修复静默失败：选项不足与创建失败此前均无任何提示，用户点确认后
-      // 弹窗关闭、列表无变化，完全无从得知原因（真机 QA 坐实）。
-      if (options.length < 2) {
-        if (mounted) AppLoading.showInfo(t.groupVote.eachOptionPerLine);
-        return;
-      }
-      final vote = await GroupVoteService.to.createVote(
-        groupId: widget.groupId,
-        title: titleController.text,
-        options: options,
       );
-      if (!mounted) return;
-      if (vote != null) {
-        _loadVotes(refresh: true);
-        if (vote['message_status'] == 'failed') {
-          AppLoading.showError(t.common.sendFailed);
+
+      if (result == true && titleController.text.isNotEmpty) {
+        final options = optionsController.text
+            .split('\n')
+            .where((s) => s.trim().isNotEmpty)
+            .toList();
+
+        // 修复静默失败：选项不足与创建失败此前均无任何提示，用户点确认后
+        // 弹窗关闭、列表无变化，完全无从得知原因（真机 QA 坐实）。
+        if (options.length < 2) {
+          if (mounted) AppLoading.showInfo(t.groupVote.eachOptionPerLine);
+          return;
         }
-      } else {
-        AppLoading.showError(
-          t.common.networkErrorWithAction(param: t.groupVote.createVote),
+        final vote = await GroupVoteService.to.createVote(
+          groupId: widget.groupId,
+          title: titleController.text,
+          options: options,
         );
+        if (!mounted) return;
+        if (vote != null) {
+          _loadVotes(refresh: true);
+          if (vote['message_status'] == 'failed') {
+            AppLoading.showError(t.common.sendFailed);
+          }
+        } else {
+          AppLoading.showError(
+            t.common.networkErrorWithAction(param: t.groupVote.createVote),
+          );
+        }
       }
+    } finally {
+      _creatingVote = false;
     }
   }
 

@@ -60,7 +60,10 @@ Future<Map<String, int>> _runGroupMembershipSelfHeal({
       'errors=$errors, source=$source',
     );
     return result;
-  } on Exception catch (e) {
+  } on Object catch (e) {
+    // G-13.2：Error（如 bind() 的 StateError）同样接住——自愈失败必须
+    // 如实上报（skipped=0, errors=1），不得向 trigger / 调用方逃逸，
+    // 否则调用方只能拿到 trigger 兜底（skipped=1，谎报「没跑过」）。
     AppLogger.warning('Group membership self-heal failed: ${e.runtimeType}');
     return {'skipped': 0, 'errors': 1, 'reason': 500};
   }

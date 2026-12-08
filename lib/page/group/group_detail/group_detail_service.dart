@@ -1,6 +1,7 @@
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/service/event_bus.dart';
+import 'package:imboy/service/group_session_service.dart';
 import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/store/model/conversation_model.dart';
 import 'package:imboy/store/model/group_member_model.dart';
@@ -172,7 +173,13 @@ class GroupDetailService {
     // 3. 删除群组记录
     await GroupRepo().delete(gid);
 
-    // 4. 触发会话列表刷新事件
+    // 4. G-03：按 gid 丢弃本地 E2EE 材料（内存 outbound/inbound/staleGids
+    //    与 secure storage 的 inbound pickle / grant / 群旗标）——退群/
+    //    解散成员不应继续持有可解密该群历史的密钥。memberLeave(self)
+    //    已复用本方法，解散（dissolve）与主动退群（leave）同收益。
+    await GroupSessionService.to.forgetGroup(gid);
+
+    // 5. 触发会话列表刷新事件
     final uk3 = "C2G_${UserRepoLocal.to.currentUid}_$gid";
     AppEventBus.fire(
       ChatExtendEvent(type: 'refresh_conversations', payload: {'uk3': uk3}),
