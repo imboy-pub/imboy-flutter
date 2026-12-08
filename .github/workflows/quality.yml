@@ -294,6 +294,21 @@ jobs:
       # 1.7) 文件行数 ratchet 门：生产源码 1200 行 / 测试源码 2000 行。
       # 比较目标父提交与本次检出的测试合并提交；新增超限或已有超限文件增长即 FAIL，未修改历史债务不阻断。
       # ----------------------------------------------------------------
+      - name: Flutter governance adapter regression tests (NEW-06/07/08)
+        run: python3 -B -m unittest discover -s test/tooling/qa -p 'test_governance_adapter.py' -v
+
+      - name: Flutter governance adapter (NEW-06/07/08)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_PATH: ${{ github.event_path }}
+        run: |
+          set -euo pipefail
+          test -n "$BASE_SHA" || { echo 'BLOCKED: PR base SHA missing'; exit 2; }
+          test -n "$HEAD_SHA" || { echo 'BLOCKED: PR head SHA missing'; exit 2; }
+          python3 scripts/quality/check_governance_adapter.py --base "$BASE_SHA" --head "$HEAD_SHA" --event "$EVENT_PATH"
+
       - name: File size ratchet tier boundary tests
         run: bash test/scripts/file_size_ratchet_test.sh
 
