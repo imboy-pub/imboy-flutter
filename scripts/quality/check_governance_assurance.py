@@ -214,7 +214,7 @@ def gitcode_workflow_errors(root: Path) -> list[str]:
     if not isinstance(jobs, dict):
         return ["BLOCKED: GitCode quality workflow has no jobs mapping"]
     errors: list[str] = []
-    for name in ("analyzer-ratchet", "governance-assurance"):
+    for name in ("analyzer-ratchet", "file-size-ratchet", "governance-assurance"):
         job = jobs.get(name)
         if not isinstance(job, dict):
             errors.append(f"GitCode mandatory job missing: {name}")
@@ -235,10 +235,14 @@ def gitcode_workflow_errors(root: Path) -> list[str]:
             if isinstance(command, str) and re.search(r"\|\|\s*(?:true|echo\s+0|exit\s+0)\b", command):
                 errors.append(f"GitCode {name}: step {index} may mask failure")
         if name == "governance-assurance":
-            commands = "\n".join(str(step.get("run", "")) for step in steps if isinstance(step, dict))
-            for required_text in ("test_governance_assurance.py", "check_governance_assurance.py", "ATOMGIT_EVENT_PATH"):
-                if required_text not in commands and required_text not in file.read_text(encoding="utf-8"):
-                    errors.append(f"GitCode governance-assurance missing {required_text}")
+            required_texts = ("test_governance_assurance.py", "check_governance_assurance.py", "ATOMGIT_EVENT_PATH")
+        elif name == "file-size-ratchet":
+            required_texts = ("check_file_size_ratchet.sh", "1200", "2000", "ATOMGIT_EVENT_PATH")
+        else:
+            required_texts = ()
+        for required_text in required_texts:
+            if required_text not in commands and required_text not in file.read_text(encoding="utf-8"):
+                errors.append(f"GitCode {name} missing {required_text}")
     return errors
 
 
