@@ -6,7 +6,6 @@ import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// FL-G01 / G-13.4 毒丸防线：memberLeave 的本地健壮性合同。
