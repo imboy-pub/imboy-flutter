@@ -42,7 +42,8 @@ jobs:
           ATOMGIT_EVENT_PATH: ${{ atomgit.event_path }}
         run: |
           set -euo pipefail
-          case "${ATOMGIT_EVENT_NAME,,}" in
+          shopt -s nocasematch
+          case "${ATOMGIT_EVENT_NAME:-}" in
             mr|pull_request|pull_request_target|merge_request|merge_request_target|'pull request') ;;
             push|push_hook|manual|workflow_dispatch|schedule|scheduler) echo "SKIP: non-PR event"; exit 0 ;;
             *) echo "BLOCKED: unrecognized AtomGit event name" >&2; exit 2 ;;
@@ -66,9 +67,11 @@ jobs:
           print(base)
           print(head)
           PY
-          mapfile -t refs < "$refs_file"
-          test "${#refs[@]}" -eq 2 || { echo "BLOCKED: PR refs are incomplete"; exit 2; }
-          bash scripts/quality/check_file_size_ratchet.sh --base "${refs[0]}" --head "${refs[1]}"
+          if ! { IFS= read -r base && IFS= read -r head && ! IFS= read -r extra; } < "$refs_file"; then
+            echo "BLOCKED: expected exactly two PR refs" >&2
+            exit 2
+          fi
+          bash scripts/quality/check_file_size_ratchet.sh --base "$base" --head "$head"
   governance-assurance:
     name: GOV-V2 test assurance and baseline approvals
     runs-on: [ubuntu-latest, x64, small]
