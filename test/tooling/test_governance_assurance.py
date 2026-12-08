@@ -115,6 +115,25 @@ class FlutterGovernanceAssuranceTests(unittest.TestCase):
     def test_repository_quality_workflows_pass_the_self_audit(self):
         self.assertEqual([], gate.workflow_errors(ROOT))
 
+    def test_atomgit_steps_handle_native_events_without_a_payload(self):
+        workflow = yaml.safe_load((ROOT / ".gitcode/workflows/quality.yml").read_text(encoding="utf-8"))
+        env = {k: v for k, v in os.environ.items() if k not in {
+            "ATOMGIT_EVENT_PATH", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "BASE_SHA", "HEAD_SHA",
+        }}
+        for job in ("file-size-ratchet", "governance-assurance"):
+            command = workflow["jobs"][job]["steps"][-1]["run"]
+            for name in ("Push", "Manual", "Scheduler", "MR", "unknown"):
+                with self.subTest(job=job, event=name):
+                    result = subprocess.run(["bash", "-c", command], cwd=ROOT,
+                                            env=dict(env, ATOMGIT_EVENT_NAME=name),
+                                            capture_output=True, text=True)
+                    if name in {"MR", "unknown"}:
+                        self.assertNotEqual(0, result.returncode)
+                        self.assertIn("BLOCKED", result.stdout + result.stderr)
+                    else:
+                        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                        self.assertIn("non-PR event", result.stdout)
+
     def test_github_ci_rechecks_approval_changes_for_main_and_dev(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
         triggers = workflow.get("on", workflow.get(True))

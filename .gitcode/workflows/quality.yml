@@ -44,9 +44,10 @@ jobs:
           set -euo pipefail
           case "${ATOMGIT_EVENT_NAME,,}" in
             mr|pull_request|pull_request_target|merge_request|merge_request_target|'pull request') ;;
-            push|push_hook|workflow_dispatch|schedule|scheduler) echo "SKIP: non-PR event"; exit 0 ;;
+            push|push_hook|manual|workflow_dispatch|schedule|scheduler) echo "SKIP: non-PR event"; exit 0 ;;
             *) echo "BLOCKED: unrecognized AtomGit event name" >&2; exit 2 ;;
           esac
+          test -s "${ATOMGIT_EVENT_PATH:-}" || { echo "BLOCKED: AtomGit PR event payload missing" >&2; exit 2; }
           refs_file=$(mktemp)
           trap 'rm -f "$refs_file"' EXIT
           python3 - "$ATOMGIT_EVENT_PATH" > "$refs_file" <<'PY'
@@ -92,7 +93,7 @@ jobs:
           set -euo pipefail
           test -n "$ATOMGIT_EVENT_NAME" || { echo "BLOCKED: ATOMGIT_EVENT_NAME missing"; exit 2; }
           if [[ "$ATOMGIT_EVENT_NAME" == "pull_request" || "$ATOMGIT_EVENT_NAME" == "MR" || "$ATOMGIT_EVENT_NAME" == "merge_request" ]]; then
-            test -s "$ATOMGIT_EVENT_PATH" || { echo "BLOCKED: AtomGit PR event payload missing"; exit 2; }
+            test -s "${ATOMGIT_EVENT_PATH:-}" || { echo "BLOCKED: AtomGit PR event payload missing"; exit 2; }
           fi
           python3 scripts/quality/check_governance_assurance.py --repo-root .
   analyzer-ratchet:
