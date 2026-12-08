@@ -66,6 +66,23 @@ class FlutterGovernanceAssuranceTests(unittest.TestCase):
             {x["name"] for x in gate.normalize_pr_event(payload)["pull_request"]["labels"]},
         )
 
+    def test_gitcode_workflow_requires_1200_2000_file_size_ratchet(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / ".gitcode/workflows/quality.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text(
+                "jobs:\n"
+                "  analyzer-ratchet:\n    steps:\n      - run: bash analyze.sh\n"
+                "  governance-assurance:\n    steps:\n"
+                "      - run: python3 test_governance_assurance.py\n"
+                "      - run: python3 check_governance_assurance.py\n"
+                "      - run: echo $ATOMGIT_EVENT_PATH\n",
+                encoding="utf-8",
+            )
+            errors = gate.gitcode_workflow_errors(root)
+            self.assertTrue(any("file-size-ratchet" in item for item in errors), errors)
+
     def test_gitcode_workflow_requires_governance_assurance_job(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
