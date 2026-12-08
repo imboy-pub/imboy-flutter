@@ -22,7 +22,7 @@ on:
   push:
     branches: [main, dev]
   pull_request:
-    types: [open, update, reopen, labeled, unlabeled]
+    types: [opened, updated, reopened, labeled, unlabeled]
     branches: [main]
   workflow_dispatch:
 
