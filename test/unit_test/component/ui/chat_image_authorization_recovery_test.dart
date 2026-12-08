@@ -379,7 +379,7 @@ void main() {
             return 'grants=${backend.grants}, deniedGrants=${backend.deniedGrants}, '
                 'downloads=${backend.downloads}, unexpected=${backend.unexpected}, '
                 'registryPresent=${registered != null}, '
-                'evictedLiveImage=${evictedLiveImage}, '
+                'evictedLiveImage=$evictedLiveImage, '
                 'postEvictStatus=${PaintingBinding.instance.imageCache.statusForKey(thumbnailKey)}, '
                 'galleryProviderStatus=${status.toString()}, '
                 'galleryRawImages=${find.descendant(of: find.byType(PhotoViewGallery), matching: find.byType(RawImage)).evaluate().length}';
