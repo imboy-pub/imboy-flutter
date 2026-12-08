@@ -5,18 +5,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/config/const.dart';
 import 'package:imboy/page/group/group_list/group_list_service.dart';
+import 'package:imboy/service/event_bus.dart';
+import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-/// G-04：memberJoin 的本地落库合同。
+/// G-04 / G-05：memberJoin 的本地落库与事件合同。
 ///
-/// WS group_member_join payload 自带 joiner 的 nickname/avatar/
+/// G-04：WS group_member_join payload 自带 joiner 的 nickname/avatar/
 /// account，memberJoin 此前只用 contact（好友表）——非好友成员落库
 /// 名/头像全空。期望：**WS payload 优先，contact 仅兜底**；payload
 /// 齐全时根本不该再发起 contact enrichment 请求（陌生人 join 每次都
 /// 白打一发 user/show）。
+///
+/// G-05：memberJoin 首次落库成功后必须 fire
+/// `GroupMemberUpdateEvent(changeType: 'join')`——消费方
+/// GroupAvatarMemberCache 据此按 gid 失效群头像拼图缓存，否则会话
+/// 列表头像缺新成员格子（memberLeave 侧已有同款 fire，join 侧缺失）。
 void main() {
   late Database db;
 
@@ -144,6 +151,64 @@ void main() {
       members.first['avatar'],
       'https://cdn.example.com/avatar/friend.jpg',
     );
+  });
+
+  test('G-05: memberJoin 首次落库成功后 fire join 缓存失效事件', () async {
+    await db.insert('group', {'id': '9007199254741003', 'member_count': 2});
+
+    // 消费方合同（group_avatar_cache.dart）：GroupMemberUpdateEvent
+    // (changeType: 'join') fire → 按 gid invalidate。这里验证事件源。
+    final events = <GroupMemberUpdateEvent>[];
+    final sub = AppEventBus.on<GroupMemberUpdateEvent>().listen(events.add);
+    try {
+      final res = await GroupListService().memberJoin(
+        groupId: '9007199254741003',
+        userId: '9007199254740993',
+        nickname: '事件验证',
+      );
+      expect(res?['isFirst'], isTrue);
+      // broadcast 流异步分发，让出一轮微任务再断言
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        events,
+        contains(
+          isA<GroupMemberUpdateEvent>()
+              .having((e) => e.groupId, 'groupId', '9007199254741003')
+              .having((e) => e.userId, 'userId', '9007199254740993')
+              .having((e) => e.changeType, 'changeType', 'join'),
+        ),
+        reason: 'join 落库后必须发 GroupMemberUpdateEvent(join) 失效头像缓存',
+      );
+    } finally {
+      await sub.cancel();
+    }
+  });
+
+  test('G-05: 重复 join（成员已存在）不重复发 join 事件', () async {
+    await db.insert('group', {'id': '9007199254741004', 'member_count': 2});
+    await db.insert('group_member', {
+      'group_id': '9007199254741004',
+      'user_id': '9007199254740993',
+      'role': 1,
+    });
+
+    final events = <GroupMemberUpdateEvent>[];
+    final sub = AppEventBus.on<GroupMemberUpdateEvent>().listen(events.add);
+    try {
+      final res = await GroupListService().memberJoin(
+        groupId: '9007199254741004',
+        userId: '9007199254740993',
+      );
+      expect(res?['isFirst'], isFalse);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        events.where((e) => e.changeType == 'join'),
+        isEmpty,
+        reason: '成员集合未变化（重复 join）不应触发缓存失效',
+      );
+    } finally {
+      await sub.cancel();
+    }
   });
 }
 
