@@ -534,6 +534,11 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
           state = state.copyWith(messages: updated);
         }
         break;
+      case 'channel_order_refunded':
+        // G-C01：退款反向同步。S2C 链已删订阅行并复位本地 has_purchased，
+        // 内存态 channel 快照必须权威重拉，否则付费门/订阅按钮滞留旧权益。
+        unawaited(loadChannel(event.channelId));
+        break;
       default:
         break;
     }
