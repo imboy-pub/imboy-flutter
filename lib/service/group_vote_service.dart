@@ -3,6 +3,7 @@ import 'package:imboy/service/event_bus.dart' show AppEventBus;
 import 'package:imboy/service/events/base_event.dart';
 import 'package:imboy/store/api/group_vote_api.dart';
 import 'package:imboy/modules/messaging/public.dart' show MessagingFacade;
+import 'package:imboy/store/model/model_parse_utils.dart' show parseModelString;
 
 /// 群投票服务
 ///
@@ -225,8 +226,14 @@ class GroupVoteService {
       final groupId = data['group_id'];
       final voteId = data['vote_id'];
       iPrint('GroupVoteService: 投票已结束 - $voteId, 群: $groupId');
+      // G-11：group_id 是松散 WS 字段，硬 cast（`as String`）遇非 String
+      // 形态（如 int TSID）抛 TypeError 会被下方 catch 吞掉、事件丢失。
+      // 改用仓内容错 parse helper（同 chat_page 等调用点的既有模式）。
       AppEventBus.fire(
-        VoteEndedEvent(groupId: groupId as String, voteId: voteId.toString()),
+        VoteEndedEvent(
+          groupId: parseModelString(groupId),
+          voteId: voteId.toString(),
+        ),
       );
     } catch (e) {
       iPrint('GroupVoteService: 处理投票结束消息失败 - $e');
