@@ -461,13 +461,22 @@ class _ChannelDetailPageState extends ConsumerState<ChannelDetailPage>
         if (isPaidChannelLocked(state.channel))
           SliverFillRemaining(
             hasScrollBody: false,
-            child: compiledChannelPaywall(
-              channel: state.channel!,
-              onPurchased: () {
-                _statsRequestedChannelId = null;
-                _loadStats(channelId);
-              },
-            ),
+            // G-F01：compiledChannelPaywall 是生成产物，feature flag 关闭时
+            // 恒返回 null；直接渲染会让整个付费锁定区白屏。null 时回退兜底
+            // 空态（同页既有 NoDataView 风格），不改生成器契约。
+            child:
+                compiledChannelPaywall(
+                  channel: state.channel!,
+                  onPurchased: () {
+                    _statsRequestedChannelId = null;
+                    _loadStats(channelId);
+                  },
+                ) ??
+                NoDataView(
+                  icon: CupertinoIcons.lock_fill,
+                  text: t.channel.paywallUnavailable,
+                  description: t.channel.paywallUnavailableHint,
+                ),
           )
         else
           SliverFillRemaining(
