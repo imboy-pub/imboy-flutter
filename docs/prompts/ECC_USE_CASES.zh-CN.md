@@ -943,6 +943,8 @@ $product-capability $orch-add-feature $flutter-dart-code-review $tdd-workflow
 核对 FeatureScope 的 endpoint + uid + manifest hash 隔离、epoch/request 防旧响应覆盖、ScopedPreferenceWriter 持久化门、AppManifestService 的 hash/schema/compiled feature 完全匹配、RuntimeFeatureRecovery 的重试/取消和 E2EE 初始化顺序。新功能不得跨账号/服务端泄漏缓存，不得在 Manifest 不匹配时部分启用。
 
 先写失败测试和跨仓契约检查，再实施最小改动。只修改批准范围内的 app_core/feature_flags、routing、入口和对应测试；涉及后端 manifest、产品白名单、权限或真实用户可见能力时先提出变更计划并标出所需跨仓批准。不得把入口可见、snapshot 有 true 或本地测试通过当作真实设备/生产验收。
+
+专项验收补充：不得因 Mock 通过而宣称真实服务端、多端发布或恢复验收完成。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `flutter-dart-code-review` + `tdd-workflow` + `verification-loop`**
