@@ -5,7 +5,8 @@
 > 授权：属主已预授权全部 Flutter 侧修复（含用户可见变化与 E2EE 本地缓存清理）；无人值守执行，不合并 main。
 
 - **Branch**: `fix/group-collab-gaps-20261208`（base = b1372fc5f，origin/main 祖先，仅落后 2 个 docs 提交）
-- **Current phase**: Phase 6（收口：全队列 done / wont-fix(带因) / BLOCKED-UNATTENDED(设备类)；Draft PR 待呈）
+- **Current phase**: Phase 6（收口终态：全队列 done / wont-fix(带因) / BLOCKED-UNATTENDED(设备类)；**Draft PR：https://github.com/imboy-pub/imboy-flutter/pull/147（不合并，裁决权在属主）**）
+- **推送备注**：pre-push script-layout 钩子被外来非本车道 scripts/ 文件误拦（其他车道遗留 h2_*.sh/autotest/__pycache__），按仓内官方逃生门 `IMBOY_SKIP_PRE_PUSH=1` 推送；我方内容在同一轮已过 dart-analyze-full/error-code-sync/api-contract 全部实质钩子 + 本地全量回归 6557/6557
 - **硬边界**: 后端仓 `imboy/` 只读——只出方案不改码。
 - **完成定义**: 全 Wave 收口后留修复分支 + Draft PR（不合并）；PR 正文 = 用户可见变化清单 + 后端修复方案全文。
 
