@@ -334,9 +334,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 当前代码/测试定位锚点：lib/modules/messaging/、lib/page/chat/、lib/page/conversation/；integration_test/chat/、integration_test/two_client/、integration_test/demo_flow/dual_account_message_flow_test.dart。重点核对消息收发、ACK、离线同步、会话列表和多账号/多设备一致性。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-091 · 客户社群 App 复刻方案
@@ -381,9 +378,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 当前代码/测试定位锚点：lib/modules/group_collab/、lib/page/group/、lib/page/contact/；integration_test/group/、integration_test/demo_flow/group_collaboration_flow_test.dart、group_creation_management_flow_test.dart、group_member_role_flow_test.dart。重点核对群创建、成员权限、邀请/退出、群公告、日程、任务和投票。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-092 · 客户内容频道 App 复刻方案
@@ -428,9 +422,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 当前代码/测试定位锚点：lib/modules/channel_content/、lib/page/channel/；integration_test/channel/、integration_test/demo_flow/channel_creator_flow_test.dart、paid_channel_flow_test.dart、channel_readonly_flow_test.dart。核对频道发布、订阅、评论、订单/付费与只读访问边界。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-093 · 客户动态社区 App 复刻方案
@@ -475,9 +466,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 当前代码/测试定位锚点：lib/modules/moment_social/、lib/page/moment/；integration_test/moment/、integration_test/micro_community/、integration_test/demo_flow/moments_flow_test.dart。区分朋友圈与微社区的内容、可见性、互动、删除和举报流程。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-094 · 客户登录/扫码登录/多账号体验
@@ -522,9 +510,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 当前代码/测试定位锚点：lib/modules/identity/、lib/page/passport/、lib/page/qrcode/、lib/page/scanner/；integration_test/auth/、integration_test/passport/、integration_test/scanner/、test/auto_test/specs/passport-login.json、passport-signup.json。核对密码/扫码/OIDC 等真实认证路径、多账号隔离、设备会话和登录失败恢复。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-095 · 客户消息互动与效率工具
@@ -569,9 +554,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 当前代码/测试定位锚点：lib/modules/enterprise/、lib/modules/enterprise_oa/、lib/modules/organization/、lib/page/workspace/；integration_test/enterprise/、integration_test/workspace/、test/organization/。核对组织目录、成员、OA 登录、工作台、工作空间权限与本地存储隔离。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-096 · 客户媒体/位置消息场景
@@ -616,9 +598,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 当前代码/测试定位锚点：lib/modules/attachments/、lib/page/camera/、lib/page/chat/、lib/service/geo_regions/；integration_test/attachment_lifecycle_v5_test.dart、integration_test/uiux/location_recovery_native_test.dart、integration_test/uiux/location_poi_response_gate.dart。核对图片/文件上传下载、断点续传、附件授权、位置消息和宿主地区 SDK adapter。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-097 · 一对一音视频与群通话能力边界
@@ -669,9 +648,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 当前功能边界必须以 docs/reference/feature-status.md 和生成 manifest 为准：一期组合只开放已登录 App 用户的一对一 rtc；群通话需要独立编译选入 rtc_group 且同时启用父功能 rtc，本次组合未选入 rtc_group；访客和 Web 坐席音视频不随之开放。不得把群通话代码、路由或测试存在等同于当前已交付。核验好友/黑名单约束、聊天/联系人入口、呼叫状态机、权限关闭时拒接与清理、LiveKit 媒体链路和双端真实设备结果；缺设备或媒体环境时标 BLOCKED。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-098 · 客户安全聊天和密钥管理 UI
@@ -716,9 +692,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 当前代码/测试定位锚点：lib/modules/security_privacy/、lib/modules/messaging/；integration_test/e2ee_release/、integration_test/e2ee_cross_platform_interop_test.dart、integration_test/e2ee_cross_platform_group_interop_test.dart、integration_test/settings/。核对设备绑定、密钥备份/恢复、跨平台互操作、密文传输和本地密钥保护。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-099 · 客户企业通讯录和协作工作台
@@ -763,9 +736,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 当前代码/测试定位锚点：lib/modules/enterprise/、lib/modules/enterprise_app/、lib/modules/organization/、lib/page/workspace/；integration_test/enterprise/、integration_test/workspace/、test/enterprise/、test/enterprise_app/。核对通讯录同步、成员范围、工作台入口、应用凭据和组织/工作空间权限。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-100 · 客户客服 App/坐席端复刻方案
@@ -810,9 +780,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 当前代码/测试定位锚点：lib/modules/customer_service/、lib/modules/talk_record/、lib/page/chat/；integration_test/customer_service/、test/customer_service/、integration_test/talk_record_owned_capture_test.dart、talk_record_owned_lifecycle_test.dart。核对访客/坐席身份、会话状态、SSE、附件和录音生命周期。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-101 · 客户充值/账单/订阅中心复刻
@@ -857,9 +824,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 当前代码/测试定位锚点：lib/page/wallet/、lib/page/billing/；integration_test/wallet/、integration_test/full_acceptance/billing/、test/auto_test/specs/wallet-transfer.json、integration_test/demo_flow/wallet_transfer_flow_test.dart。核对钱包余额、充值/提现、账单、支付回调状态和重复操作幂等。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-117 · 设备管理与推送体验
@@ -904,9 +868,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 当前代码/测试定位锚点：lib/service/push_notification_service.dart、message_notifications.dart、notification_provider.dart、jpush_flutter_binding.dart；test/unit_test/service/push_token_lifecycle_test.dart、notification_service_test.dart、jpush_flutter_binding_test.dart、test/deeplink_push_stack_probe_test.dart。核对设备 token 注册/撤销、通知 payload、DND 和深链路由。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-118 · 举报、位置与个人数据控制
@@ -957,9 +918,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 个人数据与本地生命周期入口：lib/service/account_local_data_inventory.dart、account_local_data_service.dart、account_local_data_ownership.dart、account_local_files.dart、personal_history_key_service.dart、native_personal_history_sync.dart、web_personal_history_sync.dart；回归锚点包括 integration_test/d04_account_deletion_flow_test.dart、integration_test/settings/personal_history_acceptance_test.dart、test/unit_test/service/account_local_data_service_test.dart。核验账号本地数据盘点/清理、临时导出文件归属、加密历史备份/恢复和账号切换的真实支持范围；不得假定所有数据都能恢复、导出或服务端可见，也不得在未授权时触碰真实用户数据。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。docs/testing/execution.md、test/auto_test/execution_contract.json 和现有单元/Widget/集成测试；缺少真机标 BLOCKED。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-124 · 产品组合、远程功能开关与会话恢复治理
@@ -1028,7 +986,6 @@ $test-collaboration $ai-regression-testing $verification-loop
 
 优先使用 test/unit_test/app_core/feature_flags/app_feature_registry_test.dart、app_manifest_scope_test.dart、app_manifest_cache_recovery_test.dart、feature_refresh_loop_test.dart、runtime_feature_recovery_test.dart 和 test/unit_test/app_core/routing/route_feature_guard_test.dart。执行定向 Flutter 测试、dart analyze，并按 docs/testing/execution.md 的真实执行合同运行适用 PR 分片。涉及 Android 真机、macOS/Web 或真实 Backend 的项目必须分别标记已验证/未验证。
 
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、命令、退出码、测试数和证据位置；不得因 mock 通过而宣称真实服务端/多端发布验收完成。
 ```
 
 ## 维护说明
