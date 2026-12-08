@@ -17,16 +17,28 @@ import 'package:imboy/theme/default/font_types.dart';
 /// 一个有视觉权重的卡片，建立信息层级。
 ///
 /// 简介超长时可点击展开/收起（3 行），避免信息被截断又不过度占空间。
+///
+/// G-06：编辑入口按角色门控（对齐后端 group_logic edit/2 的
+/// IS_OWNER_OR_VICE_OWNER，仅 owner/vice 可编辑群资料）。[canEdit] 为
+/// false 时双保险：编辑箭头隐藏（视觉置灰，同页 isGroupOwner 分支的
+/// 隐藏惯例）+ 整卡 onTap 置 null（点击守卫，键盘激活一并失效）。
+/// 群身份信息（头像/群名/成员数/简介）对所有角色照常可读，简介的
+/// 展开/收起不受影响。
 class GroupInfoCard extends StatefulWidget {
   const GroupInfoCard({
     super.key,
     required this.group,
     required this.onTap,
+    this.canEdit = true,
     this.avatarLoader,
   });
 
   final GroupModel group;
   final VoidCallback onTap;
+
+  /// 编辑入口角色门：仅 owner/vice 可进群资料编辑（G-06）。默认 true
+  /// 保持既有构造兼容，页面按 `canEditGroupInfo(state.role)` 传入。
+  final bool canEdit;
 
   /// 群头像合成图加载器（由调用方注入，避免本组件耦合 service）。
   final Future<List<String>> Function(String groupId)? avatarLoader;
@@ -48,7 +60,9 @@ class _GroupInfoCardState extends State<GroupInfoCard> {
     final hasIntro = group.introduction.isNotEmpty;
 
     return CellPressable(
-      onTap: widget.onTap,
+      // G-06 点击守卫：非 owner/vice 置 null（CellPressable 双 null 即
+      // 整行不响应触摸/键盘），简介展开是独立内层 CellPressable，不受影响。
+      onTap: widget.canEdit ? widget.onTap : null,
       child: Container(
         margin: const EdgeInsets.fromLTRB(
           AppSpacing.regular,
@@ -142,14 +156,17 @@ class _GroupInfoCardState extends State<GroupInfoCard> {
               ),
             ),
             const SizedBox(width: AppSpacing.small),
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Icon(
-                CupertinoIcons.chevron_right,
-                size: 14,
-                color: AppColors.iosGray3,
+            // G-06 视觉出口：非 owner/vice 隐藏编辑箭头（纯动作类 affordance
+            // 的隐藏惯例，同 GroupDangerZone 的 isGroupOwner 分支）
+            if (widget.canEdit)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Icon(
+                  CupertinoIcons.chevron_right,
+                  size: 14,
+                  color: AppColors.iosGray3,
+                ),
               ),
-            ),
           ],
         ),
       ),

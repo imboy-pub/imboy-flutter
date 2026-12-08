@@ -225,6 +225,10 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
 
   /// 编辑群信息（群名/头像/简介）。0017：迁 go_router 统一导航。
   Future<void> _editGroupInfo(GroupModel? group) async {
+    // G-06 双保险第二道：入口视觉态由 build 时的 state.role 决定，而
+    // build→tap 之间 role 可能已被 initData/服务端回写刷新（role 刷新
+    // 竞态），点击时以 provider 最新 role 重判，陈旧放行在此兜底。
+    if (!canEditGroupInfo(ref.read(groupDetailProvider).role)) return;
     if (group == null || !context.mounted) return;
     await context.push('/group/change-info', extra: group);
   }
@@ -330,6 +334,9 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
                   onTap: () async => _editGroupInfo(
                     await GroupDetailService().find(widget.groupId),
                   ),
+                  // G-06 角色门：编辑入口仅 owner/vice 可用（对齐后端
+                  // group_logic edit/2 IS_OWNER_OR_VICE_OWNER）
+                  canEdit: canEditGroupInfo(state.role),
                 ),
 
                 // 2. 群成员横滑区

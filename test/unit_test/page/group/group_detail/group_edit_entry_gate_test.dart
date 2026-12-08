@@ -246,13 +246,6 @@ void main() {
 
     testWidgets('member(1)：编辑入口置灰——onTap 为 null + 编辑箭头隐藏', (tester) async {
       await pumpPage(tester, role: 1);
-      // RED 前置：未修复时 member 的编辑入口挂着 onTap（可点击）且箭头可见
-      expect(
-        entryPressable(tester).onTap,
-        isNotNull,
-        reason: '前置：member 入口可点击（缺陷本体）',
-      );
-      expect(cardChevron(), findsOneWidget, reason: '前置：member 可见编辑箭头（缺陷本体）');
 
       expect(
         entryPressable(tester).onTap,
@@ -291,6 +284,56 @@ void main() {
         reason: '角色未加载时安全默认拒绝（与矩阵1 解散/退出安全默认口径一致）',
       );
       await unmount(tester);
+    });
+  });
+
+  group('G-06 点击守卫契约（GroupInfoCard.canEdit 行为半边）', () {
+    Widget wrap(Widget child) => TranslationProvider(
+      child: MaterialApp(home: Scaffold(body: child)),
+    );
+
+    testWidgets('canEdit=false：点击卡片不外抛 onTap（点击守卫）', (tester) async {
+      var editTaps = 0;
+      await tester.pumpWidget(
+        wrap(
+          GroupInfoCard(
+            group: buildGroup(),
+            onTap: () => editTaps++,
+            canEdit: false,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('矩阵测试群'));
+      await tester.pump();
+
+      expect(editTaps, 0, reason: '置灰入口点击不得发起编辑（点击守卫，防御 role 刷新竞态）');
+      expect(find.byIcon(CupertinoIcons.chevron_right), findsNothing);
+    });
+
+    testWidgets('canEdit=true：点击卡片外抛 onTap（owner/vice 出口不回归）', (tester) async {
+      var editTaps = 0;
+      await tester.pumpWidget(
+        wrap(
+          GroupInfoCard(
+            group: buildGroup(),
+            onTap: () => editTaps++,
+            canEdit: true,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('矩阵测试群'));
+      await tester.pump();
+
+      expect(
+        editTaps,
+        1,
+        reason: 'owner/vice 编辑入口点击外抛 onTap（进编辑导航由 0017 回归钉死）',
+      );
+      expect(find.byIcon(CupertinoIcons.chevron_right), findsOneWidget);
     });
   });
 }

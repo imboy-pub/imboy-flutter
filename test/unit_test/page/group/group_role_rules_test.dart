@@ -60,4 +60,37 @@ void main() {
       expect(isGroupOwner(0), isFalse);
     });
   });
+
+  group(
+    'canEditGroupInfo (G-06：对齐后端 group_logic edit/2 IS_OWNER_OR_VICE_OWNER)',
+    () {
+      test('owner (role=4) can edit group info', () {
+        expect(canEditGroupInfo(4), isTrue);
+      });
+
+      test('vice_owner (role=5) can edit group info', () {
+        expect(canEditGroupInfo(5), isTrue);
+      });
+
+      test('admin (role=3) cannot edit group info — 不同域于 isAdmin', () {
+        expect(canEditGroupInfo(3), isFalse);
+      });
+
+      test('member (role=1) cannot edit group info', () {
+        expect(canEditGroupInfo(1), isFalse);
+      });
+
+      test('guest (role=2) cannot edit group info', () {
+        expect(canEditGroupInfo(2), isFalse);
+      });
+
+      test('role=0 (unknown) cannot edit group info — safe default', () {
+        expect(canEditGroupInfo(0), isFalse);
+      });
+
+      test('negative role cannot edit group info', () {
+        expect(canEditGroupInfo(-1), isFalse);
+      });
+    },
+  );
 }
