@@ -539,6 +539,11 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
         // 内存态 channel 快照必须权威重拉，否则付费门/订阅按钮滞留旧权益。
         unawaited(loadChannel(event.channelId));
         break;
+      case 'channel_order_paid':
+        // G-C15：多端购买反向同步。另一台设备支付让 has_purchased 变化，
+        // 本端正打开的详情不重拉则付费墙滞留（与相邻 action 分支同风格）。
+        unawaited(loadChannel(event.channelId));
+        break;
       default:
         break;
     }
