@@ -77,6 +77,8 @@ class _GroupMemberPageState extends ConsumerState<GroupMemberPage> {
   // slice-9c：群成员禁言/解禁 S2C 事件订阅
   StreamSubscription<GroupMemberMuteEvent>? _ssMemberMute;
   StreamSubscription<GroupMemberUnmuteEvent>? _ssMemberUnmute;
+  // G-09：群成员角色变更 S2C 事件订阅（角色徽章实时刷新）
+  StreamSubscription<GroupMemberRoleEvent>? _ssMemberRole;
 
   bool get _ownerActive {
     final user = UserRepoLocal.to;
@@ -101,6 +103,7 @@ class _GroupMemberPageState extends ConsumerState<GroupMemberPage> {
       if (mounted) setState(() {});
     });
     _setupMuteEventListeners();
+    _setupRoleEventListener();
   }
 
   void _resetMembers() {
@@ -173,6 +176,36 @@ class _GroupMemberPageState extends ConsumerState<GroupMemberPage> {
     );
   }
 
+  /// G-09：订阅群成员角色变更事件，实时刷新列表中对应成员的角色徽章
+  /// （此前需重进页面才刷新）。复用禁言事件同款过滤：仅响应本群且成员在列。
+  void _setupRoleEventListener() {
+    _ssMemberRole = AppEventBus.on<GroupMemberRoleEvent>().listen(
+      (event) {
+        if (!mounted || !_ownerActive) return;
+        if (event.gid.toString() != widget.groupId) return;
+        if (event.userId.isEmpty) return;
+        final idx = _memberList.indexWhere(
+          (m) => m.userId.toString() == event.userId,
+        );
+        if (idx == -1) return;
+        if (_memberList[idx].role == event.role) return;
+        // 不可变更新：替换匹配成员为 copyWith(role:) 新实例（同 BUG-11 约定）
+        setState(() {
+          _memberList = [
+            for (final m in _memberList)
+              if (m.userId.toString() == event.userId)
+                m.copyWith(role: event.role)
+              else
+                m,
+          ];
+        });
+      },
+      onError: (Object error) {
+        debugPrint('[GroupMemberPage] role event error: $error');
+      },
+    );
+  }
+
   @override
   void dispose() {
     _loadGeneration++;
@@ -183,6 +216,7 @@ class _GroupMemberPageState extends ConsumerState<GroupMemberPage> {
     _localeSubscription?.cancel();
     _ssMemberMute?.cancel();
     _ssMemberUnmute?.cancel();
+    _ssMemberRole?.cancel();
     super.dispose();
   }
 
