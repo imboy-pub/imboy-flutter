@@ -620,7 +620,15 @@ class GroupListService {
     } else {
       int res = await GroupMemberRepo().delete(groupId, userId);
       iPrint("memberLeave $res;");
-      await gRepo.save(groupId, {GroupRepo.memberCount: g!.memberCount - 1});
+      // FL-G01：本地无群行（新装/已解散清理/未同步）时跳过计数回写——
+      // 此前 g! 在离线批次事务内抛 Null check error，卡死整批消息 ACK。
+      // G-13.4：计数下限 0，不得减成负数（成员行删除本身已生效）。
+      if (g != null) {
+        int nextCount = g.memberCount - 1;
+        await gRepo.save(groupId, {
+          GroupRepo.memberCount: nextCount > 0 ? nextCount : 0,
+        });
+      }
     }
     // 本地成员落库后 fire：群头像拼图缓存（GroupAvatarMemberCache）按 gid
     // 即时失效，返回会话列表立刻反映成员变化。
