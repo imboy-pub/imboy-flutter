@@ -102,6 +102,10 @@ void main() {
               // talk_record AI BYOK 适配层：key 由 _key() 派生
               // （talk_record_ai_v1_ 前缀），形参透传同上三个已知位置
               contains('talk_record_ai_credentials.dart'),
+              // G-03 forgetGroup：按 gid 前缀匹配的定向清理透传
+              // （megolm_inbound_/megolm_history_grant_/
+              //  megolm_restored_history_grant_/group_e2ee_mode_）
+              contains('group_session_service.dart'),
             ),
             reason: '${file.path} 出现裸 key: 形参，需在归类表中登记',
           );
@@ -135,6 +139,24 @@ void main() {
             ),
             isTrue,
             reason: '裸 key 形参应落在 talk_record_ai_v1_ 前缀',
+          );
+        } else if (file == 'group_session_service.dart') {
+          // G-03 forgetGroup：透传键先经 gid 前缀匹配过滤，命中族全部
+          // 在 secretKeyPrefixes 内（megolm_inbound_/grant 族/群旗标）
+          expect(
+            E2eeSecretInventory.matchesSecretKey('megolm_inbound_g1:s1'),
+            isTrue,
+            reason: '裸 key 形参应落在 megolm_inbound_ 前缀',
+          );
+          expect(
+            E2eeSecretInventory.matchesSecretKey(
+              'megolm_restored_history_grant_g1:s1',
+            ),
+            isTrue,
+          );
+          expect(
+            E2eeSecretInventory.matchesSecretKey('group_e2ee_mode_g1'),
+            isTrue,
           );
         } else {
           // e2ee_secret_inventory.dart：透传键先经 matchesSecretKey 过滤

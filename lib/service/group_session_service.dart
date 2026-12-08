@@ -101,6 +101,60 @@ class GroupSessionService {
     _sendLocks.clear();
   }
 
+  /// 按 gid 丢弃全部本地 E2EE 材料（G-03：退群/解散清理）。
+  ///
+  /// - 内存：该 gid 的 outbound 会话、'$gid:' 前缀的 inbound 与
+  ///   restored grant 缓存、staleGids 标记、sendLock 条目；
+  /// - 落地：secure storage 的 `megolm_inbound_<gid>:*`、
+  ///   `megolm_history_grant_<gid>:*`、`megolm_restored_history_grant_<gid>:*`
+  ///   与 `group_e2ee_mode_<gid>`。
+  ///
+  /// 失败逐项 continue-on-error 只记日志、不向上抛：本方法跑在
+  /// cleanData / memberLeave(self) 的退群投影链里（离线批次事务内），
+  /// 抛错会打断整批 ACK（G-13.2 同款毒丸面）；个别残留由 logout 的
+  /// E2eeSecretInventory 全量 purge 兜底（账号级 fail-closed 不受影响）。
+  ///
+  /// 仅用于群 gid（数字 TSID）；'c2c' 域单聊材料不受影响（':' 前缀
+  /// 匹配 + 群 gid 恒为数字，无前缀碰撞面）。
+  Future<void> forgetGroup(String gid) async {
+    if (gid.isEmpty) return;
+    _outbound.remove(gid);
+    _inbound.removeWhere((key, _) => key.startsWith('$gid:'));
+    _restoredGrants.removeWhere((key, _) => key.startsWith('$gid:'));
+    _restoredGrantLookups.removeWhere((key) => key.startsWith('$gid:'));
+    _staleGids.remove(gid);
+    _sendLocks.remove(gid);
+
+    final keyPrefixes = [
+      '$_inboundKeyPrefix$gid:',
+      '$kMegolmHistoryGrantPrefix$gid:',
+      '$kMegolmRestoredGrantPrefix$gid:',
+    ];
+    final flagKey = '$_flagKeyPrefix$gid';
+    try {
+      final keys = (await StorageSecureService.to.readAll()).keys.toList();
+      var failures = 0;
+      for (final key in keys) {
+        final hit = key == flagKey || keyPrefixes.any(key.startsWith);
+        if (!hit) continue;
+        try {
+          await StorageSecureService.to.delete(key: key);
+        } on Object catch (e) {
+          failures += 1;
+          iPrint(
+            '[group_session] forgetGroup delete $key failed '
+            'errType=${e.runtimeType}',
+          );
+        }
+      }
+      if (failures > 0) {
+        iPrint('[group_session] forgetGroup gid=$gid residual=$failures');
+      }
+    } on Object catch (e) {
+      iPrint('[group_session] forgetGroup readAll errType=${e.runtimeType}');
+    }
+  }
+
   /// 懒加载 vodozemac 原生库（失败可重试）
   ///
   /// 状态收口在 [VodozemacInit]：flutter_rust_bridge 的初始化是进程级全局的，

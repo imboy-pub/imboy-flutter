@@ -12,7 +12,7 @@ import 'package:imboy/store/api/e2ee_api.dart' show E2EEGroupHistoryGrant;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'vodozemac_native_lib.dart';
+import '../vodozemac_native_lib.dart';
 
 /// G-03：退群/解散后按 gid 丢弃本地 E2EE 材料的合同。
 ///
@@ -141,7 +141,9 @@ void main() {
       await ensureVodozemac();
       GroupSessionService.debugMarkVodReady();
 
-      const gid = 'g_forget_group_fullchain';
+      // 权威 grant 落地路径按数字 gid 校验（BigInt.tryParse），群 gid
+      // 生产上恒为数字 TSID——这里对齐生产形态。
+      const gid = '9007199254741023';
       deviceId = 'sender_did_fg';
       GroupSessionService.to.clearMemory();
       E2EEService.setGroupDeviceKeyCacheForTest(gid, {
