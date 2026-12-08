@@ -1,6 +1,7 @@
 import 'dart:async' show unawaited;
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:imboy/component/helper/func.dart' show iPrint;
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/store/api/group_api.dart';
 import 'package:imboy/component/helper/datetime.dart';
@@ -215,6 +216,8 @@ class GroupAnnouncementNotifier extends _$GroupAnnouncementNotifier {
       }
       return false;
     } catch (e) {
+      // G-12：保持吞错语义（仍返回 false、不外抛），但失败必须可观测
+      iPrint('GroupAnnouncementNotifier: 发布公告失败 - $e');
       return false;
     }
   }
@@ -237,6 +240,8 @@ class GroupAnnouncementNotifier extends _$GroupAnnouncementNotifier {
       }
       return false;
     } catch (e) {
+      // G-12：保持吞错语义（仍返回 false、不外抛），但失败必须可观测
+      iPrint('GroupAnnouncementNotifier: 删除公告失败 - $e');
       return false;
     }
   }
