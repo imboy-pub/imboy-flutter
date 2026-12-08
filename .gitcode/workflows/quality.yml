@@ -22,10 +22,38 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+    types: [open, update, reopen, labeled, unlabeled]
     branches: [main]
   workflow_dispatch:
 
 jobs:
+  governance-assurance:
+    name: GOV-V2 test assurance and baseline approvals
+    runs-on: [ubuntu-latest, x64, small]
+    timeout-minutes: 10
+    steps:
+      - name: 检出完整提交历史
+        uses: checkout
+        with:
+          fetch-depth: 0
+
+      - name: 安装固定版本 PyYAML
+        run: python3 -m pip install --user PyYAML==6.0.2
+
+      - name: 治理门禁正向/负向回归测试
+        run: python3 -m unittest discover -s test/tooling -p 'test_governance_assurance.py' -v
+
+      - name: AtomGit/GitCode PR 审批与基线证据审计
+        env:
+          ATOMGIT_EVENT_NAME: ${{ atomgit.event_name }}
+          ATOMGIT_EVENT_PATH: ${{ atomgit.event_path }}
+        run: |
+          set -euo pipefail
+          test -n "$ATOMGIT_EVENT_NAME" || { echo "BLOCKED: ATOMGIT_EVENT_NAME missing"; exit 2; }
+          if [[ "$ATOMGIT_EVENT_NAME" == "pull_request" || "$ATOMGIT_EVENT_NAME" == "MR" || "$ATOMGIT_EVENT_NAME" == "merge_request" ]]; then
+            test -s "$ATOMGIT_EVENT_PATH" || { echo "BLOCKED: AtomGit PR event payload missing"; exit 2; }
+          fi
+          python3 scripts/quality/check_governance_assurance.py --repo-root .
   analyzer-ratchet:
     name: dart analyze 全仓 ratchet（零基线）
     runs-on: [ubuntu-latest, x64, medium]
@@ -38,10 +66,10 @@ jobs:
         run: python3 scripts/checks/check_script_layout.py
 
       # 版本与 .github/workflows/ci.yml 的 FLUTTER_VERSION 保持一致
-      - name: 安装 Flutter 3.47.5
+      - name: 安装 Flutter 3.50.0
         run: |
           set -euo pipefail
-          git clone --depth 1 -b 3.47.5 https://github.com/flutter/flutter.git "$HOME/flutter"
+          git clone --depth 1 -b 3.50.0 https://github.com/flutter/flutter.git "$HOME/flutter"
           "$HOME/flutter/bin/flutter" --version
 
       - name: 依赖与生成物（cleanroom 前置）
