@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:imboy/component/ui/resource_page_layout.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +20,7 @@ import 'package:imboy/i18n/strings.g.dart';
 import 'channel_order_list_page.dart'
     show channelMyOrdersProvider, channelCurrencySymbol;
 import 'channel_order_status_ui.dart';
+import 'channel_provider.dart';
 import 'channel_purchase_provider.dart' show channelOrderApiProvider;
 
 /// 订单详情数据源（按订单号查询，复用 [channelOrderApiProvider]）。
@@ -258,6 +261,14 @@ class _OrderDetailBody extends ConsumerWidget {
       AppLoading.showSuccess(t.channel.refundSuccess);
       ref.invalidate(channelOrderDetailProvider(order.orderNo));
       ref.invalidate(channelMyOrdersProvider);
+      // G-C01：受理成功即主动权威重拉频道详情。退款 S2C
+      // （channel_order_refunded）稍后也会对齐，这里不等推送——
+      // S2C 延迟/丢失时详情页的 has_purchased/订阅态会滞留已购买快照。
+      unawaited(
+        ref
+            .read(channelDetailProvider.notifier)
+            .loadChannel(order.channelId.toString()),
+      );
     }
     // 失败提示已由 ChannelOrderApi.refundOrder 统一弹出。
   }

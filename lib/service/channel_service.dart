@@ -1468,6 +1468,39 @@ class ChannelService {
     }
   }
 
+  /// 处理频道订单退款通知（G-C01 退款反向同步）
+  ///
+  /// 后端合同：S2C action=`channel_order_refunded`，
+  /// payload={channel_id: int(TSID 整数), order_no: string, refund_at: 毫秒时间戳}。
+  /// 语义镜像 [handleChannelUnsubscribed]：退款后购买权益作废 →
+  /// 删订阅行 + 级联清理本地消息 + 本地 has_purchased 复位，
+  /// 并广播事件驱动详情页/列表对齐（详见 channel_order_repo 权威状态映射
+  /// 0 pending / 1 paid / 2 refunded / 3 cancelled / 4 expired / 5 refunding）。
+  Future<void> handleChannelOrderRefunded(Map<String, dynamic> data) async {
+    try {
+      final channelId = parseModelString(data['channel_id']);
+      if (channelId.isEmpty) return;
+      await repo.deleteSubscription(channelId);
+      // 级联清理本地消息：退款后该频道不再可访问，保留消息仅徒增占用。
+      await _messageRepo.deleteMessagesByChannel(channelId);
+      // 购买权益复位：远端刷新失败/离线时，本地缓存的 has_purchased=1
+      // 不得继续放行付费内容。
+      await repo.resetHasPurchased(channelId);
+
+      AppEventBus.fire(
+        ChannelStateChangedEvent(
+          channelId: channelId,
+          action: 'channel_order_refunded',
+          payload: data,
+        ),
+      );
+
+      iPrint('ChannelService: 收到频道订单退款通知 - $channelId');
+    } catch (e) {
+      iPrint('ChannelService: 处理频道订单退款通知失败 - $e');
+    }
+  }
+
   /// 处理频道更新通知
   Future<void> handleChannelUpdated(Map<String, dynamic> data) async {
     try {

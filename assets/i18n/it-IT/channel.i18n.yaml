@@ -165,6 +165,9 @@ orderPaidAt: Data del pagamento
 orderPaymentMethod: Metodo di pagamento
 orderStatusCancelled: Annullato
 orderStatusExpired: Scaduto
+# G-F01: stato vuoto del paywall quando il feature flag è off (compiledChannelPaywall=null)
+paywallUnavailable: Funzioni a pagamento non disponibili
+paywallUnavailableHint: I contenuti a pagamento di questo canale non sono ancora disponibili. Riprova più tardi.
 orderStatusLabel: Stato
 orderStatusPaid: Pagato
 orderStatusPending: In attesa di pagamento

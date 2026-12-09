@@ -161,6 +161,22 @@ Future<void> _handleChannelOrderPaid(Map<String, dynamic> payload) async {
   }
 }
 
+/// 处理频道订单退款通知（G-C01 退款反向同步）
+///
+/// Action: channel_order_refunded
+/// 触发时机：频道订单退款完成（本端或多端）
+/// 处理逻辑：镜像退订链清理本地数据并广播权益失效事件
+Future<void> _handleChannelOrderRefunded(Map<String, dynamic> payload) async {
+  final channelId = payload['channel_id']?.toString() ?? '';
+  iPrint('[S2C] channel_order_refunded: channelId=$channelId');
+
+  try {
+    await ChannelService.to.handleChannelOrderRefunded(payload);
+  } on Object catch (e) {
+    iPrint('[S2C] handleChannelOrderRefunded failed: $e');
+  }
+}
+
 /// 处理频道未读计数更新
 ///
 /// Action: channel_unread_count

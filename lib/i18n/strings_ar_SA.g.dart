@@ -546,6 +546,8 @@ class _Translations$channel$ar_SA extends Translations$channel$zh_CN {
 	@override String get orderStatusPaid => 'مدفوع';
 	@override String get orderStatusCancelled => 'ملغى';
 	@override String get orderStatusExpired => 'منتهٍ';
+	@override String get paywallUnavailable => 'الميزات المدفوعة غير متاحة';
+	@override String get paywallUnavailableHint => 'المحتوى المدفوع لهذه القناة غير متاح بعد. عد لاحقًا.';
 	@override String get orderStatusRefunded => 'مسترد';
 	@override String get orderStatusRefunding => 'قيد الاسترداد';
 	@override String get orderCreatedAt => 'وقت الطلب';
@@ -4595,6 +4597,8 @@ extension on TranslationsArSa {
 			'channel.orderStatusPaid' => 'مدفوع',
 			'channel.orderStatusCancelled' => 'ملغى',
 			'channel.orderStatusExpired' => 'منتهٍ',
+			'channel.paywallUnavailable' => 'الميزات المدفوعة غير متاحة',
+			'channel.paywallUnavailableHint' => 'المحتوى المدفوع لهذه القناة غير متاح بعد. عد لاحقًا.',
 			'channel.orderStatusRefunded' => 'مسترد',
 			'channel.orderStatusRefunding' => 'قيد الاسترداد',
 			'channel.orderCreatedAt' => 'وقت الطلب',
@@ -4688,10 +4692,10 @@ extension on TranslationsArSa {
 			'chat.groupFileUrlInvalid' => 'عنوان الملف غير صالح',
 			'chat.groupFilePreview' => 'معاينة الملف',
 			'chat.groupFileUnnamed' => 'ملف بدون اسم',
-			'chat.groupFileCategoryEmpty' => ({required Object category}) => 'لا توجد ملفات في ${category}',
-			'chat.groupFileEmpty' => 'لا توجد ملفات للمجموعة',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryEmpty' => ({required Object category}) => 'لا توجد ملفات في ${category}',
+			'chat.groupFileEmpty' => 'لا توجد ملفات للمجموعة',
 			'chat.groupFileCategoryDoc' => 'مستندات',
 			'chat.groupFileCategoryImage' => 'صور',
 			'chat.groupFileCategoryVideo' => 'فيديو',
@@ -5202,10 +5206,10 @@ extension on TranslationsArSa {
 			'common.tipConnectDesc' => 'لا يوجد اتصال بالشبكة',
 			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
 			'common.tipDeleteContact' => ({required Object param}) => 'حذف جهة الاتصال "${param}"، وحذف سجل الدردشة مع جهة الاتصال هذه في نفس الوقت',
-			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'تحتل ${param1}% من مساحة تخزين الجهاز (${param2})',
-			'common.tipDraft' => 'مسودة',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'تحتل ${param1}% من مساحة تخزين الجهاز (${param2})',
+			'common.tipDraft' => 'مسودة',
 			'common.tipFailed' => 'فشلت العملية!',
 			'common.tipSuccess' => 'تمت العملية بنجاح!',
 			'common.tipTips' => 'تلميح',
@@ -5716,10 +5720,10 @@ extension on TranslationsArSa {
 			'common.webAudioNotSupported' => 'لا يدعم الويب تشغيل الرسائل الصوتية',
 			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'تعذّر إنشاء المفتاح: ${error}',
 			'common.redPacket' => 'مغلف أحمر',
-			'common.transfer' => 'تحويل',
-			'common.withdraw' => 'سحب',
 			_ => null,
 		} ?? switch (path) {
+			'common.transfer' => 'تحويل',
+			'common.withdraw' => 'سحب',
 			'common.redPacketSend' => 'إرسال مغلف',
 			'common.redPacketDetail' => 'تفاصيل المغلف',
 			'common.transferSend' => 'تحويل أموال',
@@ -6230,10 +6234,10 @@ extension on TranslationsArSa {
 			'error.e2eeErrPolicyNotReady' => 'سياسة التشفير من الطرف إلى الطرف ليست جاهزة بعد، حاول مرة أخرى لاحقاً',
 			'error.liveRoomTitleRequired' => 'أدخل العنوان',
 			'group.enterSameGroup' => 'انضم إلى نفس المجموعة مع الأصدقاء من حولك',
-			'group.enterTheGroup' => 'الانضمام إلى هذه المجموعة',
-			'group.groupAlias' => 'لقبي في هذه المجموعة',
 			_ => null,
 		} ?? switch (path) {
+			'group.enterTheGroup' => 'الانضمام إلى هذه المجموعة',
+			'group.groupAlias' => 'لقبي في هذه المجموعة',
 			'group.groupAlbum' => 'ألبوم المجموعة',
 			'group.groupDissolve' => 'حلّ الدردشة الجماعية',
 			'group.groupLeave' => 'مغادرة الدردشة الجماعية',
@@ -6744,10 +6748,10 @@ extension on TranslationsArSa {
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'الدعوة ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'الهدف ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => 'انقر على الدعوة لقبولها مباشرة — لا حاجة إلى رمز؛\nوبعد القبول يكون القرار في العضوية للخادم.',
-			'organization.invitations.revokeAction' => 'إلغاء',
-			'organization.invitations.acceptAction' => 'قبول الدعوة',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.revokeAction' => 'إلغاء',
+			'organization.invitations.acceptAction' => 'قبول الدعوة',
 			'organization.invitations.rejectAction' => 'رفض',
 			'organization.departments.title' => 'إدارة الأقسام',
 			'organization.departments.statusLine' => ({required Object status}) => 'الحالة: ${status}',
@@ -7258,10 +7262,10 @@ extension on TranslationsArSa {
 			'talkRecord.fieldTitlePlaceholder' => 'اختياري، لتسهيل الوصول لاحقًا',
 			'talkRecord.filterAll' => 'الكل',
 			'talkRecord.filterOwned' => 'أنشأتها',
-			'talkRecord.filterShared' => 'مُشاركة معي',
-			'talkRecord.grantEditCandidateEmpty' => 'لا يوجد مرشحون للتخويل',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterShared' => 'مُشاركة معي',
+			'talkRecord.grantEditCandidateEmpty' => 'لا يوجد مرشحون للتخويل',
 			'talkRecord.grantEditCandidateSearchHint' => 'ابحث بالاسم أو الحساب',
 			'talkRecord.grantEditCandidateSection' => 'اختر الشخص المراد تخويله',
 			'talkRecord.grantEditCandidatesUnavailable' => 'دليل المرشحين غير متاح مؤقتًا، فحاول مجددًا لاحقًا.',

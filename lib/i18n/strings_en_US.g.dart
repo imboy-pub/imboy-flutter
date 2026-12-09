@@ -549,6 +549,8 @@ class _Translations$channel$en_US extends Translations$channel$zh_CN {
 	@override String get orderStatusRefunding => 'Refunding';
 	@override String get orderStatusRefunded => 'Refunded';
 	@override String get orderStatusExpired => 'Expired';
+	@override String get paywallUnavailable => 'Paid features unavailable';
+	@override String get paywallUnavailableHint => 'Paid content for this channel is not available yet. Please check back later.';
 	@override String get orderSubscriptionPeriod => 'Subscription Period';
 	@override String get orderValidUntil => 'Valid Until';
 	@override String get payAlipay => 'Alipay';
@@ -4589,6 +4591,8 @@ extension on TranslationsEnUs {
 			'channel.orderStatusRefunding' => 'Refunding',
 			'channel.orderStatusRefunded' => 'Refunded',
 			'channel.orderStatusExpired' => 'Expired',
+			'channel.paywallUnavailable' => 'Paid features unavailable',
+			'channel.paywallUnavailableHint' => 'Paid content for this channel is not available yet. Please check back later.',
 			'channel.orderSubscriptionPeriod' => 'Subscription Period',
 			'channel.orderValidUntil' => 'Valid Until',
 			'channel.payAlipay' => 'Alipay',
@@ -4679,10 +4683,10 @@ extension on TranslationsEnUs {
 			'chat.groupFileEmpty' => 'No group files',
 			'chat.groupFileCategoryDoc' => 'Documents',
 			'chat.groupFileCategoryImage' => 'Images',
-			'chat.groupFileCategoryVideo' => 'Videos',
-			'chat.groupFileCategoryAudio' => 'Audio',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryVideo' => 'Videos',
+			'chat.groupFileCategoryAudio' => 'Audio',
 			'chat.groupFileCategoryOther' => 'Other',
 			'chat.groupChat' => 'Group chat',
 			'chat.image' => 'Image',
@@ -5193,10 +5197,10 @@ extension on TranslationsEnUs {
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'Occupies ${param1}% of device storage(${param2})',
 			'common.tipDraft' => 'Draft',
 			'common.tipFailed' => 'Operation failed!',
-			'common.tipSuccess' => 'Operation successful!',
-			'common.tipTips' => 'Tips',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipSuccess' => 'Operation successful!',
+			'common.tipTips' => 'Tips',
 			'common.titleContact' => 'Contacts',
 			'common.today' => 'Today',
 			'common.unknown' => 'Unknown',
@@ -5707,10 +5711,10 @@ extension on TranslationsEnUs {
 			'common.imageLoadFailed' => 'Load failed',
 			'common.loadFailedWithError' => ({required Object error}) => 'Load failed: ${error}',
 			'common.webAudioNotSupported' => 'Voice messages are not supported on the web platform',
-			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'Key creation failed: ${error}',
-			'common.redPacket' => 'Red Packet',
 			_ => null,
 		} ?? switch (path) {
+			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'Key creation failed: ${error}',
+			'common.redPacket' => 'Red Packet',
 			'common.transfer' => 'Transfer',
 			'common.withdraw' => 'Withdraw',
 			'common.redPacketSend' => 'Send Red Packet',
@@ -6221,10 +6225,10 @@ extension on TranslationsEnUs {
 			'error.e2eeErrPolicyNotReady' => 'End-to-end encryption policy is not ready yet, please try again later',
 			'error.liveRoomTitleRequired' => 'Title cannot be empty',
 			'group.enterSameGroup' => 'Join the same group chat with friends nearby',
-			'group.enterTheGroup' => 'Enter this group',
-			'group.groupAlias' => 'My nickname in this group',
 			_ => null,
 		} ?? switch (path) {
+			'group.enterTheGroup' => 'Enter this group',
+			'group.groupAlias' => 'My nickname in this group',
 			'group.groupAlbum' => 'Group Album',
 			'group.groupDissolve' => 'Dissolve group',
 			'group.groupLeave' => 'Leave group',
@@ -6735,10 +6739,10 @@ extension on TranslationsEnUs {
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Invitation ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Target ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => 'Tap an invitation to accept it directly — no token needed;\nafter acceptance, membership is subject to the server.',
-			'organization.invitations.revokeAction' => 'Revoke',
-			'organization.invitations.acceptAction' => 'Accept invitation',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.revokeAction' => 'Revoke',
+			'organization.invitations.acceptAction' => 'Accept invitation',
 			'organization.invitations.rejectAction' => 'Reject',
 			'organization.departments.title' => 'Department management',
 			'organization.departments.statusLine' => ({required Object status}) => 'Status: ${status}',
@@ -7249,10 +7253,10 @@ extension on TranslationsEnUs {
 			'talkRecord.shareEditorCannotManageAcl' => 'Editors cannot manage sharing or delete the note; contact the owner for changes.',
 			'talkRecord.shareSaveFeedback' => 'Permissions saved',
 			'talkRecord.shareConflictHint' => 'Permissions were updated by someone else. Refresh and retry.',
-			'talkRecord.shareSendCard' => 'Send card',
-			'talkRecord.shareCardSending' => 'Working…',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.shareSendCard' => 'Send card',
+			'talkRecord.shareCardSending' => 'Working…',
 			'talkRecord.shareSendCardHint' => 'Generate a note card and send it to a colleague; they still need access to view it.',
 			'talkRecord.shareSendNeedsGrant' => 'Add a grant before sending a share card.',
 			'talkRecord.shareCardSent' => 'Card sent (sample)',

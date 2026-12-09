@@ -542,6 +542,8 @@ class _Translations$channel$ja_JP extends Translations$channel$zh_CN {
 	@override String get orderPaymentMethod => '支払い方法';
 	@override String get orderStatusCancelled => 'キャンセル済み';
 	@override String get orderStatusExpired => '期限切れ';
+	@override String get paywallUnavailable => '有料機能は利用できません';
+	@override String get paywallUnavailableHint => 'このチャンネルの有料コンテンツはまだ利用できません。後ほどご確認ください';
 	@override String get orderStatusLabel => 'ステータス';
 	@override String get orderStatusPaid => '支払い済み';
 	@override String get orderStatusPending => '未払い';
@@ -4579,6 +4581,8 @@ extension on TranslationsJaJp {
 			'channel.orderPaymentMethod' => '支払い方法',
 			'channel.orderStatusCancelled' => 'キャンセル済み',
 			'channel.orderStatusExpired' => '期限切れ',
+			'channel.paywallUnavailable' => '有料機能は利用できません',
+			'channel.paywallUnavailableHint' => 'このチャンネルの有料コンテンツはまだ利用できません。後ほどご確認ください',
 			'channel.orderStatusLabel' => 'ステータス',
 			'channel.orderStatusPaid' => '支払い済み',
 			'channel.orderStatusPending' => '未払い',
@@ -4676,10 +4680,10 @@ extension on TranslationsJaJp {
 			'chat.groupFileUrlInvalid' => 'ファイルのアドレスが無効です',
 			'chat.groupFilePreview' => 'ファイルプレビュー',
 			'chat.groupFileUnnamed' => '無題のファイル',
-			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}にファイルはありません',
-			'chat.groupFileEmpty' => 'グループファイルはありません',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}にファイルはありません',
+			'chat.groupFileEmpty' => 'グループファイルはありません',
 			'chat.groupFileCategoryDoc' => 'ドキュメント',
 			'chat.groupFileCategoryImage' => '画像',
 			'chat.groupFileCategoryVideo' => '動画',
@@ -5190,10 +5194,10 @@ extension on TranslationsJaJp {
 			'common.tipConnectDesc' => 'ネットワークなし',
 			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
 			'common.tipDeleteContact' => ({required Object param}) => '連絡先「${param}」を削除し、同時にその連絡先とのチャット履歴を削除します',
-			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'デバイスの${param1}%ストレージ容量を占めています(${param2})',
-			'common.tipDraft' => '下書き',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'デバイスの${param1}%ストレージ容量を占めています(${param2})',
+			'common.tipDraft' => '下書き',
 			'common.tipFailed' => '操作に失敗しました！',
 			'common.tipSuccess' => '操作が成功しました！',
 			'common.tipTips' => 'ヒント',
@@ -5704,10 +5708,10 @@ extension on TranslationsJaJp {
 			'common.webAudioNotSupported' => 'Web版では音声メッセージの再生に対応していません',
 			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'キーの作成に失敗しました: ${error}',
 			'common.redPacket' => 'お年玉',
-			'common.transfer' => '送金',
-			'common.withdraw' => '出金',
 			_ => null,
 		} ?? switch (path) {
+			'common.transfer' => '送金',
+			'common.withdraw' => '出金',
 			'common.redPacketSend' => 'お年玉を送る',
 			'common.redPacketDetail' => 'お年玉の詳細',
 			'common.transferSend' => '送金を開始',
@@ -6218,10 +6222,10 @@ extension on TranslationsJaJp {
 			'error.e2eeErrPolicyNotReady' => 'エンドツーエンド暗号化のポリシーがまだ準備できていません。後でもう一度お試しください',
 			'error.liveRoomTitleRequired' => 'タイトルを入力してください',
 			'group.enterSameGroup' => '近くの友達と同じグループチャットに入る',
-			'group.enterTheGroup' => 'このグループに入る',
-			'group.groupAlias' => 'グループ内のニックネーム',
 			_ => null,
 		} ?? switch (path) {
+			'group.enterTheGroup' => 'このグループに入る',
+			'group.groupAlias' => 'グループ内のニックネーム',
 			'group.groupAlbum' => 'グループアルバム',
 			'group.groupDissolve' => 'グループを解散',
 			'group.groupLeave' => 'グループを退出',
@@ -6732,10 +6736,10 @@ extension on TranslationsJaJp {
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => '招待 ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '対象 ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => '招待をタップするとそのまま受諾できます（トークン不要）；\n受諾後のメンバーシップはサーバーが正となります。',
-			'organization.invitations.revokeAction' => '取り消し',
-			'organization.invitations.acceptAction' => '招待を受諾',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.revokeAction' => '取り消し',
+			'organization.invitations.acceptAction' => '招待を受諾',
 			'organization.invitations.rejectAction' => '拒否',
 			'organization.departments.title' => '部署管理',
 			'organization.departments.statusLine' => ({required Object status}) => '状態：${status}',
@@ -7246,10 +7250,10 @@ extension on TranslationsJaJp {
 			'talkRecord.fieldTitlePlaceholder' => '任意。後で探しやすくなります',
 			'talkRecord.filterAll' => 'すべて',
 			'talkRecord.filterOwned' => '自分が作成',
-			'talkRecord.filterShared' => '共有されています',
-			'talkRecord.grantEditCandidateEmpty' => '許可できる候補がいません',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterShared' => '共有されています',
+			'talkRecord.grantEditCandidateEmpty' => '許可できる候補がいません',
 			'talkRecord.grantEditCandidateSearchHint' => '名前またはアカウントを検索',
 			'talkRecord.grantEditCandidateSection' => '許可する人を選択',
 			'talkRecord.grantEditCandidatesUnavailable' => '候補ディレクトリは現在利用できません。しばらくしてからもう一度お試しください。',

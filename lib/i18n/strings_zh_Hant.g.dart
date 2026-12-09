@@ -507,6 +507,8 @@ class Translations$channel$zh_Hant extends Translations$channel$zh_CN {
 	@override String get orderStatusCancelled => '已撤銷';
 	@override String get orderStatusRefunding => '退費中';
 	@override String get orderStatusExpired => '已過期';
+	@override String get paywallUnavailable => '付費功能未開放';
+	@override String get paywallUnavailableHint => '該頻道的付費內容暫未開放，稍後再來看看';
 	@override String get orderDetail => '訂單詳情';
 	@override String get orderNo => '訂單編號';
 	@override String get orderChannel => '頻道';
@@ -4544,6 +4546,8 @@ extension on TranslationsZhHant {
 			'channel.orderStatusCancelled' => '已撤銷',
 			'channel.orderStatusRefunding' => '退費中',
 			'channel.orderStatusExpired' => '已過期',
+			'channel.paywallUnavailable' => '付費功能未開放',
+			'channel.paywallUnavailableHint' => '該頻道的付費內容暫未開放，稍後再來看看',
 			'channel.orderDetail' => '訂單詳情',
 			'channel.orderNo' => '訂單編號',
 			'channel.orderChannel' => '頻道',
@@ -4676,10 +4680,10 @@ extension on TranslationsZhHant {
 			'chat.groupFileUrlInvalid' => '檔案地址無效',
 			'chat.groupFilePreview' => '檔案預覽',
 			'chat.groupFileUnnamed' => '未命名檔案',
-			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}暫無檔案',
-			'chat.groupFileEmpty' => '暫無群檔案',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}暫無檔案',
+			'chat.groupFileEmpty' => '暫無群檔案',
 			'chat.groupFileCategoryDoc' => '文件',
 			'chat.groupFileCategoryImage' => '圖片',
 			'chat.groupFileCategoryVideo' => '影片',
@@ -5190,10 +5194,10 @@ extension on TranslationsZhHant {
 			'common.timeJustNow' => '剛剛',
 			'common.timeMinutesAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}分鐘前', ), 
 			'common.tipConnectDesc' => '無網路',
-			'common.tipConnectDescWithParen' => ({required Object param}) => '（${param}）',
-			'common.tipDeleteContact' => ({required Object param}) => '將聯絡人「${param}」刪除，同時刪除與該聯絡人的聊天記錄',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipConnectDescWithParen' => ({required Object param}) => '（${param}）',
+			'common.tipDeleteContact' => ({required Object param}) => '將聯絡人「${param}」刪除，同時刪除與該聯絡人的聊天記錄',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => '佔裝置 ${param1}% 儲存空間（${param2}）',
 			'common.tipDraft' => '草稿內容',
 			'common.tipFailed' => '操作失敗！',
@@ -5704,10 +5708,10 @@ extension on TranslationsZhHant {
 			'common.featureNotEnabled' => '當前功能未啟用',
 			'common.featureDisabledName' => ({required Object name}) => '${name} 功能未啟用，暫時無法訪問',
 			'common.imageLoadFailed' => '載入失敗',
-			'common.loadFailedWithError' => ({required Object error}) => '載入失敗: ${error}',
-			'common.webAudioNotSupported' => 'Web 平臺暫不支援語音訊息播放',
 			_ => null,
 		} ?? switch (path) {
+			'common.loadFailedWithError' => ({required Object error}) => '載入失敗: ${error}',
+			'common.webAudioNotSupported' => 'Web 平臺暫不支援語音訊息播放',
 			'common.e2eeKeyRecreationFailed' => ({required Object error}) => '金鑰建立失敗: ${error}',
 			'common.redPacket' => '紅包',
 			'common.transfer' => '轉賬',
@@ -6218,10 +6222,10 @@ extension on TranslationsZhHant {
 			'error.e2eeErrPolicyNotReady' => '端對端加密策略尚未就緒，請稍後重試',
 			'error.liveRoomTitleRequired' => '標題不能為空',
 			'group.enterSameGroup' => '與身邊的朋友進入同一個群組聊天',
-			'group.enterTheGroup' => '進入該群組',
-			'group.groupAlias' => '我在本群組的暱稱',
 			_ => null,
 		} ?? switch (path) {
+			'group.enterTheGroup' => '進入該群組',
+			'group.groupAlias' => '我在本群組的暱稱',
 			'group.groupAlbum' => '群相簿',
 			'group.groupDissolve' => '解散群組',
 			'group.groupLeave' => '退出群組',
@@ -6732,10 +6736,10 @@ extension on TranslationsZhHant {
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => '邀請 ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '目標 ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => '點擊邀請即可直接接受（無需令牌）；\n接受成功後成員資格以伺服器為準。',
-			'organization.invitations.revokeAction' => '撤銷',
-			'organization.invitations.acceptAction' => '接受邀請',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.revokeAction' => '撤銷',
+			'organization.invitations.acceptAction' => '接受邀請',
 			'organization.invitations.rejectAction' => '拒絕',
 			'organization.departments.title' => '部門管理',
 			'organization.departments.statusLine' => ({required Object status}) => '狀態：${status}',
@@ -7246,10 +7250,10 @@ extension on TranslationsZhHant {
 			'talkRecord.fieldTitlePlaceholder' => '選填，方便日後查找',
 			'talkRecord.filterAll' => '全部',
 			'talkRecord.filterOwned' => '我建立',
-			'talkRecord.filterShared' => '共享給我',
-			'talkRecord.grantEditCandidateEmpty' => '沒有可授權的候選人',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterShared' => '共享給我',
+			'talkRecord.grantEditCandidateEmpty' => '沒有可授權的候選人',
 			'talkRecord.grantEditCandidateSearchHint' => '搜尋姓名或帳號',
 			'talkRecord.grantEditCandidateSection' => '選擇要授權的人',
 			'talkRecord.grantEditCandidatesUnavailable' => '候選目錄暫不可用，請稍後重試。',
