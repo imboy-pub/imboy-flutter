@@ -165,6 +165,9 @@ orderPaidAt: 결제 시간
 orderPaymentMethod: 결제 수단
 orderStatusCancelled: 취소됨
 orderStatusExpired: 만료됨
+# G-F01：피처 플래그 비활성 시 페이월 빈 상태（compiledChannelPaywall=null）
+paywallUnavailable: 유료 기능을 사용할 수 없습니다
+paywallUnavailableHint: 이 채널의 유료 콘텐츠는 아직 이용할 수 없습니다. 나중에 다시 확인해 주세요
 orderStatusLabel: 상태
 orderStatusPaid: 결제 완료
 orderStatusPending: 결제 대기

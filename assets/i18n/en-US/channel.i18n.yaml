@@ -179,6 +179,9 @@ orderStatusCancelled: Cancelled
 orderStatusRefunding: Refunding
 orderStatusRefunded: Refunded
 orderStatusExpired: Expired
+# G-F01: paywall fallback empty state when the feature flag is off (compiledChannelPaywall=null)
+paywallUnavailable: Paid features unavailable
+paywallUnavailableHint: Paid content for this channel is not available yet. Please check back later.
 orderSubscriptionPeriod: Subscription Period
 orderValidUntil: Valid Until
 payAlipay: Alipay

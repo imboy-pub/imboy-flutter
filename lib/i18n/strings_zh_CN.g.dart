@@ -1246,6 +1246,12 @@ class Translations$channel$zh_CN {
 	/// zh-CN: '已过期'
 	String get orderStatusExpired => '已过期';
 
+	/// zh-CN: '付费功能未开放'
+	String get paywallUnavailable => '付费功能未开放';
+
+	/// zh-CN: '该频道的付费内容暂未开放，稍后再来看看'
+	String get paywallUnavailableHint => '该频道的付费内容暂未开放，稍后再来看看';
+
 	/// zh-CN: '订单详情'
 	String get orderDetail => '订单详情';
 
@@ -11650,6 +11656,8 @@ extension on Translations {
 			'channel.orderStatusCancelled' => '已取消',
 			'channel.orderStatusRefunding' => '退款中',
 			'channel.orderStatusExpired' => '已过期',
+			'channel.paywallUnavailable' => '付费功能未开放',
+			'channel.paywallUnavailableHint' => '该频道的付费内容暂未开放，稍后再来看看',
 			'channel.orderDetail' => '订单详情',
 			'channel.orderNo' => '订单号',
 			'channel.orderChannel' => '频道',
@@ -11783,10 +11791,10 @@ extension on Translations {
 			'chat.groupFileUrlMissing' => '文件地址缺失，无法打开',
 			'chat.groupFileUrlInvalid' => '文件地址无效',
 			'chat.groupFilePreview' => '文件预览',
-			'chat.groupFileUnnamed' => '未命名文件',
-			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}暂无文件',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileUnnamed' => '未命名文件',
+			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}暂无文件',
 			'chat.groupFileEmpty' => '暂无群文件',
 			'chat.groupFileCategoryDoc' => '文档',
 			'chat.groupFileCategoryImage' => '图片',
@@ -12297,10 +12305,10 @@ extension on Translations {
 			'common.sureDeleteData' => '确认删除吗？删除后不可恢复。',
 			'common.sureDeleteGroupChatRecord' => '确定删除群的聊天记录吗？',
 			'common.switchEnvironment' => '切换环境',
-			'common.timeDaysAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}天前', ), 
-			'common.timeHoursAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}小时前', ), 
 			_ => null,
 		} ?? switch (path) {
+			'common.timeDaysAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}天前', ), 
+			'common.timeHoursAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}小时前', ), 
 			'common.timeJustNow' => '刚刚',
 			'common.timeMinutesAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}分钟前', ), 
 			'common.tipConnectDesc' => '无网络',
@@ -12811,10 +12819,10 @@ extension on Translations {
 			'common.e2eeBackupSetupWeakHint' => '口令偏短，建议 12 位以上，或点击下方「生成恢复密钥」改用随机密钥',
 			'common.e2eeBackupSetupSubmit' => '完成并上传云端备份',
 			'common.e2eeBackupSetupLater' => '稍后再说（下次启动仍会提醒）',
-			'common.e2eeBackupSetupBlockedToast' => '请先完成密钥备份设置',
-			'common.e2eeBackupSetupPostponedToast' => '已稍后，下次启动会再次提醒',
 			_ => null,
 		} ?? switch (path) {
+			'common.e2eeBackupSetupBlockedToast' => '请先完成密钥备份设置',
+			'common.e2eeBackupSetupPostponedToast' => '已稍后，下次启动会再次提醒',
 			'common.e2eeBackupSetupPwdTooShort' => '口令至少 8 位',
 			'common.e2eeBackupSetupUploading' => '正在上传…',
 			'common.e2eeBackupSetupBusyHint' => '正在本机加密并上传到云端，请稍候；网络不佳时可以点下方「稍后再说」先跳过',
@@ -13325,10 +13333,10 @@ extension on Translations {
 			'error.e2eeErrPolicyNotReady' => '端到端加密策略尚未就绪，请稍后重试',
 			'error.liveRoomTitleRequired' => '标题不能为空',
 			'group.enterSameGroup' => '与身边的朋友进入同一个群聊',
-			'group.enterTheGroup' => '进入该群',
-			'group.groupAlias' => '我在本群的昵称',
 			_ => null,
 		} ?? switch (path) {
+			'group.enterTheGroup' => '进入该群',
+			'group.groupAlias' => '我在本群的昵称',
 			'group.groupAlbum' => '群相册',
 			'group.groupDissolve' => '解散群聊',
 			'group.groupLeave' => '退出群聊',
@@ -13839,10 +13847,10 @@ extension on Translations {
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => '邀请 ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '目标 ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => '点击邀请即可直接接受（无需口令）；\n接受成功后成员资格以服务端为准。',
-			'organization.invitations.revokeAction' => '撤销',
-			'organization.invitations.acceptAction' => '接受邀请',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.revokeAction' => '撤销',
+			'organization.invitations.acceptAction' => '接受邀请',
 			'organization.invitations.rejectAction' => '拒绝',
 			'organization.departments.title' => '部门管理',
 			'organization.departments.statusLine' => ({required Object status}) => '状态：${status}',
@@ -14353,10 +14361,10 @@ extension on Translations {
 			'talkRecord.shareEditorCannotManageAcl' => '编辑者不能管理分享权限或删除记录；如需调整，请联系创建者。',
 			'talkRecord.shareSaveFeedback' => '权限已保存',
 			'talkRecord.shareConflictHint' => '授权已被他人更新，请刷新后重试。',
-			'talkRecord.shareSendCard' => '发送卡片',
-			'talkRecord.shareCardSending' => '处理中…',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.shareSendCard' => '发送卡片',
+			'talkRecord.shareCardSending' => '处理中…',
 			'talkRecord.shareSendCardHint' => '生成面聊记录卡片发送给同事；对方打开时按其权限查看。',
 			'talkRecord.shareSendNeedsGrant' => '先添加授权，才能发送分享卡片。',
 			'talkRecord.shareCardSent' => '卡片已发送（示例）',

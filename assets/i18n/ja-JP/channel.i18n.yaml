@@ -172,6 +172,9 @@ orderPaidAt: 支払い日時
 orderPaymentMethod: 支払い方法
 orderStatusCancelled: キャンセル済み
 orderStatusExpired: 期限切れ
+# G-F01：フィーチャーフラグ無効時のペイウォール空状態（compiledChannelPaywall=null）
+paywallUnavailable: 有料機能は利用できません
+paywallUnavailableHint: このチャンネルの有料コンテンツはまだ利用できません。後ほどご確認ください
 orderStatusLabel: ステータス
 orderStatusPaid: 支払い済み
 orderStatusPending: 未払い

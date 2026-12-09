@@ -173,6 +173,9 @@ orderStatusPending: في انتظار الدفع
 orderStatusPaid: مدفوع
 orderStatusCancelled: ملغى
 orderStatusExpired: منتهٍ
+# G-F01: paywall fallback empty state when the feature flag is off (compiledChannelPaywall=null)
+paywallUnavailable: الميزات المدفوعة غير متاحة
+paywallUnavailableHint: المحتوى المدفوع لهذه القناة غير متاح بعد. عد لاحقًا.
 orderStatusRefunded: مسترد
 orderStatusRefunding: قيد الاسترداد
 orderCreatedAt: وقت الطلب

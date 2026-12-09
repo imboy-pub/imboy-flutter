@@ -538,6 +538,8 @@ class _Translations$channel$it_IT extends Translations$channel$zh_CN {
 	@override String get orderPaymentMethod => 'Metodo di pagamento';
 	@override String get orderStatusCancelled => 'Annullato';
 	@override String get orderStatusExpired => 'Scaduto';
+	@override String get paywallUnavailable => 'Funzioni a pagamento non disponibili';
+	@override String get paywallUnavailableHint => 'I contenuti a pagamento di questo canale non sono ancora disponibili. Riprova più tardi.';
 	@override String get orderStatusLabel => 'Stato';
 	@override String get orderStatusPaid => 'Pagato';
 	@override String get orderStatusPending => 'In attesa di pagamento';
@@ -4578,6 +4580,8 @@ extension on TranslationsItIt {
 			'channel.orderPaymentMethod' => 'Metodo di pagamento',
 			'channel.orderStatusCancelled' => 'Annullato',
 			'channel.orderStatusExpired' => 'Scaduto',
+			'channel.paywallUnavailable' => 'Funzioni a pagamento non disponibili',
+			'channel.paywallUnavailableHint' => 'I contenuti a pagamento di questo canale non sono ancora disponibili. Riprova più tardi.',
 			'channel.orderStatusLabel' => 'Stato',
 			'channel.orderStatusPaid' => 'Pagato',
 			'channel.orderStatusPending' => 'In attesa di pagamento',
@@ -4679,10 +4683,10 @@ extension on TranslationsItIt {
 			'chat.groupFileUrlInvalid' => 'Indirizzo file non valido',
 			'chat.groupFilePreview' => 'Anteprima file',
 			'chat.groupFileUnnamed' => 'File senza nome',
-			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}: nessun file',
-			'chat.groupFileEmpty' => 'Nessun file di gruppo',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}: nessun file',
+			'chat.groupFileEmpty' => 'Nessun file di gruppo',
 			'chat.groupFileCategoryDoc' => 'Documento',
 			'chat.groupFileCategoryImage' => 'Immagine',
 			'chat.groupFileCategoryVideo' => 'Video',
@@ -5193,10 +5197,10 @@ extension on TranslationsItIt {
 			'common.tipConnectDesc' => 'Nessuna rete',
 			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
 			'common.tipDeleteContact' => ({required Object param}) => 'Elimina il contatto "${param}", contemporaneamente elimina la cronologia chat con questo contatto',
-			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'Occupa ${param1}% dello spazio del dispositivo (${param2})',
-			'common.tipDraft' => 'Bozza',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'Occupa ${param1}% dello spazio del dispositivo (${param2})',
+			'common.tipDraft' => 'Bozza',
 			'common.tipFailed' => 'Operazione non riuscita!',
 			'common.tipSuccess' => 'Operazione riuscita!',
 			'common.tipTips' => 'Suggerimenti',
@@ -5707,10 +5711,10 @@ extension on TranslationsItIt {
 			'common.webAudioNotSupported' => 'Messaggi vocali non supportati sul Web',
 			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'Errore: ${error}',
 			'common.redPacket' => 'Busta rossa',
-			'common.transfer' => 'Bonifico',
-			'common.withdraw' => 'Preleva',
 			_ => null,
 		} ?? switch (path) {
+			'common.transfer' => 'Bonifico',
+			'common.withdraw' => 'Preleva',
 			'common.redPacketSend' => 'Invia busta',
 			'common.redPacketDetail' => 'Dettagli busta',
 			'common.transferSend' => 'Avvia bonifico',
@@ -6221,10 +6225,10 @@ extension on TranslationsItIt {
 			'error.e2eeErrPolicyNotReady' => 'I criteri di crittografia end-to-end non sono ancora pronti, riprova più tardi',
 			'error.liveRoomTitleRequired' => 'Titolo richiesto',
 			'group.enterSameGroup' => 'Entra nella stessa chat di gruppo con gli amici vicini',
-			'group.enterTheGroup' => 'Entra nel gruppo',
-			'group.groupAlias' => 'Il mio nickname nel gruppo',
 			_ => null,
 		} ?? switch (path) {
+			'group.enterTheGroup' => 'Entra nel gruppo',
+			'group.groupAlias' => 'Il mio nickname nel gruppo',
 			'group.groupAlbum' => 'Album di gruppo',
 			'group.groupDissolve' => 'Sciogli gruppo',
 			'group.groupLeave' => 'Esci dal gruppo',
@@ -6735,10 +6739,10 @@ extension on TranslationsItIt {
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Invito ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Destinatario ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => 'Tocca un invito per accettarlo direttamente: nessun token richiesto;\ndopo l\'accettazione l\'appartenenza fa fede lato server.',
-			'organization.invitations.revokeAction' => 'Revoca',
-			'organization.invitations.acceptAction' => 'Accetta invito',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.revokeAction' => 'Revoca',
+			'organization.invitations.acceptAction' => 'Accetta invito',
 			'organization.invitations.rejectAction' => 'Rifiuta',
 			'organization.departments.title' => 'Gestione dei reparti',
 			'organization.departments.statusLine' => ({required Object status}) => 'Stato: ${status}',
@@ -7249,10 +7253,10 @@ extension on TranslationsItIt {
 			'talkRecord.fieldTitlePlaceholder' => 'Facoltativo, per ritrovarla facilmente',
 			'talkRecord.filterAll' => 'Tutte',
 			'talkRecord.filterOwned' => 'Create da me',
-			'talkRecord.filterShared' => 'Condivise con me',
-			'talkRecord.grantEditCandidateEmpty' => 'Nessun candidato autorizzabile',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterShared' => 'Condivise con me',
+			'talkRecord.grantEditCandidateEmpty' => 'Nessun candidato autorizzabile',
 			'talkRecord.grantEditCandidateSearchHint' => 'Cerca nome o account',
 			'talkRecord.grantEditCandidateSection' => 'Scegli la persona da autorizzare',
 			'talkRecord.grantEditCandidatesUnavailable' => 'L\'elenco dei candidati non è disponibile al momento; riprova più tardi.',

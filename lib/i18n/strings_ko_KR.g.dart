@@ -538,6 +538,8 @@ class _Translations$channel$ko_KR extends Translations$channel$zh_CN {
 	@override String get orderPaymentMethod => '결제 수단';
 	@override String get orderStatusCancelled => '취소됨';
 	@override String get orderStatusExpired => '만료됨';
+	@override String get paywallUnavailable => '유료 기능을 사용할 수 없습니다';
+	@override String get paywallUnavailableHint => '이 채널의 유료 콘텐츠는 아직 이용할 수 없습니다. 나중에 다시 확인해 주세요';
 	@override String get orderStatusLabel => '상태';
 	@override String get orderStatusPaid => '결제 완료';
 	@override String get orderStatusPending => '결제 대기';
@@ -4575,6 +4577,8 @@ extension on TranslationsKoKr {
 			'channel.orderPaymentMethod' => '결제 수단',
 			'channel.orderStatusCancelled' => '취소됨',
 			'channel.orderStatusExpired' => '만료됨',
+			'channel.paywallUnavailable' => '유료 기능을 사용할 수 없습니다',
+			'channel.paywallUnavailableHint' => '이 채널의 유료 콘텐츠는 아직 이용할 수 없습니다. 나중에 다시 확인해 주세요',
 			'channel.orderStatusLabel' => '상태',
 			'channel.orderStatusPaid' => '결제 완료',
 			'channel.orderStatusPending' => '결제 대기',
@@ -4676,10 +4680,10 @@ extension on TranslationsKoKr {
 			'chat.groupFileUrlInvalid' => '파일 주소가 잘못되었습니다',
 			'chat.groupFilePreview' => '파일 미리보기',
 			'chat.groupFileUnnamed' => '이름 없는 파일',
-			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}에 파일이 없습니다',
-			'chat.groupFileEmpty' => '그룹 파일이 없습니다',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}에 파일이 없습니다',
+			'chat.groupFileEmpty' => '그룹 파일이 없습니다',
 			'chat.groupFileCategoryDoc' => '문서',
 			'chat.groupFileCategoryImage' => '이미지',
 			'chat.groupFileCategoryVideo' => '동영상',
@@ -5190,10 +5194,10 @@ extension on TranslationsKoKr {
 			'common.tipConnectDesc' => '네트워크 없음',
 			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
 			'common.tipDeleteContact' => ({required Object param}) => '연락처 "${param}"을(를) 삭제하고 해당 연락처의 채팅 기록도 삭제합니다',
-			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => '기기 공간 ${param1}% 사용(${param2})',
-			'common.tipDraft' => '임시 저장',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => '기기 공간 ${param1}% 사용(${param2})',
+			'common.tipDraft' => '임시 저장',
 			'common.tipFailed' => '작업 실패!',
 			'common.tipSuccess' => '작업 성공!',
 			'common.tipTips' => '팁',
@@ -5704,10 +5708,10 @@ extension on TranslationsKoKr {
 			'common.webAudioNotSupported' => 'Web에서는 음성 메시지 재생을 지원하지 않습니다',
 			'common.e2eeKeyRecreationFailed' => ({required Object error}) => '키 생성 실패: ${error}',
 			'common.redPacket' => '복주머니',
-			'common.transfer' => '송금',
-			'common.withdraw' => '출금',
 			_ => null,
 		} ?? switch (path) {
+			'common.transfer' => '송금',
+			'common.withdraw' => '출금',
 			'common.redPacketSend' => '복주머니 보내기',
 			'common.redPacketDetail' => '복주머니 상세',
 			'common.transferSend' => '송금하기',
@@ -6218,10 +6222,10 @@ extension on TranslationsKoKr {
 			'error.e2eeErrPolicyNotReady' => '종단 간 암호화 정책이 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요',
 			'error.liveRoomTitleRequired' => '제목을 입력해주세요',
 			'group.enterSameGroup' => '주변 친구와 같은 그룹 채팅에 들어가세요',
-			'group.enterTheGroup' => '그룹 입장',
-			'group.groupAlias' => '그룹 내 내 닉네임',
 			_ => null,
 		} ?? switch (path) {
+			'group.enterTheGroup' => '그룹 입장',
+			'group.groupAlias' => '그룹 내 내 닉네임',
 			'group.groupAlbum' => '그룹 앨범',
 			'group.groupDissolve' => '그룹 해체',
 			'group.groupLeave' => '그룹 나가기',
@@ -6732,10 +6736,10 @@ extension on TranslationsKoKr {
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => '초대 ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '대상 ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => '초대를 탭하면 바로 수락할 수 있습니다(토큰 불필요).\n수락 후 멤버십은 서버 기준을 따릅니다.',
-			'organization.invitations.revokeAction' => '철회',
-			'organization.invitations.acceptAction' => '초대 수락',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.revokeAction' => '철회',
+			'organization.invitations.acceptAction' => '초대 수락',
 			'organization.invitations.rejectAction' => '거절',
 			'organization.departments.title' => '부서 관리',
 			'organization.departments.statusLine' => ({required Object status}) => '상태: ${status}',
@@ -7246,10 +7250,10 @@ extension on TranslationsKoKr {
 			'talkRecord.fieldTitlePlaceholder' => '선택 사항. 나중에 찾기 쉽습니다',
 			'talkRecord.filterAll' => '전체',
 			'talkRecord.filterOwned' => '내가 생성',
-			'talkRecord.filterShared' => '나에게 공유됨',
-			'talkRecord.grantEditCandidateEmpty' => '승인할 수 있는 후보가 없습니다',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterShared' => '나에게 공유됨',
+			'talkRecord.grantEditCandidateEmpty' => '승인할 수 있는 후보가 없습니다',
 			'talkRecord.grantEditCandidateSearchHint' => '이름 또는 계정 검색',
 			'talkRecord.grantEditCandidateSection' => '승인할 사람 선택',
 			'talkRecord.grantEditCandidatesUnavailable' => '후보 디렉터리를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.',
