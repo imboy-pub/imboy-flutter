@@ -46,6 +46,7 @@ import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/theme/default/app_colors.dart';
 import 'package:imboy/i18n/strings.g.dart';
 
+import 'enterprise_notice_payload.dart';
 import 'passport_state.dart';
 part 'passport_notifier.g.dart';
 part 'passport_history.dart';
@@ -60,9 +61,6 @@ class PassportNotifier extends _$PassportNotifier {
   final String fOprKey = "operator";
   Jverify? jverify;
   Completer<bool>? _sdkSetupCompleter;
-
-  /// SEC-10b：登录响应里的企业通知（未读、服务端已置 seen）。
-  List<Map<String, dynamic>> enterpriseNotices = const [];
 
   @override
   PassportState build() {
@@ -365,17 +363,6 @@ class PassportNotifier extends _$PassportNotifier {
     }
   }
 
-  /// 捕获登录响应里的企业通知；解析失败不阻塞登录。
-  void _captureEnterpriseNotices(Map<String, dynamic> payload) {
-    final raw = payload['enterprise_notices'];
-    enterpriseNotices = raw is List
-        ? raw
-              .whereType<Map<dynamic, dynamic>>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList(growable: false)
-        : const [];
-  }
-
   /// 处理登录结果状态（消除重复代码）
   String? _handleLoginStatus(int status) {
     if (status == 1) {
@@ -561,9 +548,7 @@ class PassportNotifier extends _$PassportNotifier {
       if (resp2.ok) {
         int status = (resp2.payload['status'] ?? 1) as int;
         if (status == 1 || status == 2) {
-          final payload = IMBoyHttpResponse.payloadAsMap(resp2.payload);
-          _captureEnterpriseNotices(payload);
-          await UserRepoLocal.to.loginAfter(account, payload);
+          await loginAfterWithNotices(account, resp2.payload);
 
           // 上报 E2EE 公钥到服务器；仅当确属换设备/重装（本地新生成密钥
           // 且账号已存在其他活跃设备）时，方法内部会置位恢复引导标记。
@@ -628,9 +613,7 @@ class PassportNotifier extends _$PassportNotifier {
       } else {
         int status = (resp2.payload['status'] ?? 1) as int;
         if (status == 1 || status == 2) {
-          final payload = IMBoyHttpResponse.payloadAsMap(resp2.payload);
-          _captureEnterpriseNotices(payload);
-          await UserRepoLocal.to.loginAfter(account, payload);
+          await loginAfterWithNotices(account, resp2.payload);
 
           // 步骤 5.5: 上报 E2EE 公钥到服务器；仅当确属换设备/重装（本地新
           // 生成密钥且账号已存在其他活跃设备）时，方法内部会置位恢复引导标记。
