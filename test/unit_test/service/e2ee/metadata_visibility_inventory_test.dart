@@ -306,7 +306,7 @@ void main() {
     final source = readLib('page/chat/chat/services/chat_network_service.dart');
     final keys = mapLiteralKeys(
       source,
-      "return <String, dynamic>{\n      'id': Xid().toString(),\n      'type': type,",
+      "final item = <String, dynamic>{\n      'id': Xid().toString(),\n      'type': type,",
     );
     expect(
       keys,

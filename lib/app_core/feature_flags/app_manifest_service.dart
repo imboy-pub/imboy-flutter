@@ -14,6 +14,7 @@ import 'feature_scope.dart';
 import 'app_feature_registry.dart';
 import 'scoped_preference_writer.dart';
 import 'journal_device_cursor_contract.dart';
+import 'journal_c2g_action_contract.dart';
 import 'journal_message_contract.dart';
 
 // W04.d：合同能力门判定（create_receipt_contract_enabled）。
@@ -78,6 +79,12 @@ class AppManifest {
   /// （Keys.offlineCursorC2c/S2c）权威不变、零行为变化。
   JournalDeviceCursorContract? get journalDeviceCursorContract =>
       JournalDeviceCursorContract.fromMap(messageContracts);
+
+  /// Group read/revoke/edit through the ordered Journal WAL
+  /// (`message_contracts.journal_c2g_actions`). Missing → the legacy action
+  /// names stay authoritative.
+  JournalC2gActionContract? get journalC2gActionContract =>
+      JournalC2gActionContract.fromMap(messageContracts);
 
   /// 群创建受理合同（`group_contracts.create_request_id`）：恰为整数 1
   /// 才启用；缺失/true/"1"/2 均不启用（J27.d/e 精度）。
@@ -211,6 +218,33 @@ class AppManifestService {
         isQuote: isQuote,
       ) ??
       candidate;
+
+  /// The WAL action name for a group action, or null to keep the legacy one.
+  /// Only a C2G frame can use the lane: the WAL partition is per group, and a
+  /// C2C frame routed to a `journal_message_*` action has no addressee.
+  static String? c2gJournalAction(
+    String legacyAction, {
+    required String type,
+  }) => type == 'C2G'
+      ? manifest?.journalC2gActionContract?.actionFor(legacyAction)
+      : null;
+
+  /// Rewrite [frame] in place for the WAL action lane; true when it switched.
+  ///
+  /// The lane is plaintext-only (`parse_frame` refuses any `e2ee`), so an
+  /// encrypted edit keeps the legacy route instead of sending ciphertext the
+  /// machine cannot judge. `e2ee` must become JSON null, not `''`: the WAL
+  /// entry tests the field's absence, an empty string still reads as present.
+  static bool applyC2gJournalAction(Map<String, dynamic> frame) {
+    final e2ee = frame['e2ee'];
+    if (e2ee is Map || (e2ee is String && e2ee.isNotEmpty)) return false;
+    final action = frame['action']?.toString() ?? '';
+    final wal = c2gJournalAction(action, type: frame['type']?.toString() ?? '');
+    if (wal == null) return false;
+    frame['action'] = wal;
+    frame['e2ee'] = null;
+    return true;
+  }
 
   static void _checkScope() {
     if (_scope == FeatureScope.key && _epoch == FeatureScope.epoch) return;

@@ -194,6 +194,8 @@ class MessageS2CService {
     'moment_updated',
     'manifest_updated',
     'schedule_invalidate',
+    'journal_action_accepted',
+    'journal_action_rejected',
   };
 
   // These server-staged actions carry no content type. Keep them pending
@@ -633,6 +635,12 @@ class MessageS2CService {
           // await+ACK 契约（P0-1 不变量）见 handleScheduleInvalidateS2C 文档
           await handleScheduleInvalidateS2C(payload: payloadMap);
           break;
+        case 'journal_action_accepted':
+          await _handleJournalActionReceipt(data, accepted: true);
+          break;
+        case 'journal_action_rejected':
+          await _handleJournalActionReceipt(data, accepted: false);
+          break;
         default:
           // Unknown control-only events retain their forward-compatible ACK.
           break;
@@ -655,6 +663,65 @@ class MessageS2CService {
   // S2C Action 处理方法
   // ============================================
 
+  /// Journal WAL 群动作回执（journal_action_accepted / _rejected）。
+  ///
+  /// 服务端用请求帧 id 组回执信封，所以这个 id 同时是出队凭据与旧 ack 的
+  /// 替代：受理后按旧 ack 形状重放一次本机投影，避免「服务端已受理、本机
+  /// 仍显示未撤回/未编辑」。`action_kind` 才是业务动作（read/revoke/edit）。
+  static Future<void> _handleJournalActionReceipt(
+    Map<String, dynamic> data, {
+    required bool accepted,
+  }) async {
+    final requestId = parseModelString(data['id']);
+    if (requestId.isEmpty) return;
+    final owner = UserRepoLocal.to;
+    final uid = owner.currentUid;
+    if (uid.isEmpty || owner.isClearingSession) return;
+    final kind = parseModelString(data['action_kind']);
+    // 可重试拒绝（transient）留在队列里等退避重试；不可重试拒绝与受理一样
+    // 出队，否则同一个注定失败的帧会被无限重发。
+    if (!accepted && data['retryable'] == true) {
+      iPrint('🟡 [journal_action] 可重试拒绝，保留重试: id=$requestId kind=$kind');
+      return;
+    }
+    AppEventBus.fire(
+      RemoveFromRetryQueueRequestedEvent(
+        messageId: requestId,
+        messageType: 'C2G',
+        reason: accepted
+            ? 'journal_action_accepted'
+            : 'journal_action_rejected',
+        ownerUid: uid,
+        sessionGeneration: owner.sessionGeneration,
+      ),
+    );
+    if (!accepted) {
+      iPrint('❌ [journal_action] 拒绝且不可重试: id=$requestId kind=$kind');
+      return;
+    }
+    final ack = switch (kind) {
+      'revoke' => C2SAction.messageRevokeAck,
+      'edit' => C2SAction.messageEditAck,
+      _ => '',
+    };
+    // 已读：游标推进在服务端，本机没有要重放的投影。
+    if (ack.isEmpty) return;
+    await MessageActions.instance.handleActionMessage(ack, {
+      'id': requestId,
+      'type': 'C2G',
+      'from': uid,
+      'to': data['to'],
+      'msg_type': 'custom',
+      'action': ack,
+      'payload': {'original_msg_id': parseModelString(data['target_msg_id'])},
+    });
+  }
+
+  @visibleForTesting
+  static Future<void> handleJournalActionReceiptForTest(
+    Map<String, dynamic> data, {
+    required bool accepted,
+  }) => _handleJournalActionReceipt(data, accepted: accepted);
   static void _handlePolicyViolation(Map<String, dynamic> payload) {
     const rotateReasons = {
       'e2ee_session_unattested',

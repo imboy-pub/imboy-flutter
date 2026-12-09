@@ -41,6 +41,7 @@ import 'package:imboy/service/group_session_service.dart';
 import 'package:imboy/page/chat/chat/services/chat_network_service.dart';
 import 'package:imboy/modules/messaging/domain/value/message_id.dart' as ddd;
 import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart';
+import 'package:imboy/app_core/feature_flags/app_manifest_service.dart';
 
 part 'message_actions_domain_mapping.dart';
 part 'message_actions_edit.dart';
@@ -582,6 +583,9 @@ class MessageActions {
         'e2ee': '',
         'payload': {'original_msg_id': messageId},
       };
+      // 声明了 journal_c2g_actions 时群撤回走 WAL 动作通道（c2gact: 序），
+      // 未声明或非 C2G 时保持 message_revoke 不变。
+      AppManifestService.applyC2gJournalAction(revokeMessage);
 
       iPrint(
         '🔄 发送撤回消息请求 (v2.0): msgId=${revokeMessage['id']}, action=message_revoke, original_msg_id=$messageId',

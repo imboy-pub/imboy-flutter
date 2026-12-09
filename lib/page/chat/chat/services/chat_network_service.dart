@@ -45,6 +45,7 @@ import 'package:imboy/store/repository/attachment_upload_task_repo_sqlite.dart';
 import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart';
 import 'package:imboy/page/conversation/conversation_provider.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/app_core/feature_flags/app_manifest_service.dart';
 
 part 'chat_network_service_group.dart';
 part 'chat_network_service_personal_history.dart';
@@ -908,6 +909,9 @@ class ChatNetworkService {
       return false;
     }
     if (!current()) return false;
+    // 群编辑走 WAL 动作通道：只有明文帧能进（机器只判决明文正文），已加密
+    // 的编辑保持 message_edit，仍由旧 PG 动作路径处理。
+    AppManifestService.applyC2gJournalAction(msg);
     final encoded = json.encode(msg);
     if (!current()) return false;
     AppEventBus.fire(
@@ -1489,7 +1493,7 @@ class ChatNetworkService {
     List<String> msgIds,
     int now,
   ) {
-    return <String, dynamic>{
+    final item = <String, dynamic>{
       'id': Xid().toString(),
       'type': type,
       'from': UserRepoLocal.to.currentUid,
@@ -1500,5 +1504,9 @@ class ChatNetworkService {
       'payload': {'msg_ids': msgIds, 'read_at': now},
       'created_at': now,
     };
+    // 服务端声明 journal_c2g_actions 时，群已读改走 WAL 动作通道（c2gact: 序）；
+    // 未声明则保持 message_read，旧服务端不认识新 action。
+    AppManifestService.applyC2gJournalAction(item);
+    return item;
   }
 }
