@@ -440,6 +440,7 @@ class MessageS2CService {
             oldMsgId: parseModelString(payloadMap['old_msg_id']),
             from: from,
             to: to,
+            peerId: payloadMap['peer_id'],
           );
           break;
         case 'c2g_del_everyone':

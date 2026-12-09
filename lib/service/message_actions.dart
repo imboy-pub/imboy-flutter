@@ -23,6 +23,7 @@ import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/service/message_retry.dart';
 import 'package:imboy/service/events/events.dart';
+import 'package:imboy/store/model/channel_decimal_id.dart';
 import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:imboy/store/repository/contact_repo_sqlite.dart';
@@ -954,20 +955,28 @@ class MessageActions {
     }
   }
 
-  /// Delete the persisted C2C row before notifying an optional chat page.
+  /// Delete a C2C row; persisted self-notices bind its scope with [peerId].
   static Future<void> handleC2CDeleteMessage({
     required String oldMsgId,
     required String from,
     required String to,
+    Object? peerId,
   }) async {
     final uid = UserRepoLocal.to.currentUid;
     if (uid != from && uid != to) {
       throw const FormatException('delete frame has no current participant');
     }
+    var peer = uid == from ? to : from;
+    if (from == to) {
+      peer = channelDecimalId(peerId) ?? '';
+      if (peer.isEmpty || peer == uid || peer != peerId) {
+        throw const FormatException('self notice requires a distinct peer ID');
+      }
+    }
     await _deleteMessageForEveryone(
       oldMsgId: oldMsgId,
       type: 'C2C',
-      peerId: uid == from ? to : from,
+      peerId: peer,
       author: from,
     );
   }
