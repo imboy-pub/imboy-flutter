@@ -902,12 +902,27 @@ class MessageRepo implements MessageRepository {
   }
 
   /// Null means visible. Other values state whether PFv3 must still verify.
-  Future<bool?> localHideRequiresPfv3(String id, {Transaction? txn}) async {
+  Future<bool?> localHideRequiresPfv3(
+    String id, {
+    Transaction? txn,
+    Map<String, dynamic>? frame,
+    String? peer,
+    String? author,
+  }) async {
     if (!LocalMessageHide.tracks(tableName)) return null;
     final owner = AccountLocalTaskOwner.capture();
     final db = txn ?? await _db.db;
     if (db == null || !await LocalMessageHide.tableExists(db)) return null;
-    return LocalMessageHide.read(db, owner.storageDigest, tableName, id);
+    return LocalMessageHide.read(
+      db,
+      owner.storageDigest,
+      tableName,
+      id,
+      peer: frame == null
+          ? peer
+          : LocalMessageHide.peerForFrame(tableName, owner.uid, frame),
+      author: frame == null ? author : frame['from']?.toString(),
+    );
   }
 
   // 根据ID删除信息

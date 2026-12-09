@@ -86,6 +86,8 @@ extension _ConversationImagePreview on ConversationNotifier {
                     owner.storageDigest,
                     table,
                     head.lastMsgId,
+                    peer: head.peerId,
+                    author: message.fromId.toString(),
                   ) !=
                   null)) {
         return null;

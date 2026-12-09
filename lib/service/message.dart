@@ -738,9 +738,7 @@ class MessageService with EventSubscriptionManager {
     final isV3 = e2ee['meta_version'] == 3;
     final sealedMetadataInvalid =
         e2eeRaw != null && e2eeRaw.toString().isNotEmpty && e2eeParsed == null;
-    final hidden = existing == null
-        ? await repo.localHideRequiresPfv3(msgId)
-        : null;
+    final hidden = await repo.localHideRequiresPfv3(msgId, frame: data);
     if (!notificationOwned()) return false;
     final legacyBurn =
         existing == null &&

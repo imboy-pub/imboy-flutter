@@ -167,7 +167,14 @@ extension OfflineGroupEdits on OfflineMessageWriter {
             )) !=
             null ||
         (await LocalMessageHide.tableExists(txn) &&
-            await LocalMessageHide.read(txn, key.owner, table, key.source) !=
+            await LocalMessageHide.read(
+                  txn,
+                  key.owner,
+                  table,
+                  key.source,
+                  peer: key.group,
+                  author: key.sender,
+                ) !=
                 null)) {
       await GroupEditVersions.discardPending(txn, key);
       return null;

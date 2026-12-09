@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:imboy/store/repository/message_repo_schema.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
@@ -53,18 +56,50 @@ abstract final class LocalMessageHide {
     return tables.isNotEmpty;
   }
 
+  // Legacy local hides retain their bare table key. Encode a distinct tuple for
+  // scoped deletes in the same SQLite index. FOR_ME covers any source author.
+  static String _key(String table, String? peer, String? author) =>
+      peer == null || peer.isEmpty ? table : jsonEncode([table, peer, ?author]);
+
+  static String? peerForFrame(
+    String table,
+    String ownerUid,
+    Map<String, dynamic> frame,
+  ) {
+    final from = parseModelString(frame['from']);
+    final to = parseModelString(frame['to']);
+    if (table == _c2c) {
+      if (from == ownerUid) return to;
+      return to == ownerUid ? from : null;
+    }
+    if (table != MessageRepoSchema.c2gTable) return null;
+    if (to.isNotEmpty) return to;
+    final payload = parseModelJsonMap(frame['payload']);
+    return parseModelString(payload?['group_id'] ?? payload?['groupId']);
+  }
+
   /// Null means visible. True means a hidden row still requires PFv3 validation.
   static Future<bool?> read(
     DatabaseExecutor db,
     String ownerDigest,
     String messageTable,
-    String id,
-  ) async {
+    String id, {
+    String? peer,
+    String? author,
+  }) async {
     final rows = await db.query(
       _table,
       columns: ['requires_pfv3'],
-      where: 'owner_digest = ? AND message_table = ? AND message_id = ?',
-      whereArgs: [ownerDigest, messageTable, id],
+      where:
+          'owner_digest = ? AND message_table IN (?, ?, ?) AND message_id = ?',
+      whereArgs: [
+        ownerDigest,
+        messageTable,
+        _key(messageTable, peer, null),
+        _key(messageTable, peer, author),
+        id,
+      ],
+      orderBy: 'requires_pfv3 DESC',
       limit: 1,
     );
     return rows.isEmpty ? null : rows.single['requires_pfv3'] == 1;
@@ -76,6 +111,8 @@ abstract final class LocalMessageHide {
     String messageTable,
     String id, {
     required bool requiresPfv3,
+    String? peer,
+    String? author,
   }) async {
     await txn.execute(
       'CREATE TABLE IF NOT EXISTS $_table ('
@@ -85,7 +122,7 @@ abstract final class LocalMessageHide {
     );
     await txn.insert(_table, {
       'owner_digest': ownerDigest,
-      'message_table': messageTable,
+      'message_table': _key(messageTable, peer, author),
       'message_id': id,
       'requires_pfv3': requiresPfv3 ? 1 : 0,
     }, conflictAlgorithm: ConflictAlgorithm.ignore);

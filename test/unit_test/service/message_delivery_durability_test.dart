@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_chat_core/flutter_chat_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -255,7 +256,10 @@ void main() {
           'action': type == 'C2C' ? 'c2c_del_everyone' : 'c2g_del_everyone',
           'from': 200,
           'to': 100,
-          'payload': {'old_msg_id': id, if (type == 'C2G') 'to': 300},
+          'payload': {
+            'old_msg_id': id,
+            if (type == 'C2G') 'to': 300 else 'peer_id': '100',
+          },
         };
         await MessageS2CService.switchS2C(frame, propagateErrors: true);
         await pumpEventQueue();
@@ -302,6 +306,430 @@ void main() {
       });
     }
   }
+
+  for (final action in [
+    'c2c_del_everyone',
+    'c2g_del_everyone',
+    'c2g_del_for_me',
+  ]) {
+    test(
+      '$action re-ACKs a committed delete after losing the first ACK',
+      () async {
+        final kind = action.startsWith('c2c') ? 'C2C' : 'C2G';
+        final personal = action == 'c2g_del_for_me';
+        final repo = repoFor(kind);
+        final originalId = 'original-$action';
+        final receiptId = 'receipt-$action';
+        await ConversationRepo().insert(conversation(kind));
+        await insert(repo, originalId, type: kind);
+        await insert(repo, '$originalId-sibling', type: kind);
+
+        final frame = <String, dynamic>{
+          'id': receiptId,
+          'type': 'S2C',
+          'action': action.toUpperCase(),
+          'from': personal ? '100' : '200',
+          'to': personal ? '300' : '100',
+          'payload': {
+            'old_msg_id': originalId,
+            if (kind == 'C2G' && !personal) 'to': '300',
+          },
+        };
+        final events = <ChatExtendEvent>[];
+        final updates = AppEventBus.on<ChatExtendEvent>().listen(events.add);
+        addTearDown(updates.cancel);
+        final acks = <String>[];
+        final transport = AppEventBus.on<WebSocketMessageSendRequestEvent>()
+            .where((e) => e.messageId == receiptId)
+            .listen((e) => acks.add(e.message));
+        addTearDown(transport.cancel);
+
+        // Local persistence succeeds while the disconnected transport drops the ACK.
+        // Install the socket-state listener before firing the synthetic disconnect.
+        AckManager.to;
+        AppEventBus.fire(
+          const WebSocketStatusChangedEvent(status: 'disconnected'),
+        );
+        await pumpEventQueue();
+        await MessageS2CService.switchS2C(frame, propagateErrors: true);
+        await pumpEventQueue();
+        expect(await repo.find(originalId), isNull);
+        expect(acks, isEmpty);
+
+        AppEventBus.fire(
+          const WebSocketStatusChangedEvent(status: 'connected'),
+        );
+        await pumpEventQueue();
+        await MessageS2CService.switchS2C(frame, propagateErrors: true);
+        await pumpEventQueue();
+        expect(acks, ['CLIENT_ACK,S2C,$receiptId,${init.deviceId}']);
+        expect(events.where((e) => e.type == 'delete_msg'), hasLength(1));
+        expect(await repo.find(originalId), isNull);
+        expect(await repo.find('$originalId-sibling'), isNotNull);
+      },
+    );
+  }
+
+  for (final (action, actorDevice) in [
+    ('C2C_DEL_EVERYONE', false),
+    ('C2G_DEL_EVERYONE', false),
+    ('C2G_DEL_FOR_ME', false),
+    ('C2C_DEL_EVERYONE', true),
+    ('C2G_DEL_EVERYONE', true),
+  ]) {
+    test(
+      '$action ${actorDevice ? 'actor device ' : ''}precedes the original, survives SQLite reopen and preserves another peer',
+      () async {
+        final folder = await Directory.systemTemp.createTemp('s2c-delete-');
+        final path = '${folder.path}/device.sqlite';
+        final type = action.startsWith('C2C') ? 'C2C' : 'C2G';
+        final group = type == 'C2G';
+        final id = 'arrives-late-$action-$actorDevice';
+        Database disk = await openFixtureDatabaseAtVersion(
+          version: kInventoryCurrentDbVersion,
+          path: path,
+        );
+        final repo = repoFor(type);
+        try {
+          SqliteService.setDbForTest(disk);
+          await MessageS2CService.switchS2C({
+            'id': 'early-$id',
+            'type': 'S2C',
+            'action': action,
+            'from': action.endsWith('FOR_ME') || actorDevice ? '100' : '200',
+            'to': '100',
+            'payload': {
+              'old_msg_id': id,
+              if (group)
+                'gid': '300'
+              else
+                'peer_id': actorDevice ? '200' : '100',
+            },
+          }, propagateErrors: true);
+          await repo.waitForFtsReindexForTest();
+          SqliteService.setDbForTest(null);
+          await disk.close();
+          disk = await databaseFactory.openDatabase(
+            path,
+            options: OpenDatabaseOptions(singleInstance: false),
+          );
+          SqliteService.setDbForTest(disk);
+          SqliteService.to.clearQueryCache();
+          final original = <String, dynamic>{
+            'id': id,
+            'type': type,
+            'from': actorDevice ? '100' : '200',
+            'to': group ? '300' : (actorDevice ? '200' : '100'),
+            'created_at': 1700000000000,
+            'msg_type': 'text',
+            'payload': {'content': 'late'},
+          };
+          final differentAuthor = group
+              ? {...original, 'from': '201'}
+              : {...original, 'from': original['to'], 'to': original['from']};
+          expect(
+            await repo.localHideRequiresPfv3(id, frame: differentAuthor),
+            action.endsWith('FOR_ME') ? isFalse : isNull,
+          );
+          // Both public ingress paths consume the old delivery without a new chat row.
+          expect(await service.persistInboundMessage(Map.of(original)), isTrue);
+          await service.processMessage(type, Map.of(original));
+          expect(await repo.find(id), isNull);
+          expect(await repo.batchInsertOfflineMessages([original]), [id]);
+          expect(await repo.find(id), isNull);
+          final other = {
+            ...original,
+            if (group)
+              'to': '301'
+            else if (actorDevice)
+              'to': '201'
+            else
+              'from': '201',
+          };
+          expect(await repo.batchInsertOfflineMessages([other]), [id]);
+          final visible = await repo.find(id);
+          expect(visible?.fromId, other['from']);
+          expect(visible?.toId, other['to']);
+          final sibling = {...original, 'id': '$id-sibling'};
+          expect(await repo.batchInsertOfflineMessages([sibling]), [
+            sibling['id'],
+          ]);
+          expect(await repo.find('$id-sibling'), isNotNull);
+        } finally {
+          await repo.waitForFtsReindexForTest();
+          SqliteService.setDbForTest(database);
+          SqliteService.to.clearQueryCache();
+          if (disk.isOpen) await disk.close();
+          await folder.delete(recursive: true);
+        }
+      },
+    );
+  }
+
+  for (final stored in [true, false]) {
+    test(
+      'actor C2C ${stored ? 'stored notice' : 'legacy echo'} deletes only its bound peer',
+      () async {
+        final repo = repoFor('C2C');
+        final id = 'actor-original-$stored';
+        final receipt = 'actor-delete-$stored';
+        await insert(repo, id, outgoing: true);
+        await insert(repo, '$id-sibling', outgoing: true);
+        final acks = <String>[];
+        final sub = AppEventBus.on<WebSocketMessageSendRequestEvent>()
+            .where((e) => e.messageId == receipt)
+            .listen((e) => acks.add(e.message));
+        addTearDown(sub.cancel);
+        AckManager.to;
+        AppEventBus.fire(
+          const WebSocketStatusChangedEvent(status: 'connected'),
+        );
+        await pumpEventQueue();
+        await MessageS2CService.switchS2C({
+          'id': receipt,
+          'type': 'S2C',
+          'action': 'C2C_DEL_EVERYONE',
+          'from': '100',
+          'to': stored ? '100' : '200',
+          'payload': {'old_msg_id': id, if (stored) 'peer_id': '200'},
+        }, propagateErrors: true);
+        await pumpEventQueue();
+        expect(acks, ['CLIENT_ACK,S2C,$receipt,${init.deviceId}']);
+        expect(await repo.find(id), isNull);
+        expect(await repo.find('$id-sibling'), isNotNull);
+        final original = <String, dynamic>{
+          'id': id,
+          'type': 'C2C',
+          'from': '100',
+          'to': '200',
+          'created_at': 1700000000000,
+          'msg_type': 'text',
+          'payload': {'content': 'original'},
+        };
+        expect(await repo.localHideRequiresPfv3(id, frame: original), isFalse);
+        expect(await repo.batchInsertOfflineMessages([original]), [id]);
+        expect(await repo.find(id), isNull);
+        final other = {...original, 'to': '201'};
+        expect(await repo.localHideRequiresPfv3(id, frame: other), isNull);
+        expect(await repo.batchInsertOfflineMessages([other]), [id]);
+        expect((await repo.find(id))?.toId, '201');
+      },
+    );
+  }
+
+  test('actor C2C self-notices reject missing, invalid or mismatched peer scopes without ACK', () async {
+    final repo = repoFor('C2C');
+    const id = 'actor-invalid-peer';
+    await insert(repo, id, outgoing: true);
+    final acks = <String?>[];
+    final sub = AppEventBus.on<WebSocketMessageSendRequestEvent>()
+        .where((e) => e.messageId?.startsWith('invalid-peer-') == true)
+        .listen((e) => acks.add(e.messageId));
+    addTearDown(sub.cancel);
+    AckManager.to;
+    AppEventBus.fire(const WebSocketStatusChangedEvent(status: 'connected'));
+    await pumpEventQueue();
+    final peers = <Object?>[
+      null,
+      '',
+      '0',
+      '100',
+      '-200',
+      '0200',
+      '+200',
+      ' 200',
+      '200.0',
+      200,
+      <String, dynamic>{},
+      '9223372036854775808',
+      '201',
+    ];
+    final frames = [
+      for (var i = 0; i < peers.length; i++)
+        <String, dynamic>{
+          'id': 'invalid-peer-$i',
+          'type': 'S2C',
+          'action': 'C2C_DEL_EVERYONE',
+          'from': '100',
+          'to': '100',
+          'payload': {
+            'old_msg_id': id,
+            if (peers[i] != null) 'peer_id': peers[i],
+          },
+        },
+    ];
+    for (final frame in frames) {
+      await expectLater(
+        MessageS2CService.switchS2C(frame, propagateErrors: true),
+        throwsFormatException,
+      );
+    }
+    expect(
+      await repo.batchInsertOfflineMessages(
+        frames,
+        onS2CMessage: (frame) =>
+            MessageS2CService.switchS2C(frame, propagateErrors: true),
+      ),
+      isEmpty,
+    );
+    await pumpEventQueue();
+    expect(acks, isEmpty);
+    expect(await repo.find(id), isNotNull);
+    expect(
+      await repo.localHideRequiresPfv3(id, frame: {'from': '100', 'to': '200'}),
+      isNull,
+    );
+  });
+
+  test(
+    'personal stored group notice uses the bound group from its payload',
+    () async {
+      const id = 'stored-personal-group-delete';
+      final repo = repoFor('C2G');
+      await insert(repo, id, type: 'C2G');
+      final transport = <String>[];
+      final ackSub = AppEventBus.on<WebSocketMessageSendRequestEvent>()
+          .where((e) => e.messageId == id)
+          .listen((e) => transport.add(e.message));
+      addTearDown(ackSub.cancel);
+      AckManager.to;
+      AppEventBus.fire(const WebSocketStatusChangedEvent(status: 'connected'));
+      await pumpEventQueue();
+      final stored = {
+        'id': id,
+        'type': 'S2C',
+        'action': 'C2G_DEL_FOR_ME',
+        'from': '100',
+        'to': '100',
+      };
+      for (final invalid in [
+        {'old_msg_id': id},
+        {'old_msg_id': id, 'gid': '300', 'to': '401'},
+      ]) {
+        await expectLater(
+          MessageS2CService.switchS2C({
+            ...stored,
+            'payload': invalid,
+          }, propagateErrors: true),
+          throwsFormatException,
+        );
+      }
+      await pumpEventQueue();
+      expect(transport, isEmpty);
+      expect(await repo.find(id), isNotNull);
+
+      final applied = await repo.batchInsertOfflineMessages(
+        [
+          {
+            ...stored,
+            'payload': {'old_msg_id': id, 'gid': '300', 'to': '300'},
+          },
+        ],
+        onS2CMessage: (frame) =>
+            MessageS2CService.switchS2C(frame, propagateErrors: true),
+      );
+      expect(applied, [id]);
+      expect(await repo.find(id), isNull);
+    },
+  );
+
+  test('five unhandled durable actions with empty msg_type remain pending on both transports', () async {
+    final repo = repoFor('C2C');
+    const actions = [
+      'channel_admin_added',
+      'channel_admin_removed',
+      'channel_admin_role_updated',
+      'moment_at',
+      'schedule_remind',
+    ];
+    final frames = [
+      for (final action in [...actions, 'compatible_control'])
+        <String, dynamic>{
+          'id': 'pending-$action',
+          'type': 'S2C',
+          'action': action,
+          'msg_type': '',
+          'from': '0',
+          'to': '100',
+          'payload': <String, dynamic>{},
+        },
+    ];
+    final ws = <String?>[];
+    final sub = AppEventBus.on<WebSocketMessageSendRequestEvent>()
+        .where((e) => e.messageId?.startsWith('pending-') == true)
+        .listen((e) => ws.add(e.messageId));
+    addTearDown(sub.cancel);
+    AckManager.to;
+    AppEventBus.fire(const WebSocketStatusChangedEvent(status: 'connected'));
+    await pumpEventQueue();
+    for (final frame in frames) {
+      await MessageS2CService.switchS2C(frame);
+      await MessageS2CService.switchS2C(frame);
+    }
+    await pumpEventQueue();
+    expect(ws, ['pending-compatible_control', 'pending-compatible_control']);
+    final http = await repo.batchInsertOfflineMessages(
+      frames,
+      onS2CMessage: (frame) =>
+          MessageS2CService.switchS2C(frame, propagateErrors: true),
+    );
+    expect(http, ['pending-compatible_control']);
+  });
+
+  test(
+    'offline batch keeps unknown content pending and ACKs compatible controls',
+    () async {
+      final repo = repoFor('C2C');
+      final ids = await repo.batchInsertOfflineMessages(
+        [
+          for (final hasContent in [true, false])
+            <String, dynamic>{
+              'id': 'unknown-$hasContent',
+              'type': 'S2C',
+              'action': 'future_action',
+              'from': '200',
+              'to': '100',
+              if (hasContent) 'msg_type': 'forward',
+              'payload': <String, dynamic>{},
+            },
+        ],
+        onS2CMessage: (data) =>
+            MessageS2CService.switchS2C(data, propagateErrors: true),
+      );
+      expect(ids, ['unknown-false']);
+    },
+  );
+
+  test(
+    'personal group deletion rejects a different account before ACK',
+    () async {
+      final repo = repoFor('C2G');
+      const id = 'private-group-delete-other-account';
+      await insert(repo, id, type: 'C2G');
+      final acks = <String>[];
+      final transport = AppEventBus.on<WebSocketMessageSendRequestEvent>()
+          .where((e) => e.messageId == id)
+          .listen((e) => acks.add(e.message));
+      addTearDown(transport.cancel);
+      AckManager.to;
+      AppEventBus.fire(const WebSocketStatusChangedEvent(status: 'connected'));
+      await pumpEventQueue();
+      await expectLater(
+        MessageS2CService.switchS2C({
+          'id': id,
+          'type': 'S2C',
+          'action': 'C2G_DEL_FOR_ME',
+          'from': '200',
+          'to': '300',
+          'payload': {'old_msg_id': id},
+        }, propagateErrors: true),
+        throwsStateError,
+      );
+      await pumpEventQueue();
+      expect(await repo.find(id), isNotNull);
+      expect(acks, isEmpty);
+    },
+  );
 
   test(
     'delete failure rolls back and emits no successful deletion or ACK',
