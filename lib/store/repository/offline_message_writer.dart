@@ -232,6 +232,12 @@ class OfflineMessageWriter {
                     ownerDigest,
                     tableName,
                     msgId,
+                    peer: LocalMessageHide.peerForFrame(
+                      tableName,
+                      ownerUid,
+                      msgData,
+                    ),
+                    author: msgData['from']?.toString(),
                   )
                 : null;
             if (hidden == null && legacyBurnIds.contains(msgId)) {

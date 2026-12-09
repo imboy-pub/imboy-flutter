@@ -28,6 +28,7 @@ import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:imboy/store/repository/contact_repo_sqlite.dart';
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
 import 'package:imboy/store/repository/group_edit_versions.dart';
+import 'package:imboy/store/repository/local_message_hide.dart';
 import 'package:imboy/store/repository/group_revoke_facts.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
@@ -967,6 +968,7 @@ class MessageActions {
       oldMsgId: oldMsgId,
       type: 'C2C',
       peerId: uid == from ? to : from,
+      author: from,
     );
   }
 
@@ -974,16 +976,19 @@ class MessageActions {
   static Future<void> handleC2GDeleteMessage({
     required String oldMsgId,
     required String groupId,
+    String? author,
   }) => _deleteMessageForEveryone(
     oldMsgId: oldMsgId,
     type: 'C2G',
     peerId: groupId,
+    author: author,
   );
 
   static Future<void> _deleteMessageForEveryone({
     required String oldMsgId,
     required String type,
     required String peerId,
+    required String? author,
   }) async {
     if (oldMsgId.isEmpty || peerId.isEmpty) {
       throw const FormatException('delete frame requires message and peer');
@@ -991,9 +996,10 @@ class MessageActions {
     final session = UserRepoLocal.to;
     final uid = session.currentUid;
     final generation = session.sessionGeneration;
+    final owner = AccountLocalTaskOwner.capture(uid: uid);
     void requireCurrent() {
       if (uid.isEmpty ||
-          session.currentUid != uid ||
+          AccountLocalTaskOwner.capture() != owner ||
           !session.isCurrentSession(generation) ||
           session.isAuthTransitioning) {
         throw StateError('delete action session changed');
@@ -1016,13 +1022,25 @@ class MessageActions {
         final originalPeer = type == 'C2G' || original.fromId.toString() == uid
             ? original.toId.toString()
             : original.fromId.toString();
-        if (originalPeer != peerId) {
+        if (originalPeer != peerId ||
+            (author != null && original.fromId.toString() != author) ||
+            (type == 'C2C' && original.fromId != uid && original.toId != uid)) {
           throw const FormatException('delete frame conversation mismatch');
         }
         final removed = await repo.delete(oldMsgId, txn: txn);
         requireCurrent();
         if (removed != 1) throw StateError('delete target not removed');
       }
+      await LocalMessageHide.record(
+        txn,
+        owner.storageDigest,
+        repo.tableName,
+        oldMsgId,
+        peer: peerId,
+        author: author,
+        requiresPfv3: original?.e2ee?['meta_version'] == 3,
+      );
+      requireCurrent();
       if (conversation != null && conversation.lastMsgId == oldMsgId) {
         final previous = await txn.query(
           repo.tableName,

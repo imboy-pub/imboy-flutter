@@ -119,7 +119,11 @@ Future<void> _recoverMissingRevoke(
     return;
   }
 
-  final hidden = await repo.localHideRequiresPfv3(messageId);
+  final hidden = await repo.localHideRequiresPfv3(
+    messageId,
+    peer: peer,
+    author: sender,
+  );
   requireCurrent();
   if (hidden == null) throw StateError('Missing revoke recovery terminal');
   if (group) {

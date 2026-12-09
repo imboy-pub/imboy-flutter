@@ -193,14 +193,25 @@ class MessageS2CService {
     'manifest_updated',
   };
 
-  /// FL-02：未知且携带内容 msg_type 的 S2C 帧 = 关键事件，不确认。
+  // These server-staged actions carry no content type. Keep them pending
+  // until a durable domain handler can apply them on this client.
+  static const _unhandledDurableActions = {
+    'channel_admin_added',
+    'channel_admin_removed',
+    'channel_admin_role_updated',
+    'moment_at',
+    'schedule_remind',
+  };
+
+  /// Retain an unhandled durable notification or an unknown content frame.
   @visibleForTesting
   static bool isUnackedUnknownS2C(
     String actionLower,
     Map<String, dynamic> data,
   ) =>
       !knownS2CActions.contains(actionLower) &&
-      MessageActions.isContentMsgType(data['msg_type']?.toString() ?? '');
+      (_unhandledDurableActions.contains(actionLower) ||
+          MessageActions.isContentMsgType(data['msg_type']?.toString() ?? ''));
 
   /// FL-02 测试钩子：清空 S2C 去重层静态状态（用例间隔离）。
   @visibleForTesting
@@ -257,6 +268,12 @@ class MessageS2CService {
     AckManager.to.sendAckDirect('S2C', msgId);
   }
 
+  static const _deleteActions = {
+    'c2c_del_everyone',
+    'c2g_del_everyone',
+    'c2g_del_for_me',
+  };
+
   /// 处理 S2C 消息（WebSocket API v2.0 格式）
   ///
   /// v2.0 格式：
@@ -282,20 +299,26 @@ class MessageS2CService {
     // Capture before the first await: an old frame must never acquire a new
     // account, login generation or endpoint while resolving its local plan.
     final action = (data['action'] ?? '').toString().toLowerCase();
-    final readOwner = action == 'message_read_sync'
+    // Offline replay adds a REST receipt on successful return. An unsupported
+    // content event must stay pending on both the socket and the HTTP path.
+    if (isUnackedUnknownS2C(action, data)) {
+      if (propagateErrors) {
+        throw UnsupportedError('unhandled durable S2C action');
+      }
+      return;
+    }
+    final readOwner =
+        action == 'message_read_sync' || _deleteActions.contains(action)
         ? AccountPreferences.capture()
         : null;
+    final from = parseModelString(data['from']);
+    final to = parseModelString(data['to']);
     final key = _readFrameKey(
       readOwner,
-      buildS2CDedupKey(
-        data,
-        (data['action'] ?? '').toString().toLowerCase(),
-        (data['from'] ?? '').toString(),
-        (data['to'] ?? '').toString(),
-      ),
+      buildS2CDedupKey(data, action, from, to),
     );
     final pending = _pendingS2CFrames[key];
-    final processing = pending ?? _processS2C(data, readOwner);
+    final processing = pending ?? _processS2C(data, readOwner, key);
     if (pending == null) _pendingS2CFrames[key] = processing;
     try {
       // 正在处理的副本共享结果；成功去重与 ACK 只能发生在处理完成后。
@@ -326,6 +349,7 @@ class MessageS2CService {
   static Future<void> _processS2C(
     Map<String, dynamic> data,
     AccountPreferences? readOwner,
+    String dedupKey,
   ) async {
     // 安全日志：只输出消息类型，不输出完整数据
     final msgId = parseModelString(data['id']);
@@ -336,10 +360,16 @@ class MessageS2CService {
     int? reservedAt;
 
     try {
-      if (readOwner != null) _requireReadOwner(readOwner, data['to']);
-      // v2.0: 从顶层读取 action 字段（不再兼容旧格式）
-      final rawPayload = data['payload'];
       final action = data['action']?.toString() ?? '';
+      final actionLower = action.toLowerCase();
+      final personal = actionLower == 'c2g_del_for_me';
+      final deleting = _deleteActions.contains(actionLower);
+      if (deleting && from.isEmpty) throw StateError('missing delete actor');
+      final frameOwner = personal || (deleting && from == readOwner?.owner.uid)
+          ? from
+          : data['to'];
+      if (readOwner != null) _requireReadOwner(readOwner, frameOwner);
+      final rawPayload = data['payload'];
       final payloadMap =
           rawPayload is String &&
               (action.startsWith('channel_') ||
@@ -361,6 +391,10 @@ class MessageS2CService {
                 as Map<String, dynamic>
           : parseModelJsonMap(rawPayload) ?? <String, dynamic>{};
 
+      final personalGroup = personal
+          ? _deleteGroupId(payloadMap, from == to ? null : to)
+          : null;
+
       // v2.0: action 必须在顶层，不存在则报错
       if (action.isEmpty) {
         return;
@@ -376,11 +410,6 @@ class MessageS2CService {
       }
 
       // 【S2C 去重层】在 switch 之前用帧 id 做单点去重，杜绝重复投递导致的重复执行。
-      final actionLower = action.toLowerCase();
-      final dedupKey = _readFrameKey(
-        readOwner,
-        buildS2CDedupKey(data, actionLower, from.toString(), to.toString()),
-      );
       final isPullOffline = actionLower == 'pull_offline_msg';
       final ttl = isPullOffline ? s2cPullOfflineTtlMs : s2cDedupTtlMs;
       final now = DateTime.now().millisecondsSinceEpoch;
@@ -388,13 +417,7 @@ class MessageS2CService {
       final lastSeen = _processedS2CIds[dedupKey];
       if (lastSeen != null && now - lastSeen < ttl) {
         iPrint('🟡 [S2C dedup] 重复 S2C 已处理，跳过 action=$action key=$dedupKey');
-        // 重复也必须 ACK，否则服务端在重发窗口内继续重投；
-        // FL-02：未知且携带内容 msg_type 的关键帧除外——重投同样不确认，
-        // 保留 pending 直至客户端版本可处理或服务端修复。
-        _sendS2CAck(
-          msgId.toString(),
-          autoAck && !isUnackedUnknownS2C(actionLower, data),
-        );
+        _sendS2CAck(msgId.toString(), autoAck);
         return;
       }
       _processedS2CIds[dedupKey] = now;
@@ -413,13 +436,22 @@ class MessageS2CService {
           await _handleC2CRevoke(data, payloadMap, from, to);
           break;
         case 'c2c_del_everyone':
-          await _handleC2CDelEveryone(data, payloadMap, from, to);
+          await MessageActions.handleC2CDeleteMessage(
+            oldMsgId: parseModelString(payloadMap['old_msg_id']),
+            from: from,
+            to: to,
+          );
           break;
         case 'c2g_del_everyone':
-          await _handleC2GDelEveryone(data, payloadMap);
-          break;
         case 'c2g_del_for_me':
-          // 暂不处理
+          final echoGroup = from == readOwner?.owner.uid && from != to
+              ? to
+              : null;
+          await MessageActions.handleC2GDeleteMessage(
+            oldMsgId: parseModelString(payloadMap['old_msg_id']),
+            groupId: personalGroup ?? _deleteGroupId(payloadMap, echoGroup),
+            author: personal ? null : from,
+          );
           break;
         case 'group_member_join':
           // P0-B B4：成员集合变化，下次发送 rotate 群会话
@@ -594,21 +626,12 @@ class MessageS2CService {
           await RuntimeFeatureRecovery.refreshNow();
           break;
         default:
-          // FL-02（LOCAL:04）：未知关键 S2C（携带内容 msg_type）不确认——
-          // 保留服务端 pending 重投/离线补拉恢复路径，不静默丢关键事件；
-          // 纯控制型未知 action 维持向前兼容「忽略并回 ACK」既定设计。
-          if (isUnackedUnknownS2C(actionLower, data)) {
-            autoAck = false;
-            iPrint(
-              '🚫 [FL-02] 未知关键 S2C 不确认（保留服务端待重投）: '
-              'action=$action, msg_type=${data['msg_type']}, msgId=$msgId',
-            );
-          }
+          // Unknown control-only events retain their forward-compatible ACK.
           break;
       }
 
       // A completed old-generation frame must not ACK on a new session.
-      if (readOwner != null) _requireReadOwner(readOwner, data['to']);
+      if (readOwner != null) _requireReadOwner(readOwner, frameOwner);
       // 确认消息
       _sendS2CAck(msgId.toString(), autoAck);
     } on Object catch (e, s) {
@@ -775,44 +798,19 @@ class MessageS2CService {
     }
   }
 
-  /// 处理 C2C 消息删除（双方）
-  ///
-  /// Action: c2c_del_everyone
-  /// 触发时机：对端删除了一条消息（双方都删除）
-  /// 处理逻辑：使用公共辅助类处理删除，触发UI更新
-  static Future<void> _handleC2CDelEveryone(
-    Map<String, dynamic> data,
+  // Stored notices target a user. Synchronous echoes target the group.
+  // Reject missing or contradictory group aliases.
+  static String _deleteGroupId(
     Map<String, dynamic> payload,
-    String from,
-    String to,
-  ) async {
-    final oldMsgId = parseModelString(payload['old_msg_id']);
-
-    // 使用公共辅助类处理删除（消除代码重复）
-    await MessageActions.handleC2CDeleteMessage(
-      oldMsgId: oldMsgId,
-      from: from,
-      to: to,
-    );
-  }
-
-  /// 处理 C2G 消息删除（所有人）
-  ///
-  /// Action: c2g_del_everyone
-  /// 触发时机：群组消息被删除（所有人可见）
-  /// 处理逻辑：使用公共辅助类处理删除，触发UI更新
-  static Future<void> _handleC2GDelEveryone(
-    Map<String, dynamic> data,
-    Map<String, dynamic> payload,
-  ) async {
-    final oldMsgId = parseModelString(payload['old_msg_id']);
-    final groupId = parseModelString(payload['to']);
-
-    // 使用公共辅助类处理删除（消除代码重复）
-    await MessageActions.handleC2GDeleteMessage(
-      oldMsgId: oldMsgId,
-      groupId: groupId,
-    );
+    String? echoGroup,
+  ) {
+    final group = payload['gid'] ?? payload['to'] ?? echoGroup;
+    validateGroupResourceId({
+      'gid': group,
+      'group_id': payload['to'],
+      'id': echoGroup,
+    });
+    return channelDecimalId(group)!;
   }
 
   /// 处理群组成员加入

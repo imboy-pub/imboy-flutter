@@ -122,7 +122,11 @@ Future<bool> _processMessageInBackground(
       ConversationModel savedConv,
       bool isNewRow,
     ) = await service._conversationRepo.runInTransaction((txn) async {
-      final hidden = await repo.localHideRequiresPfv3(msgId, txn: txn);
+      final hidden = await repo.localHideRequiresPfv3(
+        msgId,
+        txn: txn,
+        frame: data,
+      );
       if (hidden != null) {
         if ((hidden || tempMsg.e2ee?['meta_version'] == 3) &&
             !protectedHistorySource) {
@@ -261,7 +265,7 @@ Future<bool> _processMessageInBackground(
     Future<bool> mayPublish() async {
       if (!ownsNotification()) return false;
       if (chatType != 'C2C' && chatType != 'C2G') return true;
-      if (await repo.localHideRequiresPfv3(msgId) != null ||
+      if (await repo.localHideRequiresPfv3(msgId, frame: data) != null ||
           await _groupRevokeFact(msg, notificationOwner)) {
         return false;
       }

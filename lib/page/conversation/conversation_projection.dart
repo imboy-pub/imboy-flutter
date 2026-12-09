@@ -72,6 +72,8 @@ extension ConversationProjection on ConversationNotifier {
               owner.storageDigest,
               table,
               incomingId,
+              peer: existing.peerId,
+              author: lastMsg['from']?.toString(),
             ) !=
             null) {
       return null;
