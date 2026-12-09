@@ -150,6 +150,123 @@ def workflow_errors(root: Path) -> list[str]:
         )
         if "check_governance_assurance.py" not in commands:
             errors.append("governance-assurance job does not invoke the authoritative checker")
+    errors.extend(gitcode_workflow_errors(root))
+    return errors
+
+
+
+def normalize_pr_event(payload: dict) -> dict | None:
+    """Normalize documented GitHub and AtomGit/GitCode PR/MR event payloads."""
+    if not isinstance(payload, dict):
+        return None
+    pr = payload.get("pull_request")
+    if isinstance(pr, dict):
+        labels, body = pr.get("labels"), pr.get("body")
+    else:
+        attrs = payload.get("object_attributes")
+        if not isinstance(attrs, dict):
+            return None
+        labels, body = payload.get("labels"), attrs.get("description")
+    if not isinstance(labels, list) or not isinstance(body, str):
+        return None
+    normalized = []
+    for item in labels:
+        if isinstance(item, str) and item.strip():
+            normalized.append({"name": item.strip()})
+        elif isinstance(item, dict):
+            name = item.get("name") or item.get("title")
+            if isinstance(name, str) and name.strip():
+                normalized.append({"name": name.strip()})
+    return {"pull_request": {"labels": normalized, "body": body}}
+
+
+def event_revisions(payload: dict) -> tuple[str, str]:
+    """Read immutable PR base/head SHAs from documented AtomGit event payloads."""
+    pr = payload.get("pull_request") if isinstance(payload, dict) else None
+    if isinstance(pr, dict):
+        base = pr.get("base") if isinstance(pr.get("base"), dict) else {}
+        head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+        return str(base.get("sha") or ""), str(head.get("sha") or "")
+    attrs = payload.get("object_attributes") if isinstance(payload, dict) else None
+    if isinstance(attrs, dict):
+        base_obj = attrs.get("target_branch_commit")
+        head_obj = attrs.get("last_commit")
+        base = payload.get("git_target_branch_commit_no") or (
+            base_obj.get("id") if isinstance(base_obj, dict) else ""
+        )
+        head = payload.get("git_commit_no") or (
+            head_obj.get("id") if isinstance(head_obj, dict) else ""
+        )
+        return str(base or ""), str(head or "")
+    return "", ""
+
+
+def gitcode_workflow_errors(root: Path) -> list[str]:
+    """Require the GitCode analyzer and GOV-V2 jobs to remain wired and fail-closed."""
+    file = root / ".gitcode/workflows/quality.yml"
+    if not file.is_file():
+        return ["BLOCKED: GitCode quality workflow missing"]
+    try:
+        workflow = yaml.safe_load(file.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        return [f"BLOCKED: GitCode quality workflow invalid: {exc}"]
+    jobs = workflow.get("jobs") if isinstance(workflow, dict) else None
+    if not isinstance(jobs, dict):
+        return ["BLOCKED: GitCode quality workflow has no jobs mapping"]
+    errors: list[str] = []
+    # PyYAML's YAML 1.1 parser resolves the unquoted key "on" as True.
+    triggers = workflow.get("on", workflow.get(True))
+    pr = triggers.get("pull_request") if isinstance(triggers, dict) else None
+    types = pr.get("types") if isinstance(pr, dict) else None
+    if not isinstance(types, list) or not all(
+        action in types for action in ("open", "update", "reopen", "labeled", "unlabeled")
+    ):
+        errors.append("GitCode pull_request must subscribe to open, update, reopen, labeled and unlabeled")
+    for name in ("analyzer-ratchet", "file-size-ratchet", "governance-assurance"):
+        job = jobs.get(name)
+        if not isinstance(job, dict):
+            errors.append(f"GitCode mandatory job missing: {name}")
+            continue
+        if job.get("continue-on-error") is True:
+            errors.append(f"GitCode {name}: job-level continue-on-error bypass")
+        steps = job.get("steps")
+        if not isinstance(steps, list) or not steps:
+            errors.append(f"GitCode {name}: mandatory steps missing")
+            continue
+        run_steps = []
+        for index, step in enumerate(steps):
+            if not isinstance(step, dict):
+                errors.append(f"GitCode {name}: malformed step {index}")
+                continue
+            if step.get("continue-on-error") is True:
+                errors.append(f"GitCode {name}: step {index} has continue-on-error bypass")
+            command = step.get("run")
+            if isinstance(command, str):
+                run_steps.append(step)
+                if re.search(r"\|\|\s*(?:true|echo\s+0|exit\s+0)\b", command):
+                    errors.append(f"GitCode {name}: step {index} may mask failure")
+        if name == "governance-assurance":
+            if not any(re.search(
+                r"^\s*python3\s+-m\s+unittest\s+discover\b[^\n]*\btest_governance_assurance\.py\b",
+                step["run"], re.MULTILINE
+            ) for step in run_steps):
+                errors.append(f"GitCode {name} missing governance regression tests")
+            invocation = r"^\s*python3\s+scripts/quality/check_governance_assurance\.py(?:\s|$)"
+        elif name == "file-size-ratchet":
+            invocation = r"^\s*bash\s+scripts/quality/check_file_size_ratchet\.sh(?:\s|$)"
+        else:
+            continue
+        checker_steps = [step for step in run_steps if re.search(invocation, step["run"], re.MULTILINE)]
+        if not checker_steps:
+            errors.append(f"GitCode {name} does not invoke its authoritative checker")
+        for step in checker_steps:
+            env = step.get("env")
+            for variable, expression in (
+                ("ATOMGIT_EVENT_NAME", "${{ atomgit.event_name }}"),
+                ("ATOMGIT_EVENT_PATH", "${{ atomgit.event_path }}"),
+            ):
+                if not isinstance(env, dict) or env.get(variable) != expression:
+                    errors.append(f"GitCode {name} checker step missing {variable} binding")
     return errors
 
 
@@ -269,22 +386,39 @@ def main() -> int:
     args = parser.parse_args()
     root = args.repo_root.resolve()
     errors = workflow_errors(root)
-    event_name = os.getenv("GITHUB_EVENT_NAME", "")
-    base, head = os.getenv("BASE_SHA", ""), os.getenv("HEAD_SHA", "")
-    if event_name != "pull_request":
-        print("Governance assurance gate: skipped (not a pull_request event).")
+    event_name = (os.getenv("GITHUB_EVENT_NAME") or os.getenv("ATOMGIT_EVENT_NAME") or "").strip().lower()
+    event_path = os.getenv("GITHUB_EVENT_PATH") or os.getenv("ATOMGIT_EVENT_PATH") or ""
+    pr_event = event_name in {
+        "pull_request", "pull_request_target", "merge_request",
+        "merge_request_target", "mr", "pull request",
+    }
+    if event_name in {"push", "push_hook", "manual", "workflow_dispatch", "schedule", "scheduler"}:
+        if errors:
+            for error in errors:
+                print(f"FAIL: {error}")
+            return 1
+        print("Governance assurance gate: skipped PR approvals for non-PR event; workflow wiring audited.")
         return 0
-    if not base or not head:
-        print("BLOCKED: BASE_SHA and HEAD_SHA are required for pull_request.", flush=True)
+    if not pr_event:
+        print("BLOCKED: unrecognized or missing PR event name.", flush=True)
         return 1
-    event_path = os.getenv("GITHUB_EVENT_PATH", "")
     if not event_path:
-        print("BLOCKED: GITHUB_EVENT_PATH is required for approval checks.", flush=True)
+        print("BLOCKED: PR event payload path is required (GITHUB_EVENT_PATH/ATOMGIT_EVENT_PATH).", flush=True)
         return 1
     try:
+        payload = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        event = normalize_pr_event(payload)
+        if event is None:
+            raise RuntimeError("PR payload has no documented pull_request or object_attributes approval context")
+        base = os.getenv("BASE_SHA", "").strip()
+        head = os.getenv("HEAD_SHA", "").strip()
+        payload_base, payload_head = event_revisions(payload)
+        base = base or payload_base
+        head = head or payload_head
+        if not all(re.fullmatch(r"[0-9a-f]{40}", rev) for rev in (base, head)):
+            raise RuntimeError("PR payload is missing immutable base/head commit SHAs")
         for revision in (base, head):
             run_git(root, "rev-parse", "--verify", f"{revision}^{{commit}}")
-        event = json.loads(Path(event_path).read_text(encoding="utf-8"))
         changes = changed_paths(root, base, head)
         assertion_removed = removed_test_assurance(root, base, head, changes)
         print(

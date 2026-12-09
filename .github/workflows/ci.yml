@@ -5,6 +5,7 @@ on:
     branches: [ main, dev ]
   pull_request:
     branches: [ main, dev ]
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
   workflow_dispatch:
   schedule:
     - cron: '0 18 * * *'
