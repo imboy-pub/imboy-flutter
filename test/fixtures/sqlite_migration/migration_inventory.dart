@@ -19,7 +19,7 @@ library;
 
 /// 权威数据库版本（lib/service/sqlite.dart `_dbVersion`）。
 /// 由 inventory test 通过源码扫描守护，防止 embedded 脚本与权威版本漂移。
-const int kInventoryCurrentDbVersion = 42;
+const int kInventoryCurrentDbVersion = 43;
 
 /// 新库基线版本：kBaselineSchemaSql（example10.db 模板）建库后 user_version。
 /// SqliteService._onCreate 在加密平台执行 baseline 后设置此值，再跑增量。
@@ -39,6 +39,7 @@ const Set<int> kInventorySkippedVersions = {15, 38};
 /// 注意 VERSION:9 是**空占位块**（无 SQL、无 PRAGMA）：它表示"基线版本
 /// 起点"，不承载任何升级语句；解析结果中它的 sqlStatements 为空列表。
 const Set<int> kInventoryExpectedUpgradeBlocks = {
+  43,
   9,
   42,
   34,
@@ -118,6 +119,7 @@ const Set<int> kInventoryExpectedDowngradeBlocks = {
 /// 抛 MissingMigrationPathException，禁止空计划成功。
 // v36 deliberately has no downgrade: opaque strings cannot become integers.
 const Set<int> kInventoryKnownMissingDowngradeBlocks = {
+  43,
   41,
   36,
   37,

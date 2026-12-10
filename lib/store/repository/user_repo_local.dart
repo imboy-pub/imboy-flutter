@@ -545,6 +545,7 @@ class UserRepoLocal extends ChangeNotifier {
 
     payload.remove('token');
     payload.remove('refreshtoken');
+    payload.remove('enterprise_notices');
 
     // await StorageService.to.setString(Keys.currentUid, payload['uid']);
     await StorageService.to.persistPreference(

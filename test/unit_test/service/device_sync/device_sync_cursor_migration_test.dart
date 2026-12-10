@@ -8,6 +8,8 @@ import 'package:imboy/service/migrations/manifest_all.dart';
 import 'package:imboy/service/migrations/upgrade_edges_v42.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../../../fixtures/sqlite_migration/migration_inventory.dart';
+
 /// M08A v42 迁移注册：device_sync_cursor 进入迁移清单（单一真源生成器
 /// 已由迁移门 --check 守护），本测试钉住边声明、升级执行效果与配对降级。
 void main() {
@@ -24,7 +26,7 @@ void main() {
       expect(upgrade.reversible, isTrue);
       expect(kMigrationManifest.edge(42, 41), isNotNull);
       // 契约测试守护：清单最新版本 == SqliteService._dbVersion。
-      expect(kMigrationManifest.latestVersion, 42);
+      expect(kMigrationManifest.latestVersion, kInventoryCurrentDbVersion);
     });
 
     test('upgrade SQL is the canonical store DDL verbatim', () {

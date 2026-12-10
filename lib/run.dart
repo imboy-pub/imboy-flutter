@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:imboy/component/ui/app_loading.dart';
 import 'package:imboy/component/ui/legacy_material_bridge.dart';
 import 'package:imboy/modules/talk_record/presentation/talk_record_recording_host.dart';
+import 'package:imboy/page/passport/enterprise_notice_host.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
@@ -465,7 +466,11 @@ class _IMBoyAppState extends ConsumerState<IMBoyApp> {
                 type: MaterialType.transparency,
                 child: TalkRecordRecordingHost(
                   navigatorKey: navigatorKey,
-                  child: child ?? const SizedBox.shrink(),
+                  child: EnterpriseNoticeHost(
+                    router: _router,
+                    navigatorKey: navigatorKey,
+                    child: child ?? const SizedBox.shrink(),
+                  ),
                 ),
               ),
             ),

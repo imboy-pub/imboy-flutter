@@ -70,6 +70,20 @@ void main() {
   Uri map(String method, String value) =>
       webHumanRequestUri(method, Uri.parse(value), root);
 
+  test('enterprise notice routes preserve private method-specific aliases', () {
+    const list = '/api/v1/user/enterprise_notices';
+    const confirm = '$list/confirm';
+    for (final (method, path, wrongMethod) in [
+      ('GET', list, 'POST'),
+      ('POST', confirm, 'GET'),
+    ]) {
+      final alias = path.replaceFirst('/api/v1/', '/api/v1/web/');
+      expect(map(method, path).path, alias);
+      expect(webHumanPublicPaths, isNot(contains(alias)));
+      expect(() => map(wrongMethod, path), throwsFormatException);
+    }
+  });
+
   test(
     'Web current-device revocation is a private POST-only control alias',
     () {

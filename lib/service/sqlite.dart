@@ -61,7 +61,7 @@ class SqliteService {
   // v41: attachment_upload_task.recovery_origin（附件恢复业务面持久化）。
   // v42: device_sync_cursor 三水位设备游标影子表（L4 影子运行，M08A；
   //       使用仍由 manifest 契约 journal_device_cursor 激活门控）。
-  static const _dbVersion = 42; // L4 device sync cursor shadow table.
+  static const _dbVersion = 43;
 
   // 单例构造
   SqliteService._privateConstructor();
