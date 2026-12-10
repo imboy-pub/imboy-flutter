@@ -59,6 +59,7 @@ const _tables = {
   'user_tag',
   'channel_inbox_preference',
   'device_sync_cursor',
+  'enterprise_notice_inbox',
   '_imboy_schema_meta',
 };
 
@@ -68,7 +69,7 @@ Future<List<Map<String, Object?>>> _objects(common.Database db) => db.rawQuery(
 );
 
 Future<void> _verifyProductionSchema(common.Database db) async {
-  expect(await db.getVersion(), 42);
+  expect(await db.getVersion(), 43);
   final objects = await _objects(db);
   final tables = {
     for (final row in objects)
@@ -105,16 +106,17 @@ Future<void> _verifyProductionSchema(common.Database db) async {
   expect(
     objects.where((row) => row['type'] == 'trigger'),
     isEmpty,
-    reason: 'Fresh v42 must not silently activate the unregistered v38 draft',
+    reason:
+        'Fresh sqlite must not silently activate the unregistered v38 draft',
   );
   final idColumn = (await db.rawQuery('PRAGMA table_info(msg_c2c)'))
       .singleWhere((row) => row['name'] == 'id');
   expect(idColumn['type'], 'TEXT');
-  expect(await SchemaContract.verifyInvariants(db, version: 42), isEmpty);
+  expect(await SchemaContract.verifyInvariants(db, version: 43), isEmpty);
   final meta = await ImboySchemaMeta.readAll(db);
-  expect(meta['schema_version'], '42');
+  expect(meta['schema_version'], '43');
   expect(meta['migration_state'], 'ok');
-  expect(meta['last_migration_id'], 'baseline_create_v42');
+  expect(meta['last_migration_id'], 'baseline_create_v43');
   expect(meta['schema_hash'], matches(RegExp(r'^[0-9a-f]{64}$')));
   expect(
     (await db.rawQuery('PRAGMA application_id')).single.values.single,
@@ -351,6 +353,11 @@ void main() {
           final scope = preferences.captureScope();
           expect(await preferences.setHidden(scope, '901', true), isTrue);
           expect(await preferences.hiddenIds(scope), {'901'});
+          await db.insert('enterprise_notice_inbox', {
+            'id': '9007199254740993',
+            'title': 'Synthetic OA notice',
+            'body': 'Pending after reopen',
+          });
 
           await SqliteService.to.close();
           expect(db.isOpen, isFalse);
@@ -360,6 +367,12 @@ void main() {
           expect(reopened, isNot(same(db)));
           await _verifyProductionSchema(reopened!);
           expect(await _objects(reopened), schema);
+          expect((await reopened.query('enterprise_notice_inbox')).single, {
+            'id': '9007199254740993',
+            'title': 'Synthetic OA notice',
+            'body': 'Pending after reopen',
+            'state': 0,
+          });
           // Raw row read rules out a repository cache being the only oracle.
           expect(
             (await reopened.query(

@@ -57,7 +57,7 @@ bool _matchesPublicPath(String currentPath, String publicPath) {
   return currentPath == publicPath || currentPath.startsWith('$publicPath/');
 }
 
-bool _isPublicPath(String currentPath) {
+bool isPublicAppPath(String currentPath) {
   const publicPaths = [
     AppRoutes.initial,
     AppRoutes.signIn,
@@ -135,7 +135,7 @@ GoRouter createAppRouter({
       final isLogin = UserRepoLocal.to.isLoggedIn;
       final currentPath = state.matchedLocation;
 
-      if (_isPublicPath(currentPath)) {
+      if (isPublicAppPath(currentPath)) {
         return null;
       }
 

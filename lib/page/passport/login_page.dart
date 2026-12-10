@@ -18,8 +18,6 @@ import 'package:go_router/go_router.dart';
 import 'package:imboy/component/ui/phone_input.dart';
 import 'package:imboy/config/routes.dart';
 import 'package:imboy/i18n/strings.g.dart';
-import 'package:imboy/page/passport/enterprise_notice_dialog.dart';
-import 'package:imboy/page/passport/enterprise_notice_payload.dart';
 import 'package:imboy/page/passport/passport_notifier.dart';
 import 'package:imboy/page/passport/passport_state.dart';
 import 'package:imboy/page/passport/widget/passport_title.dart';
@@ -370,15 +368,8 @@ class _LoginPageState extends ConsumerState<LoginPage>
     }
     // Authentication and account ownership are already persisted. A history
     // display preference failure must not strand a signed-in user here.
-    final viewEnterprise = mounted
-        ? await showEnterpriseNotices(context, takeEnterpriseNotices())
-        : false;
     if (!mounted) return;
-    if (viewEnterprise) {
-      context.go('/organization/picker');
-    } else {
-      context.go('/bottom_navigation');
-    }
+    context.go('/bottom_navigation');
   }
 
   Widget _buildAccountLogin(

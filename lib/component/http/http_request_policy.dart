@@ -52,6 +52,8 @@ const _webHumanMethods = <String, String>{
   'friend/add': 'POST',
   'friend/confirm': 'POST',
   'user/show': 'GET',
+  'user/enterprise_notices': 'GET',
+  'user/enterprise_notices/confirm': 'POST',
   'user/me': 'GET',
   'user/setting': 'POST',
   'fts/recently_user': 'GET',

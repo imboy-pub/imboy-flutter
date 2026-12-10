@@ -46,7 +46,6 @@ import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/theme/default/app_colors.dart';
 import 'package:imboy/i18n/strings.g.dart';
 
-import 'enterprise_notice_payload.dart';
 import 'passport_state.dart';
 part 'passport_notifier.g.dart';
 part 'passport_history.dart';
@@ -548,7 +547,10 @@ class PassportNotifier extends _$PassportNotifier {
       if (resp2.ok) {
         int status = (resp2.payload['status'] ?? 1) as int;
         if (status == 1 || status == 2) {
-          await loginAfterWithNotices(account, resp2.payload);
+          await UserRepoLocal.to.loginAfter(
+            account,
+            IMBoyHttpResponse.payloadAsMap(resp2.payload),
+          );
 
           // 上报 E2EE 公钥到服务器；仅当确属换设备/重装（本地新生成密钥
           // 且账号已存在其他活跃设备）时，方法内部会置位恢复引导标记。
@@ -613,7 +615,10 @@ class PassportNotifier extends _$PassportNotifier {
       } else {
         int status = (resp2.payload['status'] ?? 1) as int;
         if (status == 1 || status == 2) {
-          await loginAfterWithNotices(account, resp2.payload);
+          await UserRepoLocal.to.loginAfter(
+            account,
+            IMBoyHttpResponse.payloadAsMap(resp2.payload),
+          );
 
           // 步骤 5.5: 上报 E2EE 公钥到服务器；仅当确属换设备/重装（本地新
           // 生成密钥且账号已存在其他活跃设备）时，方法内部会置位恢复引导标记。
@@ -1210,18 +1215,9 @@ class PassportNotifier extends _$PassportNotifier {
     return "jverify";
   }
 
-  /// 上报 E2EE 公钥到服务器
-  ///
-  /// 登录成功后调用，确保服务器有当前设备的 E2EE 公钥
-  /// 这样其他用户才能发送加密消息给当前用户
-  ///
-  /// 返回值 / Returns：`true` 表示本次登录在本地**新生成**了密钥对
-  /// （换设备 / 重装场景），调用方据此提示用户恢复历史消息密钥。
-  /// 上报当前设备 E2EE 公钥，并在确属"换设备/重装"时置位恢复引导标记。
-  ///
-  /// 仅当满足以下两个条件时，才置位横幅与一次性弹窗标记：
-  /// 1. 本次本地新生成了密钥对（本地无密钥）；
-  /// 2. 后端返回 other_device_count > 0（账号已存在其他活跃设备）。
+  /// 登录后上报当前设备的 E2EE 公钥。
+  /// 返回 `true` 表示本次登录在本地新生成了密钥对。
+  /// 新生成密钥对且后端返回 `other_device_count > 0` 时，置位恢复横幅和一次性弹窗标记。
   ///
   /// 全新注册用户首次登录虽然也走"新生成密钥"路径，但 other_device_count
   /// 为 0，没有历史消息需要恢复，因此不会显示恢复横幅（误报收敛）。

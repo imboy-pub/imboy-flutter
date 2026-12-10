@@ -1822,3 +1822,14 @@ CREATE TABLE IF NOT EXISTS device_sync_cursor (
 )
 ;
 PRAGMA user_version = 42;
+
+-- VERSION: 43
+-- DESC: enterprise notice inbox
+
+CREATE TABLE enterprise_notice_inbox (
+  id TEXT NOT NULL PRIMARY KEY,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  state INTEGER NOT NULL DEFAULT 0 CHECK (state IN (0, 1, 2))
+);
+PRAGMA user_version = 43;
