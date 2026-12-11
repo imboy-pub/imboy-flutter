@@ -50,9 +50,14 @@ void main() {
       () async {
         final api = _FakeGroupScheduleApi();
 
-        final ok = await api.cancelSchedule(groupId: 'gid_x', scheduleId: 42);
+        // G 消费后契约：成功返回后端 payload（含 schedule_id/id 与尽力而为
+        // 的 chat_message tip；此处 stub 无 tip → 空 map），失败返回 null。
+        final result = await api.cancelSchedule(
+          groupId: 'gid_x',
+          scheduleId: 42,
+        );
 
-        expect(ok, isTrue);
+        expect(result, isNotNull);
         expect(api.lastMethod, 'POST');
         expect(api.lastUri, '/api/v1/group_schedule/cancel');
         expect(api.lastData['schedule_id'], '42');

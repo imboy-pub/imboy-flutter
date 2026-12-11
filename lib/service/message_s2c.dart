@@ -42,6 +42,7 @@ import 'package:imboy/app_core/feature_flags/runtime_feature_recovery.dart';
 import 'package:imboy/service/app_upgrade_service.dart';
 import 'package:imboy/service/message_actions.dart';
 import 'package:imboy/service/message_read_sync_plan.dart';
+import 'package:imboy/service/s2c_user_presence.dart';
 import 'package:imboy/service/schedule_invalidate_s2c.dart';
 import 'package:imboy/service/account_preferences.dart';
 import 'package:imboy/service/e2ee_service.dart';
@@ -192,8 +193,6 @@ class MessageS2CService {
     'moment_deleted',
     'moment_updated',
     'manifest_updated',
-    // ECC-074 O3.2 B′：日程薄失效事件——durable 语义由 switch case 内
-    // await（效果落库成功才 ACK）承接；终态分类见 schedule_invalidate_s2c。
     'schedule_invalidate',
   };
 
@@ -522,15 +521,15 @@ class MessageS2CService {
           break;
         case 'online':
           // 好友上线提醒
-          await _handleUserOnline(data, payloadMap);
+          await handleUserOnline(data, payloadMap);
           break;
         case 'offline':
           // 好友下线提醒
-          await _handleUserOffline(data, payloadMap);
+          await handleUserOffline(data, payloadMap);
           break;
         case 'hide':
           // 好友hide提醒
-          await _handleUserHide(data, payloadMap);
+          await handleUserHide(data, payloadMap);
           break;
         case 'e2ee_device_key_changed':
           // E2EE 设备密钥变更通知
@@ -631,10 +630,7 @@ class MessageS2CService {
           await RuntimeFeatureRecovery.refreshNow();
           break;
         case 'schedule_invalidate':
-          // B′（ECC-074 O3.2）：薄失效事件。**await（禁 unawaited）**：
-          // P0-1 不变量「效果落库成功才 ACK」——瞬态失败抛出（本层 catch
-          // 回滚去重占位、不 ACK → 服务端 18s×6 重发→离线补拉逐帧重投）；
-          // 终态（解析失败/终态码/防乱序跳过）→ 正常返回（ACK 丢弃）。
+          // await+ACK 契约（P0-1 不变量）见 handleScheduleInvalidateS2C 文档
           await handleScheduleInvalidateS2C(payload: payloadMap);
           break;
         default:
@@ -1132,37 +1128,6 @@ class MessageS2CService {
     // 可选：从联系人列表中移除或标记为已注销
     // await ContactRepo.to.markAsDeleted(userId);
   }
-
-  /// 处理用户状态变更（上线/下线/隐身）
-  static Future<void> _handleUserStatusChange(
-    Map<String, dynamic> data,
-    Map<String, dynamic> payload,
-    String status,
-  ) async {
-    final userId = data['from']?.toString() ?? '';
-    final nickname = payload['nickname']?.toString();
-
-    iPrint('[S2C] $status: userId=$userId, nickname=$nickname');
-
-    AppEventBus.fire(
-      UserStatusChangeEvent(userId: userId, status: status, nickname: nickname),
-    );
-  }
-
-  static Future<void> _handleUserOnline(
-    Map<String, dynamic> data,
-    Map<String, dynamic> payload,
-  ) => _handleUserStatusChange(data, payload, 'online');
-
-  static Future<void> _handleUserOffline(
-    Map<String, dynamic> data,
-    Map<String, dynamic> payload,
-  ) => _handleUserStatusChange(data, payload, 'offline');
-
-  static Future<void> _handleUserHide(
-    Map<String, dynamic> data,
-    Map<String, dynamic> payload,
-  ) => _handleUserStatusChange(data, payload, 'hide');
 
   /// 处理 E2EE 设备密钥变更通知
   ///
