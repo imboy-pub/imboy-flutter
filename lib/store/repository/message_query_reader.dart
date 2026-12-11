@@ -343,6 +343,32 @@ class MessageQueryReader {
     return messages;
   }
 
+  /// 按业务消息类型查找会话内消息（B′ 失效事件定位日程卡用）。
+  ///
+  /// 注意：`page(messageTypes:)` 过滤的是信封列 `type`（C2C/C2G），不是
+  /// `msg_type`（groupSchedule 等）——直接传业务类型会查空，须走本定向查询。
+  Future<List<MessageModel>> findByMsgTypeInConversation({
+    required String conversationUk3,
+    required String msgType,
+    int limit = 200,
+  }) async {
+    List<Map<String, dynamic>> maps = await db.query(
+      tableName,
+      columns: _readColumns,
+      where:
+          '${MessageColumns.conversationUk3} = ? AND ${MessageColumns.msgType} = ?',
+      whereArgs: [conversationUk3, msgType],
+      orderBy: '${MessageColumns.createdAt} DESC',
+      limit: limit,
+    );
+
+    List<MessageModel> messages = [];
+    for (int i = 0; i < maps.length; i++) {
+      messages.add(MessageModel.fromJson(maps[i], fromLocalStore: true));
+    }
+    return messages;
+  }
+
   Future<MessageModel?> lastMsg() async {
     List<Map<String, dynamic>> maps = await db.query(
       tableName,
