@@ -963,6 +963,17 @@ class MessageRepo implements MessageRepository {
   Future<List<MessageModel>> findByStatus(String conversationUk3, int status) =>
       _reader.findByStatus(conversationUk3, status);
 
+  @override
+  Future<List<MessageModel>> findByMsgTypeInConversation({
+    required String conversationUk3,
+    required String msgType,
+    int limit = 200,
+  }) => _reader.findByMsgTypeInConversation(
+    conversationUk3: conversationUk3,
+    msgType: msgType,
+    limit: limit,
+  );
+
   /// 批量更新消息状态
   /// Batch update message status.
   @override

@@ -87,6 +87,13 @@ abstract interface class MessageRepository {
   /// 按状态查找消息。
   Future<List<MessageModel>> findByStatus(String conversationUk3, int status);
 
+  /// 按业务消息类型查找会话内消息（信封列 type ≠ 业务 msg_type）。
+  Future<List<MessageModel>> findByMsgTypeInConversation({
+    required String conversationUk3,
+    required String msgType,
+    int limit = 200,
+  });
+
   /// 批量更新消息状态。
   Future<int> batchUpdateStatus(List<String> messageIds, int status);
 

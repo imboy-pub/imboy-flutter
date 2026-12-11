@@ -141,29 +141,38 @@ class CustomMessageBuilder extends StatelessWidget {
         );
       } else {
         final messageType = effectiveMsgType.toString();
-        final pluginRegistry = registry ?? defaultMessageTypeRegistry;
-        final renderContext = MessageRenderContext(
-          context: context,
-          type: type,
-          user: user,
-          isSentByMe: isSentByMe,
-          bubbleWrapper: (child) =>
-              _wrapWithDefaultBubble(context, child, isSentByMe),
-          onPlayPause: onPlayPause,
-          isPlaying: isPlaying,
-          isPaused: isPaused,
-          currentPositionMs: currentPositionMs,
-          currentDurationMs: currentDurationMs,
-          messages: messages,
-          onQuoteTap: onQuoteTap,
-        );
-        final plugin = pluginRegistry.resolve(
-          messageType.isEmpty ? MessageType.unsupported : messageType,
-        );
-        final builtContent = plugin.build(message, renderContext);
-        content = plugin.surface == MessagePluginSurface.bubble
-            ? _wrapWithDefaultBubble(context, builtContent, isSentByMe)
-            : builtContent;
+        // G 消费（ECC-074 O3.2）：取消系统提示（服务端 text +
+        // payload.system_tip=true）居中灰字渲染，不进气泡/无头像；
+        // 老版本无此分支 → 按普通文本气泡降级（可读，向后兼容安全）。
+        final metadata = message.metadata ?? const <String, dynamic>{};
+        if (effectiveMsgType == MessageType.text &&
+            metadata['system_tip'] == true) {
+          content = _SystemTipText(text: metadata['text']?.toString() ?? '');
+        } else {
+          final pluginRegistry = registry ?? defaultMessageTypeRegistry;
+          final renderContext = MessageRenderContext(
+            context: context,
+            type: type,
+            user: user,
+            isSentByMe: isSentByMe,
+            bubbleWrapper: (child) =>
+                _wrapWithDefaultBubble(context, child, isSentByMe),
+            onPlayPause: onPlayPause,
+            isPlaying: isPlaying,
+            isPaused: isPaused,
+            currentPositionMs: currentPositionMs,
+            currentDurationMs: currentDurationMs,
+            messages: messages,
+            onQuoteTap: onQuoteTap,
+          );
+          final plugin = pluginRegistry.resolve(
+            messageType.isEmpty ? MessageType.unsupported : messageType,
+          );
+          final builtContent = plugin.build(message, renderContext);
+          content = plugin.surface == MessagePluginSurface.bubble
+              ? _wrapWithDefaultBubble(context, builtContent, isSentByMe)
+              : builtContent;
+        }
       }
     } catch (e) {
       iPrint("> on CustomMessageBuilder error: ${e.runtimeType}");
@@ -197,6 +206,34 @@ class CustomMessageBuilder extends StatelessWidget {
       context: context,
       metadata: message.metadata,
       child: content,
+    );
+  }
+}
+
+/// 取消系统提示（G）：居中灰字，无气泡/头像/状态图标——与群系统事件行的
+/// 视觉约定一致；文本为服务端下发（"XX 取消了日程「…」"）。
+class _SystemTipText extends StatelessWidget {
+  final String text;
+
+  const _SystemTipText({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final style = context.textStyle(
+      FontSizeType.caption2,
+      color: AppColors.iosGray,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
+      child: Center(
+        child: Text(
+          text,
+          style: style,
+          textAlign: TextAlign.center,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
     );
   }
 }

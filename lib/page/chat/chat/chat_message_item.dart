@@ -156,7 +156,11 @@ class ChatMessageItem extends ConsumerWidget {
       itemKey = targetMessageKey;
     }
 
-    final isSystemMessage = message.authorId == 'system';
+    // G 消费（ECC-074 O3.2）：取消系统提示（text + payload.system_tip=true）
+    // 按系统行渲染（无头像/无用户名/居中）；authorId 为操作者 uid 而非
+    // 'system'，故按 metadata 标记识别。
+    final isSystemMessage =
+        message.authorId == 'system' || message.metadata?['system_tip'] == true;
     final isFirstInGroup = groupStatus?.isFirst ?? true;
     final isLastInGroup = groupStatus?.isLast ?? true;
     final shouldShowAvatar = shouldShowMessageAvatar(
