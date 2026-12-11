@@ -1,3 +1,4 @@
+import 'package:imboy/store/repository/group_journal_tenure.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/store/model/group_member_columns.dart';
@@ -133,6 +134,95 @@ class GroupMemberRepo {
       where: '${GroupMemberRepo.groupId} = ?',
       whereArgs: [gid],
     );
+  }
+
+  static Future<bool> applyJournalRole(
+    Transaction txn, {
+    required String owner,
+    required String group,
+    required String member,
+    required GroupJournalTenure recipientTenure,
+    required GroupJournalTenure subjectTenure,
+    required BigInt revision,
+    required int role,
+  }) => _applyJournalMemberChange(
+    txn,
+    owner: owner,
+    group: group,
+    member: member,
+    recipientTenure: recipientTenure,
+    subjectTenure: subjectTenure,
+    revision: revision,
+    table: 'local_group_journal_role_revision',
+    changes: {GroupMemberColumns.role: role},
+    requireMemberRow: true,
+  );
+
+  static Future<bool> _applyJournalMemberChange(
+    Transaction txn, {
+    required String owner,
+    required String group,
+    required String member,
+    required GroupJournalTenure recipientTenure,
+    required GroupJournalTenure subjectTenure,
+    required BigInt revision,
+    required String table,
+    required Map<String, Object?> changes,
+    required bool requireMemberRow,
+  }) async {
+    final local = await GroupJournalTenureStore.read(txn, owner, group);
+    if (local == null ||
+        GroupJournalTenureStore.compare(local, recipientTenure) < 0) {
+      throw StateError('Missing current group Journal tenure');
+    }
+    if (GroupJournalTenureStore.compare(local, recipientTenure) > 0) {
+      return false;
+    }
+    if (member == owner && subjectTenure != recipientTenure) {
+      throw const FormatException('Group member subject tenure mismatch');
+    }
+
+    const identity = 'owner = ? AND group_id = ? AND member = ?';
+    await txn.execute(
+      'CREATE TABLE IF NOT EXISTS $table (owner TEXT NOT NULL, '
+      'group_id TEXT NOT NULL, member TEXT NOT NULL, epoch TEXT NOT NULL, '
+      'revision TEXT NOT NULL, PRIMARY KEY (owner, group_id, member))',
+    );
+    final previous = (await txn.query(
+      table,
+      where: identity,
+      whereArgs: [owner, group, member],
+    )).firstOrNull;
+    final position = (epoch: recipientTenure.epoch, version: revision);
+    if (previous != null &&
+        GroupJournalTenureStore.compare(
+              GroupJournalTenureStore.parse(
+                previous['epoch'],
+                previous['revision'],
+              ),
+              position,
+            ) >=
+            0) {
+      return false;
+    }
+
+    final count = await txn.update(
+      tableName,
+      changes,
+      where: '$groupId = ? AND $userId = ? AND $status = 1',
+      whereArgs: [group, member],
+    );
+    if (count != 1 && (requireMemberRow || member == owner || count != 0)) {
+      throw StateError('Group member row unavailable');
+    }
+    await txn.insert(table, {
+      'owner': owner,
+      'group_id': group,
+      'member': member,
+      'epoch': position.epoch.toString(),
+      'revision': position.version.toString(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return true;
   }
 
   // 更新信息

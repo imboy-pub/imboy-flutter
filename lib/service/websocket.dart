@@ -1077,9 +1077,16 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
         } else if (messageType.startsWith('WEBRTC_')) {
           _sendAckDirectSafe('WEBRTC', messageId);
         } else if (shouldAcknowledgeBusinessFrame(
-          messageType,
-          msg['msg_type'],
-        )) {
+              messageType,
+              msg['msg_type'],
+            ) &&
+            !(messageType == 'S2C' &&
+                (normalizedAction == 'GROUP_MEMBER_ROLE' ||
+                    normalizedAction == 'GROUP_TRANSFER') &&
+                (messageId.startsWith('s2cnotice:') ||
+                    (msg['msg_id']?.toString() ?? '').startsWith(
+                      's2cnotice:',
+                    )))) {
           _sendAckSafe(messageType, messageId);
         }
         _handleMessageAck(action, messageId, reason: msg['reason']?.toString());

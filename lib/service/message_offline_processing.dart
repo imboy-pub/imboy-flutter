@@ -89,7 +89,9 @@ Future<bool> _writeOfflineBatch(
           ordinaryMessages.any(
             (msg) =>
                 msg.containsKey('offline_terminal') ||
-                msg.containsKey('offline_edit'),
+                msg.containsKey('offline_edit') ||
+                msg.containsKey('journal_member_epoch') ||
+                msg.containsKey('journal_member_version'),
           );
       requireCurrent();
       try {

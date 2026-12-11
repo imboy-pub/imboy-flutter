@@ -28,6 +28,8 @@ Future<bool> _processMessageInBackground(
   bool ownsNotification() =>
       _ownsMessageSession(notificationSession, notificationOwner);
 
+  final groupWalTenure =
+      chatType == 'C2G' && GroupJournalTenureStore.hasMessageTenure(data);
   var committed = false;
   try {
     // 启动竞态治根：WS 消息可能先于 DB 初始化就绪到达（或初始化失败进入
@@ -122,6 +124,16 @@ Future<bool> _processMessageInBackground(
       ConversationModel savedConv,
       bool isNewRow,
     ) = await service._conversationRepo.runInTransaction((txn) async {
+      if (groupWalTenure) {
+        if (!ownsNotification() ||
+            !await GroupJournalTenureStore.recordMessage(
+              txn,
+              notificationOwner.uid,
+              data,
+            )) {
+          throw StateError('Group Journal delivery belongs to a stale tenure');
+        }
+      }
       final hidden = await repo.localHideRequiresPfv3(
         msgId,
         txn: txn,
@@ -243,6 +255,15 @@ Future<bool> _processMessageInBackground(
       );
       return (fresh ?? convResult, true);
     });
+    if (groupWalTenure && kIsWeb) {
+      final db = await SqliteService.to.db;
+      if (db == null || !ownsNotification()) return false;
+      await durableBrowserAccountDatabase(
+        db,
+        databaseName: SqliteService.databaseNameForUid(notificationSession.uid),
+      );
+      if (!ownsNotification()) return false;
+    }
     committed = true;
     if (kDebugMode) {
       iPrint('🔍 [DEBUG] 消息保存完成: msgType=${msg.msgType}, isNewRow=$isNewRow');
@@ -354,7 +375,7 @@ Future<bool> _processMessageInBackground(
     if (committed) return true;
 
     // A failed previous-account transaction cannot roll back current UI.
-    if (ownsNotification()) {
+    if (!groupWalTenure && ownsNotification()) {
       service._handleMessageProcessingFailure(msgId, chatType, tempConv, e);
     }
     return false;

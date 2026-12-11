@@ -1,3 +1,10 @@
+import 'package:imboy/store/repository/group_journal_tenure.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:imboy/service/account_local_task_registry.dart';
+import 'package:imboy/service/browser_attachment_durability.dart'
+    show durableBrowserAccountDatabase;
+import 'package:imboy/service/sqlite.dart' show SqliteService;
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -304,6 +311,24 @@ class MessageS2CService {
     // Capture before the first await: an old frame must never acquire a new
     // account, login generation or endpoint while resolving its local plan.
     final action = (data['action'] ?? '').toString().toLowerCase();
+    final roleAction =
+        action == 'group_member_role' || action == 'group_transfer';
+    if (roleAction) {
+      final id = parseModelString(data['id']);
+      final alias = parseModelString(data['msg_id']);
+      if (id.isNotEmpty &&
+          alias.isNotEmpty &&
+          id != alias &&
+          (id.startsWith('s2cnotice:') || alias.startsWith('s2cnotice:'))) {
+        if (propagateErrors) {
+          throw const FormatException('conflicting WAL S2C IDs');
+        }
+        return;
+      }
+      if (id.isEmpty && alias.startsWith('s2cnotice:')) {
+        data = {...data, 'id': alias};
+      }
+    }
     // Offline replay adds a REST receipt on successful return. An unsupported
     // content event must stay pending on both the socket and the HTTP path.
     if (isUnackedUnknownS2C(action, data)) {
@@ -313,7 +338,10 @@ class MessageS2CService {
       return;
     }
     final readOwner =
-        action == 'message_read_sync' || _deleteActions.contains(action)
+        action == 'message_read_sync' ||
+            _deleteActions.contains(action) ||
+            (roleAction &&
+                parseModelString(data['id']).startsWith('s2cnotice:'))
         ? AccountPreferences.capture()
         : null;
     final from = parseModelString(data['from']);
@@ -604,14 +632,19 @@ class MessageS2CService {
           await _handleGroupEdit(payloadMap);
           break;
         case 'group_member_role':
-          // 群成员角色变更广播（slice-4：写本地 group_member.role + 广播事件）
-          await _handleGroupMemberRole(payloadMap);
-          break;
         case 'group_transfer':
-          // Q05/AC10：群转让广播（owner 变更），刷新本地群/成员角色缓存
-          // 并广播事件；save 通知，在线与离线拉取走同一分发（见
-          // message_offline.dart 的 switchS2C 调用）。
-          await _handleGroupTransfer(payloadMap);
+          if (msgId.startsWith('s2cnotice:')) {
+            await _applyWalGroupRole(
+              to,
+              payloadMap,
+              readOwner!,
+              transfer: actionLower == 'group_transfer',
+            );
+          } else if (actionLower == 'group_transfer') {
+            await _handleGroupTransfer(payloadMap);
+          } else {
+            await _handleGroupMemberRole(payloadMap);
+          }
           break;
         case 'group_notice_published':
           // 群公告发布广播（W1.1：不写本地表，仅广播事件触发 UI 刷新）
@@ -1463,6 +1496,142 @@ class MessageS2CService {
           AppEventBus.fire(GroupEditEvent(gid: gid, updates: updates)),
       log: iPrint,
     );
+  }
+
+  static Future<void> _applyWalGroupRole(
+    String recipient,
+    Map<String, dynamic> payload,
+    AccountPreferences owner, {
+    required bool transfer,
+  }) async {
+    final uid = owner.owner.uid;
+    if (recipient != uid) {
+      throw const FormatException('Invalid group role recipient');
+    }
+    final group = _durableEntityId(payload['gid']);
+    final epoch = payload['journal_member_epoch'];
+    final tenure = GroupJournalTenureStore.parse(
+      epoch,
+      payload['journal_member_version'],
+    );
+    final subject = GroupJournalTenureStore.parse(
+      epoch,
+      payload['journal_subject_member_version'],
+    );
+    final revision = GroupJournalTenureStore.parse(
+      epoch,
+      payload['journal_control_seq'],
+    ).version;
+    final target = _durableEntityId(
+      payload[transfer ? 'to_owner_uid' : 'user_id'],
+    );
+    final role = transfer ? 4 : payload['role'];
+    if (role is! int ||
+        !(transfer ? role == 4 : const [1, 2, 3, 5].contains(role))) {
+      throw const FormatException('Invalid group role');
+    }
+    final members = [(member: target, tenure: subject, role: role)];
+    if (transfer && payload.containsKey('from_owner_uid')) {
+      final former = _durableEntityId(payload['from_owner_uid']);
+      final formerRole = payload['former_owner_role'];
+      if (former == target ||
+          formerRole is! int ||
+          (formerRole != 1 && formerRole != 5)) {
+        throw const FormatException('Invalid former group owner');
+      }
+      members.add((
+        member: former,
+        tenure: GroupJournalTenureStore.parse(
+          epoch,
+          payload['journal_former_owner_version'],
+        ),
+        role: formerRole,
+      ));
+    }
+
+    await AccountLocalTaskRegistry.instance.run(
+      owner.owner,
+      operation: (task) async {
+        void requireCurrent() {
+          _requireReadOwner(owner, uid);
+          if (task.isCancelled) throw StateError('Group role task cancelled');
+        }
+
+        final changed = await SqliteService.to.transaction((txn) async {
+          requireCurrent();
+          final roles = <({String member, int role})>[];
+          for (final member in members) {
+            if (await GroupMemberRepo.applyJournalRole(
+              txn,
+              owner: uid,
+              group: group,
+              member: member.member,
+              recipientTenure: tenure,
+              subjectTenure: member.tenure,
+              revision: revision,
+              role: member.role,
+            )) {
+              roles.add((member: member.member, role: member.role));
+            }
+          }
+          final ownerChanged =
+              transfer &&
+              await GroupRepo.applyJournalOwner(
+                txn,
+                owner: uid,
+                group: group,
+                newOwner: target,
+                tenure: tenure,
+                revision: revision,
+              );
+          requireCurrent();
+          return (roles: roles, ownerChanged: ownerChanged);
+        });
+        await _confirmDurableLocalProjection(owner);
+        if (changed.ownerChanged) {
+          AppEventBus.fire(
+            GroupEditEvent(gid: group, updates: {GroupRepo.ownerUid: target}),
+          );
+        }
+        for (final change in changed.roles) {
+          AppEventBus.fire(
+            GroupMemberRoleEvent(
+              gid: group,
+              userId: change.member,
+              role: change.role,
+              roleText: '',
+              nickname: '',
+              adminNickname: '',
+              updatedAt: 0,
+            ),
+          );
+        }
+      },
+    );
+  }
+
+  static String _durableEntityId(Object? value) {
+    final id = parseModelString(value);
+    if (!RegExp(r'^[1-9][0-9]*$').hasMatch(id)) {
+      throw const FormatException('invalid durable event entity id');
+    }
+    return id;
+  }
+
+  static Future<void> _confirmDurableLocalProjection(
+    AccountPreferences owner,
+  ) async {
+    final uid = owner.owner.uid;
+    _requireReadOwner(owner, uid);
+    if (!kIsWeb) return;
+    final database = await SqliteService.to.db;
+    _requireReadOwner(owner, uid);
+    if (database == null) throw StateError('S2C database unavailable');
+    await durableBrowserAccountDatabase(
+      database,
+      databaseName: SqliteService.databaseNameForUid(uid),
+    );
+    _requireReadOwner(owner, uid);
   }
 
   /// 处理群成员角色变更的广播（S2C `group_member_role`）

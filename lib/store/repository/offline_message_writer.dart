@@ -1,3 +1,4 @@
+import 'package:imboy/store/repository/group_journal_tenure.dart';
 import 'package:imboy/store/repository/group_revoke_facts.dart';
 import 'package:imboy/store/repository/group_edit_versions.dart';
 import 'package:imboy/store/repository/local_message_hide.dart';
@@ -224,6 +225,18 @@ class OfflineMessageWriter {
             deferredGroupActions[msgId] = groupRevoke;
             continue;
           }
+          if (groupOffline &&
+              type == 'C2G' &&
+              groupRevoke == null &&
+              GroupJournalTenureStore.hasMessageTenure(msgData) &&
+              !await GroupJournalTenureStore.recordMessage(
+                txn,
+                ownerUid,
+                msgData,
+              )) {
+            continue;
+          }
+
           if (LocalMessageHide.tracks(tableName)) {
             hasHiddenMessages ??= await LocalMessageHide.tableExists(txn);
             var hidden = hasHiddenMessages

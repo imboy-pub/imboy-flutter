@@ -1,3 +1,4 @@
+import 'package:imboy/store/repository/group_journal_tenure.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/modules/group_collab/infrastructure/group_repository.dart';
 import 'package:imboy/service/sqlite.dart';
@@ -78,6 +79,66 @@ class GroupRepo implements GroupRepository {
     }
     return int.tryParse('${raw ?? 0}') ?? 0;
   }
+
+  static Future<bool> applyJournalOwner(
+    Transaction txn, {
+    required String owner,
+    required String group,
+    required String newOwner,
+    required GroupJournalTenure tenure,
+    required BigInt revision,
+  }) async {
+    final local = await GroupJournalTenureStore.read(txn, owner, group);
+    if (local == null || GroupJournalTenureStore.compare(local, tenure) < 0) {
+      throw StateError('Missing current group Journal tenure');
+    }
+    if (GroupJournalTenureStore.compare(local, tenure) > 0) return false;
+
+    final scope = 'owner-transfer:$owner:${tenure.epoch}';
+    final previous = await _readEditRevision(txn, scope, group);
+    if (previous != null && previous >= revision) return false;
+    final count = await txn.update(
+      tableName,
+      {ownerUid: newOwner},
+      where: '$groupId = ? AND $status = 1',
+      whereArgs: [group],
+    );
+    if (count != 1) throw StateError('Group owner row unavailable');
+    await _writeEditRevision(txn, scope, group, revision);
+    return true;
+  }
+
+  static const _editRevisionTable = 'local_group_journal_edit_revision';
+
+  static Future<BigInt?> _readEditRevision(
+    Transaction txn,
+    String scope,
+    String gid,
+  ) async {
+    await txn.execute(
+      'CREATE TABLE IF NOT EXISTS $_editRevisionTable (scope TEXT NOT NULL, '
+      'gid TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY (scope, gid))',
+    );
+    final rows = await txn.query(
+      _editRevisionTable,
+      where: 'scope = ? AND gid = ?',
+      whereArgs: [scope, gid],
+    );
+    return rows.isEmpty
+        ? null
+        : BigInt.parse(rows.single['revision']! as String);
+  }
+
+  static Future<int> _writeEditRevision(
+    Transaction txn,
+    String scope,
+    String gid,
+    BigInt revision,
+  ) => txn.insert(_editRevisionTable, {
+    'scope': scope,
+    'gid': gid,
+    'revision': revision.toString(),
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   Future<List<GroupModel>> page({
     int limit = 1000,
