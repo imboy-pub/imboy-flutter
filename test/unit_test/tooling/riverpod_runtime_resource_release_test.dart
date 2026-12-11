@@ -30,7 +30,8 @@ void main() {
           expect(
             clock.pendingTimers,
             isEmpty,
-            reason: 'disposing the owning ProviderContainer must cancel the '
+            reason:
+                'disposing the owning ProviderContainer must cancel the '
                 'MessageScrollManager highlight timer',
           );
         });
@@ -43,7 +44,8 @@ void main() {
         expect(
           () => expect(clock.pendingTimers, isEmpty),
           throwsA(isA<TestFailure>()),
-          reason: 'the negative control proves the timer-leak assertion fails '
+          reason:
+              'the negative control proves the timer-leak assertion fails '
               'when cleanup is omitted',
         );
         for (final timer in clock.pendingTimers) {
