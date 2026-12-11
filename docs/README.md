@@ -64,6 +64,22 @@
 > 构建与发布的完整流程以 [build-and-release.md](./build-and-release.md) 为准；白标 flavor 引入后 Android 构建必传 `--flavor standard`。
 
 ```agsl
+
+flutter clean
+flutter pub get
+cd ios
+
+pod cache clean --all
+rm Podfile.lock
+rm -rf .symlinks/
+
+pod update
+pod repo update
+pod install --repo-update
+pod update
+pod install
+cd ..
+
 flutter build apk --release --flavor standard \
         --obfuscate \
         --split-debug-info=debugInfo \
