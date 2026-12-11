@@ -253,6 +253,9 @@ jobs:
       - name: Riverpod lifecycle ratchet
         run: dart run tool/check_riverpod_lifecycle.dart
 
+      - name: Riverpod runtime resource release tests
+        run: flutter test test/unit_test/tooling/riverpod_runtime_resource_release_test.dart
+
       # ----------------------------------------------------------------
       # 1.6a) i18n 审计门（FL07 / PREP-21）：结构门（重复/空值/null/
       #       非串/placeholder/非法 alias/extra/未登记 locale/latin_residue

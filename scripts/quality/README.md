@@ -133,3 +133,45 @@ pre-commit 已有 staged 文件级快速反馈，全仓门放 pre-push 与 CI。
 | `analyze_baseline.txt` | `bash scripts/quality/check_analyze_increment.sh --update-baseline` |
 
 重采基线必须与引发变更的代码**同一个提交** review，防止借基线掩盖新增问题。
+
+## 4. Riverpod runtime resource release (APP-01)
+
+The declaration ratchet `tool/check_riverpod_lifecycle.dart` only records whether
+generated Riverpod declarations make the `keepAlive` decision explicit. It is
+not evidence that a resource is actually released.
+
+Runtime acceptance is a separate executable test layer:
+
+- `test/unit_test/tooling/riverpod_runtime_resource_release_test.dart`
+  exercises the production `MessageScrollManager` provider and asserts its
+  real highlight `Timer` is gone after its owning `ProviderContainer` is
+  disposed.
+- The same suite contains negative controls proving that a deliberately
+  unowned timer is detected and that a cancelled stream subscription no
+  longer delivers events.
+- CI runs this suite as a separate step immediately after the declaration
+  ratchet. A green declaration ratchet must never be reported as runtime
+  resource-release PASS.
+
+Current evidence boundary:
+
+| Resource family | Runtime evidence in this change | Status |
+|---|---|---|
+| Timer | Production MessageScrollManager highlight timer + leak negative control | Test added; CI not yet run |
+| StreamSubscription | Controlled stream cancellation delivery assertion | Test added; CI not yet run |
+| Text/scroll/photo controllers | No production-provider disposal assertion added | BLOCKED |
+| Socket / LiveKit Room / AudioPlayer | No native/plugin-backed close/dispose assertion added | BLOCKED |
+| Account/session-scoped callbacks and late writes | No production account-switch race assertion added | BLOCKED |
+
+Do not promote APP-01 to fully accepted while any applicable resource family
+remains BLOCKED. Extend the matrix with the owning production provider, the
+observable release oracle, a positive case, a deliberate missing-cleanup
+negative case, repeated cleanup, and stale-session/late-callback coverage.
+Platform/plugin paths that cannot run on the CI host remain BLOCKED rather than
+being inferred from a mock-only test.
+
+Canonical command:
+
+```bash
+flutter test test/unit_test/tooling/riverpod_runtime_resource_release_test.dart
+```
