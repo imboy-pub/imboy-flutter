@@ -1,13 +1,15 @@
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/component/chat/message_scroll_provider.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 void main() {
   group('APP-01 Riverpod runtime resource release', () {
-    test('MessageScrollManager cancels its highlight timer on container dispose', () {
+    test(
+      'MessageScrollManager cancels its highlight timer on container dispose',
+      () {
       fakeAsync((clock) {
         final container = ProviderContainer();
         final subscription = container.listen(
@@ -29,8 +31,8 @@ void main() {
           reason: 'disposing the owning ProviderContainer must cancel the '
               'MessageScrollManager highlight timer',
         );
-      });
-    });
+      },
+    );
 
     test('runtime leak oracle rejects a deliberately unowned timer', () {
       fakeAsync((clock) {
