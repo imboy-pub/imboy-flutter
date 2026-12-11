@@ -162,18 +162,24 @@ class GroupScheduleService {
     required dynamic scheduleId,
   }) async {
     try {
-      final success = await _api.cancelSchedule(
+      // G 消费：payload 含 id（十进制字符串）+ 尽力而为的 chat_message
+      // （text + payload.system_tip=true）——落库同 create 流（复用
+      // persistGroupCollabCreatedMessage），无 tip 时仅取消成功。
+      final created = await _api.cancelSchedule(
         groupId: groupId,
         scheduleId: scheduleId,
       );
-      if (success) {
-        iPrint('GroupScheduleService: 取消日程成功 - $scheduleId');
-        final scheduleIdText = _normalizeScheduleId(scheduleId);
-        AppEventBus.fire(
-          ScheduleCanceledEvent(groupId: groupId, scheduleId: scheduleIdText),
-        );
+      if (created == null) {
+        iPrint('GroupScheduleService: 取消日程失败 - $scheduleId');
+        return false;
       }
-      return success;
+      final result = await persistGroupCollabCreatedMessage(created);
+      iPrint('GroupScheduleService: 取消日程成功 - $scheduleId');
+      final scheduleIdText = _normalizeScheduleId(scheduleId);
+      AppEventBus.fire(
+        ScheduleCanceledEvent(groupId: groupId, scheduleId: scheduleIdText),
+      );
+      return result != null;
     } catch (e) {
       iPrint('GroupScheduleService: 取消日程失败 - $e');
       return false;

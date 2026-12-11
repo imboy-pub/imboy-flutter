@@ -119,18 +119,26 @@ class GroupScheduleApi extends HttpClient {
   }
 
   /// 取消日程
-  Future<bool> cancelSchedule({
+  ///
+  /// G 消费：成功返回后端 payload（含 schedule_id/id/chat_message，
+  /// chat_message 为尽力而为的系统提示，缺失时取消仍成功）；失败返回 null。
+  Future<Map<String, dynamic>?> cancelSchedule({
     required String groupId,
     required dynamic scheduleId,
   }) async {
     final scheduleIdText = _toScheduleId(scheduleId);
-    if (scheduleIdText.isEmpty) return false;
+    if (scheduleIdText.isEmpty) return null;
 
     final resp = await post(
       API.groupScheduleCancel,
       data: {'group_id': groupId, 'schedule_id': scheduleIdText},
     );
-    return resp.ok;
+    if (!resp.ok || resp.payload == null) {
+      return null;
+    }
+    return Map<String, dynamic>.from(
+      IMBoyHttpResponse.payloadAsMap(resp.payload),
+    );
   }
 
   /// 获取日程详情
