@@ -42,6 +42,7 @@ import 'package:imboy/app_core/feature_flags/runtime_feature_recovery.dart';
 import 'package:imboy/service/app_upgrade_service.dart';
 import 'package:imboy/service/message_actions.dart';
 import 'package:imboy/service/message_read_sync_plan.dart';
+import 'package:imboy/service/schedule_invalidate_s2c.dart';
 import 'package:imboy/service/account_preferences.dart';
 import 'package:imboy/service/e2ee_service.dart';
 import 'package:imboy/service/safety_number_service.dart';
@@ -191,6 +192,9 @@ class MessageS2CService {
     'moment_deleted',
     'moment_updated',
     'manifest_updated',
+    // ECC-074 O3.2 B′：日程薄失效事件——durable 语义由 switch case 内
+    // await（效果落库成功才 ACK）承接；终态分类见 schedule_invalidate_s2c。
+    'schedule_invalidate',
   };
 
   // These server-staged actions carry no content type. Keep them pending
@@ -625,6 +629,13 @@ class MessageS2CService {
           break;
         case 'manifest_updated':
           await RuntimeFeatureRecovery.refreshNow();
+          break;
+        case 'schedule_invalidate':
+          // B′（ECC-074 O3.2）：薄失效事件。**await（禁 unawaited）**：
+          // P0-1 不变量「效果落库成功才 ACK」——瞬态失败抛出（本层 catch
+          // 回滚去重占位、不 ACK → 服务端 18s×6 重发→离线补拉逐帧重投）；
+          // 终态（解析失败/终态码/防乱序跳过）→ 正常返回（ACK 丢弃）。
+          await handleScheduleInvalidateS2C(payload: payloadMap);
           break;
         default:
           // Unknown control-only events retain their forward-compatible ACK.
