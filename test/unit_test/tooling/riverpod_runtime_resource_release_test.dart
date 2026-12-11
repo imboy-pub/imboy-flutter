@@ -10,27 +10,30 @@ void main() {
     test(
       'MessageScrollManager cancels its highlight timer on container dispose',
       () {
-      fakeAsync((clock) {
-        final container = ProviderContainer();
-        final subscription = container.listen(
-          messageScrollManagerProvider,
-          (_, _) {},
-        );
-        final notifier = container.read(messageScrollManagerProvider.notifier);
+        fakeAsync((clock) {
+          final container = ProviderContainer();
+          final subscription = container.listen(
+            messageScrollManagerProvider,
+            (_, _) {},
+          );
+          final notifier = container.read(
+            messageScrollManagerProvider.notifier,
+          );
 
-        notifier.highlightMessage('message-1');
-        expect(clock.pendingTimers, hasLength(1));
+          notifier.highlightMessage('message-1');
+          expect(clock.pendingTimers, hasLength(1));
 
-        subscription.close();
-        container.dispose();
-        clock.flushMicrotasks();
+          subscription.close();
+          container.dispose();
+          clock.flushMicrotasks();
 
-        expect(
-          clock.pendingTimers,
-          isEmpty,
-          reason: 'disposing the owning ProviderContainer must cancel the '
-              'MessageScrollManager highlight timer',
-        );
+          expect(
+            clock.pendingTimers,
+            isEmpty,
+            reason: 'disposing the owning ProviderContainer must cancel the '
+                'MessageScrollManager highlight timer',
+          );
+        });
       },
     );
 
