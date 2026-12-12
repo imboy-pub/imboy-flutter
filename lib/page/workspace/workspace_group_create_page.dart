@@ -132,6 +132,7 @@ class _WorkspaceGroupCreatePageState
         final r = await GroupApi().createWorkspaceGroup(
           workspaceId: widget.workspaceId,
           memberUserIds: memberUserIds,
+          title: title.isEmpty ? null : title,
         );
         AppLoading.dismiss();
         if (mounted) {
