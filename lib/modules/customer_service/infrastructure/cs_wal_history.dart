@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'cs_api.dart';
 
 enum CsHistoryMode { canonical, wal }
@@ -26,14 +28,16 @@ final _eventIdPattern = RegExp(r'^fenced-event:[0-9a-fA-F]{64}$');
 final _decimal = RegExp(r'^(0|[1-9][0-9]*)$');
 
 int csWalSequence(Object? raw) {
-  const maxSequence = 0x7fffffffffffffff;
   final text = switch (raw) {
     int value => value.toString(),
     String value => value,
     _ => '',
   };
-  final parsed = _decimal.hasMatch(text) ? int.tryParse(text) : null;
-  if (parsed == null || parsed > maxSequence) {
+  final parsed = text.length <= 19 && _decimal.hasMatch(text)
+      ? int.tryParse(text)
+      : null;
+  // A web cursor must round-trip without JavaScript integer rounding.
+  if (parsed == null || (kIsWeb && parsed > 9007199254740991)) {
     throw const CsApiException(0, 'wal-sequence-invalid');
   }
   return parsed;

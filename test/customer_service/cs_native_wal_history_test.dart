@@ -137,6 +137,16 @@ CsSessionFlow _flow(_Api api, _Cache cache) => CsSessionFlow(
 );
 
 void main() {
+  test('native WAL cursor preserves signed 64-bit precision', () {
+    const max = '9223372036854775807';
+    expect(csWalSequence(max).toString(), max);
+    expect(
+      () => csWalSequence('9223372036854775808'),
+      throwsA(isA<CsApiException>()),
+    );
+    expect(() => csWalSequence('-1'), throwsA(isA<CsApiException>()));
+  });
+
   test('target conflicts cannot block later pending ACK pages', () async {
     final cache = _Cache();
     final api = _Api(cache);
