@@ -6,6 +6,8 @@
 library;
 
 import 'package:imboy/service/migration_manifest.dart';
+import 'package:imboy/service/migrations/role_revision_v43.dart';
+import 'package:imboy/service/migrations/channel_message_removal_v44.dart';
 import 'package:imboy/service/migrations/downgrade_edges_all.dart';
 import 'package:imboy/service/migrations/downgrade_edges_v39.dart';
 import 'package:imboy/service/migrations/downgrade_edges_v40.dart';
@@ -46,6 +48,10 @@ final MigrationManifest kMigrationManifest = MigrationManifest([
   ...kUpgradeEdgesV41,
   ...kUpgradeEdgesV42,
   ...kUpgradeEdgesV43,
+  kChannelRoleUpgradeV43,
+  kChannelMessageRemovalUpgradeV44,
+  kChannelMessageRemovalDowngradeV44,
+  kChannelRoleDowngradeV43,
   ...kDowngradeEdgesV42,
   ...kDowngradeEdgesV40,
   ...kDowngradeEdgesV39,

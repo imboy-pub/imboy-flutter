@@ -34,6 +34,17 @@
 -- PRAGMA user_version = 9;
 
 
+-- VERSION: 45
+-- DESC: drop channel message removals
+DROP TRIGGER channel_message_removed_insert_guard;
+DROP TABLE channel_message_removal;
+PRAGMA user_version = 44;
+
+-- VERSION: 44
+-- DESC: drop channel role revision
+DROP TABLE channel_role_revision;
+PRAGMA user_version = 43;
+
 -- VERSION: 42
 -- DESC: drop L4 device sync cursor shadow table
 

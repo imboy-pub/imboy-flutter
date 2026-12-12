@@ -1833,3 +1833,27 @@ CREATE TABLE enterprise_notice_inbox (
   state INTEGER NOT NULL DEFAULT 0 CHECK (state IN (0, 1, 2))
 );
 PRAGMA user_version = 43;
+
+-- VERSION: 44
+-- DESC: channel role revision
+CREATE TABLE channel_role_revision (
+  channel_id TEXT PRIMARY KEY,
+  revision TEXT NOT NULL
+);
+PRAGMA user_version = 44;
+
+-- VERSION: 45
+-- DESC: channel message removals
+CREATE TABLE channel_message_removal (
+  channel_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  PRIMARY KEY (channel_id, message_id)
+);
+CREATE TRIGGER channel_message_removed_insert_guard BEFORE INSERT ON channel_message
+WHEN EXISTS (
+  SELECT 1 FROM channel_message_removal
+  WHERE channel_id = CAST(NEW.channel_id AS TEXT)
+    AND message_id = CAST(NEW.id AS TEXT)
+)
+BEGIN SELECT RAISE(IGNORE); END;
+PRAGMA user_version = 45;
