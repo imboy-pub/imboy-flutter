@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/config/env.dart';
 import 'package:imboy/config/init.dart';
+import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/auth_session_scope.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/store/model/group_member_model.dart';
@@ -125,21 +126,30 @@ class GroupListSessionPersistence {
   /// Invalidation observed inside the callback throws and rolls back. A change
   /// after the last check but before native commit cannot be cancelled here;
   /// the fixed database still prevents a write to the next account's database.
-  Future<GroupModel> saveGroup(
+  Future<GroupModel?> saveGroup(
     Map<String, dynamic> json, {
     required String attr,
   }) async {
     checkCurrent();
-    GroupModel result;
+    GroupModel? result;
     try {
       result = await _database.transaction((txn) async {
         checkCurrent();
-        final group = await GroupRepo().save(
-          '',
+        final gid = (json['id'] ?? json['group_id'] ?? json['gid'] ?? '')
+            .toString();
+        final scope = AccountLocalTaskOwner(
+          uid: session.uid,
+          environment: environment.isEmpty ? 'pro' : environment,
+          endpoint: endpoint,
+        ).storageDigest;
+        final group = await GroupRepo().saveDetail(
+          gid,
           json,
-          txn: txn,
+          transaction: txn,
+          scope: scope,
           checkSession: checkCurrent,
         );
+        if (group == null) return null;
         checkCurrent();
         await _syncSelfMembership(txn, group, attr);
         checkCurrent();

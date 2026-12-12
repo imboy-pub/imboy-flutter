@@ -116,8 +116,13 @@ class GroupSessionService {
   ///
   /// 仅用于群 gid（数字 TSID）；'c2c' 域单聊材料不受影响（':' 前缀
   /// 匹配 + 群 gid 恒为数字，无前缀碰撞面）。
-  Future<void> forgetGroup(String gid) async {
+  Future<void> forgetGroup(String gid, {bool Function()? isCurrent}) async {
     if (gid.isEmpty) return;
+    void requireCurrent() {
+      if (isCurrent?.call() == false) throw StateError('group session changed');
+    }
+
+    requireCurrent();
     _outbound.remove(gid);
     _inbound.removeWhere((key, _) => key.startsWith('$gid:'));
     _restoredGrants.removeWhere((key, _) => key.startsWith('$gid:'));
@@ -137,9 +142,11 @@ class GroupSessionService {
       for (final key in keys) {
         final hit = key == flagKey || keyPrefixes.any(key.startsWith);
         if (!hit) continue;
+        requireCurrent();
         try {
           await StorageSecureService.to.delete(key: key);
         } on Object catch (e) {
+          if (isCurrent != null) rethrow;
           failures += 1;
           iPrint(
             '[group_session] forgetGroup delete $key failed '
@@ -151,6 +158,7 @@ class GroupSessionService {
         iPrint('[group_session] forgetGroup gid=$gid residual=$failures');
       }
     } on Object catch (e) {
+      if (isCurrent != null) rethrow;
       iPrint('[group_session] forgetGroup readAll errType=${e.runtimeType}');
     }
   }

@@ -24,6 +24,11 @@
 library;
 
 import 'package:imboy/store/model/channel_decimal_id.dart';
+import 'package:synchronized/synchronized.dart';
+
+String groupNoticeRefreshKey(String gid) => 'group_notice_refresh:$gid';
+
+final groupNoticeRefreshLock = Lock();
 
 /// 解析结果（sealed）：
 ///   - `GroupNoticePublishedPayload`：gid/notice_id/publisher_id 合法
@@ -129,9 +134,7 @@ Future<void> handleGroupNoticeS2C({
   final parsed = parseGroupNoticePublishedPayload(payload);
   switch (parsed) {
     case GroupNoticeParseError(:final reason):
-      logFn(
-        '[group_notice_published] parse_failed reason=$reason payload=$payload',
-      );
+      logFn('[group_notice_published] parse_failed reason=$reason');
       return;
     case GroupNoticePublishedPayload():
       fireEvent(parsed);

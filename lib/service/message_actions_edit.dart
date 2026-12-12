@@ -132,6 +132,9 @@ extension MessageActionsEdit on MessageActions {
         archiveVersion: archiveVersion,
       );
     }
+    if (archiveVersion > 0) {
+      await _confirmMessageActionDurable(currentUid, requireCurrent);
+    }
     requireCurrent();
     if (isMyEdit && editMsgId.isNotEmpty) {
       AppEventBus.fire(
@@ -294,10 +297,16 @@ extension MessageActionsEdit on MessageActions {
       if (current == null ||
           current.fromId != original.fromId ||
           current.toId != original.toId ||
-          current.type != original.type ||
-          current.msgType != original.msgType ||
-          IMBoyMessageStatus.isRevokedStatus(current.status)) {
-        throw StateError('edit target changed or revoked');
+          current.type != original.type) {
+        throw StateError('edit target changed');
+      }
+      if (IMBoyMessageStatus.isRevokedStatus(current.status)) {
+        // A committed revoke is terminal even if an earlier edit receipt was lost.
+        if (archiveVersion > 0 && current.type == 'C2C') return null;
+        throw StateError('edit target revoked');
+      }
+      if (current.msgType != original.msgType) {
+        throw StateError('edit target changed');
       }
       final payload = Map<String, dynamic>.from(current.payloadMap);
       // Persist the authenticated plaintext C2C version independently of the

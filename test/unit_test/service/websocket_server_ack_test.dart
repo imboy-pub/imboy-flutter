@@ -24,6 +24,7 @@ import 'package:imboy/config/const.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/ack_manager.dart';
+import 'package:imboy/service/message_retry.dart';
 import 'package:imboy/service/events/events.dart';
 import 'package:imboy/service/protocol/imboy_frame.dart';
 import 'package:imboy/service/websocket.dart';
@@ -157,6 +158,43 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 30));
       expect(fake.capturingSink.sent, isEmpty);
     });
+
+    test(
+      'temporary send failure keeps the retry pending until the real ACK',
+      () async {
+        SharedPreferences.setMockInitialValues({Keys.currentUid: '101'});
+        await StorageService.init();
+        final retry = MessageRetry.instance;
+        retry.clearRetryQueue();
+        addTearDown(retry.clearRetryQueue);
+        retry.addToRetryQueue(xid, 'C2C');
+        expect(retry.getRetryInfo(xid), isNotNull);
+
+        final received = <WebSocketMessageReceivedEvent>[];
+        final sub = AppEventBus.on<WebSocketMessageReceivedEvent>().listen(
+          received.add,
+        );
+        addTearDown(sub.cancel);
+        final confirmed = AppEventBus.on<WebSocketMessageReceivedEvent>()
+            .firstWhere((event) => event.type == 'C2C_SERVER_ACK');
+
+        svc.handleV2BinaryForTest(
+          _s2cFrame({
+            'id': xid,
+            'type': 'S2C',
+            'action': 'service_unavailable',
+          }),
+        );
+        expect(retry.getRetryInfo(xid), isNotNull);
+
+        svc.handleV2BinaryForTest(
+          _s2cFrame({'id': xid, 'type': 'C2C_SERVER_ACK'}),
+        );
+        await confirmed.timeout(const Duration(seconds: 1));
+        expect(received.map((event) => event.type), ['C2C_SERVER_ACK']);
+        expect(fake.capturingSink.sent, isEmpty);
+      },
+    );
 
     test('C2C_SERVER_ACK 转发下游且不触发反向 ACK', () async {
       final forwarded = AppEventBus.on<WebSocketMessageReceivedEvent>().first;

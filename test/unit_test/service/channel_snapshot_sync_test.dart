@@ -160,8 +160,16 @@ class _InvalidatingRepo extends ChannelRepo {
   _InvalidatingRepo(this.invalidate);
   final void Function() invalidate;
   @override
-  Future<void> saveChannel(ChannelModel channel, {Transaction? txn}) async {
-    await super.saveChannel(channel, txn: txn);
+  Future<void> saveChannel(
+    ChannelModel channel, {
+    Transaction? txn,
+    bool authoritativeRole = false,
+  }) async {
+    await super.saveChannel(
+      channel,
+      txn: txn,
+      authoritativeRole: authoritativeRole,
+    );
     invalidate();
   }
 }

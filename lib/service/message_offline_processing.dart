@@ -56,6 +56,9 @@ Future<bool> _writeOfflineBatch(
     final ordinaryMessages = <Map<String, dynamic>>[];
     for (final msg in processedMessages) {
       requireCurrent();
+      if (type == 'C2G' && msg['offline_group_read'] == true) {
+        continue; // Apply read sync after the potential target rows commit.
+      }
       if ((type == 'C2G' && msg.containsKey('offline_terminal')) ||
           !MessageOfflineService.requiresSecureReceivePath(msg)) {
         ordinaryMessages.add(msg);
@@ -84,7 +87,7 @@ Future<bool> _writeOfflineBatch(
     Object? ordinaryFailure;
     StackTrace? ordinaryFailureStack;
     if (ordinaryMessages.isNotEmpty) {
-      final terminalPage =
+      final guardedGroupPage =
           type == 'C2G' &&
           ordinaryMessages.any(
             (msg) =>
@@ -98,7 +101,9 @@ Future<bool> _writeOfflineBatch(
         final ids = await MessageRepo(tableName: MessageRepo.getTableName(type))
             .batchInsertOfflineMessages(
               ordinaryMessages,
-              requireGroupOfflineCurrent: terminalPage ? requireCurrent : null,
+              requireGroupOfflineCurrent: guardedGroupPage
+                  ? requireCurrent
+                  : null,
               onS2CMessage: (msgData) async {
                 // 处理 S2C 消息
                 await MessageS2CService.switchS2C(
@@ -124,7 +129,7 @@ Future<bool> _writeOfflineBatch(
                     },
             );
         requireCurrent();
-        if (terminalPage && kIsWeb) {
+        if (guardedGroupPage && kIsWeb) {
           final session = authSessionReader.current;
           final db = await SqliteService.to.db;
           requireCurrent();
@@ -145,7 +150,14 @@ Future<bool> _writeOfflineBatch(
         ordinaryFailureStack = stack;
       }
     }
-    final msgIds = {...encryptedAckIds, ...ordinaryAckIds}.toList();
+    final groupReadAckIds = type == 'C2G' && ordinaryFailure == null
+        ? await _applyOfflineGroupReadSync(processedMessages, requireCurrent)
+        : const <String>[];
+    final msgIds = {
+      ...encryptedAckIds,
+      ...ordinaryAckIds,
+      ...groupReadAckIds,
+    }.toList();
 
     if (msgIds.isNotEmpty) {
       requireCurrent();
@@ -294,4 +306,55 @@ Future<void> _applyCursorClaimsInTransaction(
     );
     appliedClaims[entry.key] = claim;
   }
+}
+
+Future<List<String>> _applyOfflineGroupReadSync(
+  List<Map<String, dynamic>> messages,
+  void Function() requireCurrent,
+) async {
+  final acknowledged = <String>[];
+  final uid = authSessionReader.current.uid;
+  var appliedLocalRead = false;
+  for (final message in messages) {
+    if (message['offline_group_read'] != true) continue;
+    requireCurrent();
+    final id = message['msg_id'];
+    final actor = message['from']?.toString() ?? '';
+    final body = message['payload'];
+    if (id is! String ||
+        !id.startsWith('group-action:') ||
+        id != message['journal_event_id'] ||
+        actor.isEmpty ||
+        uid.isEmpty ||
+        message['action'] != 'message_read_sync' ||
+        body is! Map ||
+        body['conversation_type'] != 'c2g' ||
+        body['gid']?.toString() != message['to']?.toString() ||
+        body['msg_ids'] is! List ||
+        (body['msg_ids'] as List).isEmpty) {
+      throw const FormatException('Invalid WAL group read sync');
+    }
+    // A peer's read cursor belongs to that peer, not to the local account.
+    if (actor == uid) {
+      await MessageS2CService.switchS2C({
+        ...message,
+        'type': 'S2C',
+        'to': uid,
+      }, propagateErrors: true);
+      requireCurrent();
+      appliedLocalRead = true;
+    }
+    acknowledged.add(id);
+  }
+  if (appliedLocalRead && kIsWeb) {
+    final db = await SqliteService.to.db;
+    requireCurrent();
+    if (db == null) throw StateError('Group offline storage unavailable');
+    await durableBrowserAccountDatabase(
+      db,
+      databaseName: SqliteService.databaseNameForUid(uid),
+    );
+    requireCurrent();
+  }
+  return acknowledged;
 }

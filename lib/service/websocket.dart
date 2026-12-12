@@ -1054,8 +1054,21 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
       // 合并日志：每条消息仅 1 次日志调用（避免 PrettyPrinter 重复格式化）
       iPrint('[WS] msg type=$messageType id=$messageId action=$action');
 
-      // These connection-level notices have no originating message ID. Inform
-      // the user without acknowledging a send, clearing retries or reconnecting.
+      if (messageType == 'S2C' &&
+          normalizedAction == 'SERVICE_UNAVAILABLE' &&
+          messageId.isNotEmpty) {
+        final pending = MessageRetry.instance.getRetryInfo(messageId);
+        final session = UserRepoLocal.to;
+        if (pending != null &&
+            !session.isAuthTransitioning &&
+            pending.ownerUid == session.currentUid &&
+            pending.sessionGeneration == session.sessionGeneration) {
+          // The outbox keeps this message pending until an ACK or retry exhaustion.
+          return;
+        }
+      }
+
+      // Surface global errors and errors for requests outside the send outbox.
       if (messageType == 'S2C' &&
           (normalizedAction == 'RATE_LIMITED' ||
               normalizedAction == 'SERVICE_UNAVAILABLE')) {
@@ -1077,16 +1090,13 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
         } else if (messageType.startsWith('WEBRTC_')) {
           _sendAckDirectSafe('WEBRTC', messageId);
         } else if (shouldAcknowledgeBusinessFrame(
-              messageType,
-              msg['msg_type'],
-            ) &&
-            !(messageType == 'S2C' &&
-                (normalizedAction == 'GROUP_MEMBER_ROLE' ||
-                    normalizedAction == 'GROUP_TRANSFER') &&
-                (messageId.startsWith('s2cnotice:') ||
-                    (msg['msg_id']?.toString() ?? '').startsWith(
-                      's2cnotice:',
-                    )))) {
+          messageType,
+          msg['msg_type'],
+          normalizedAction: normalizedAction,
+          messageId: isWalS2CMessageId(msg['msg_id']?.toString() ?? '')
+              ? msg['msg_id'].toString()
+              : messageId,
+        )) {
           _sendAckSafe(messageType, messageId);
         }
         _handleMessageAck(action, messageId, reason: msg['reason']?.toString());
@@ -1511,10 +1521,12 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
       return false;
     }
     final gateId = wireId ?? messageId;
-    if (!dispatchClaimed &&
+    final hasGate =
         !outbound.isControlAck &&
+        !outbound.isC2cReadReceipt &&
         gateId != null &&
-        gateId.isNotEmpty) {
+        gateId.isNotEmpty;
+    if (!dispatchClaimed && hasGate) {
       try {
         if (!await AttachmentUploadTaskRepo().claimOutboxDispatch(
           gateId,
@@ -1538,8 +1550,6 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
       if (!await _acceptOlmSender(outbound) || !current()) return false;
       final selectedChannel = _channel;
       if (selectedChannel == null) return false;
-      final hasGate =
-          !outbound.isControlAck && gateId != null && gateId.isNotEmpty;
       final token = _outboxAttemptToken();
       final uploads = AttachmentUploadTaskRepo();
       var began = false;
@@ -1617,14 +1627,16 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
           );
         }
         iPrint('> ws: 消息发送失败: ${e.runtimeType}');
-        await _handleSendFailure(message, messageId, ownerUid, generation);
+        if (!outbound.isC2cReadReceipt) {
+          await _handleSendFailure(message, messageId, ownerUid, generation);
+        }
         return false;
       }
     }
 
     // 连接断开：仅未被重试状态机跟踪的消息入离线队列（B×D 去重，
     // 否则重连时离线队列重放 + MessageRetry 重投 = 同一消息双发）
-    if (shouldEnqueueOffline(messageId)) {
+    if (!outbound.isC2cReadReceipt && shouldEnqueueOffline(messageId)) {
       iPrint('> ws: 连接断开，消息入队');
       _enqueueMessage(message, ownerUid, generation);
     } else {

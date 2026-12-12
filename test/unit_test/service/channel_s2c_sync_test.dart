@@ -1,3 +1,7 @@
+import 'package:imboy/service/sqlite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart'
+    show databaseFactoryFfi, inMemoryDatabasePath, sqfliteFfiInit;
+import 'package:sqflite_sqlcipher/sqflite.dart' show Transaction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/service/channel_service.dart';
 import 'package:imboy/service/event_bus.dart';
@@ -42,12 +46,16 @@ class _FakeChannelRepo extends ChannelRepo {
   }
 
   @override
-  Future<void> saveChannel(ChannelModel channel, {dynamic txn}) async {
+  Future<void> saveChannel(
+    ChannelModel channel, {
+    Transaction? txn,
+    bool authoritativeRole = false,
+  }) async {
     savedChannels.add(channel);
   }
 
   @override
-  Future<int> deleteChannel(String channelId) async {
+  Future<int> deleteChannel(String channelId, {Transaction? txn}) async {
     deletedChannels.add(channelId);
     return 1;
   }
@@ -73,13 +81,25 @@ class _FakeChannelMessageRepo extends ChannelMessageRepo {
   final Map<String, bool> pinnedByMessageId = <String, bool>{};
 
   @override
+  Future<void> deleteChannelMessage(
+    String channelId,
+    String messageId,
+    Transaction txn,
+  ) async {
+    await deleteMessage(messageId);
+  }
+
+  @override
   Future<int> deleteMessage(String messageId) async {
     deletedMessageIds.add(messageId);
     return 1;
   }
 
   @override
-  Future<int> deleteMessagesByChannel(String channelId) async {
+  Future<int> deleteMessagesByChannel(
+    String channelId, {
+    Transaction? txn,
+  }) async {
     deletedChannelMessages.add(channelId);
     return 1;
   }
@@ -144,10 +164,15 @@ void main() {
           events.add,
         );
 
-        await service.handleChannelMessageDeleted({
-          'channel_id': 'ch-1',
-          'message_id': 'msg-1',
-        });
+        await _withChannelActionDatabase(
+          () => service.applyChannelMessageAction(
+            'ch-1',
+            'msg-1',
+            'channel_message_deleted',
+            const {},
+            isCurrent: () => true,
+          ),
+        );
 
         await Future<void>.delayed(const Duration(milliseconds: 10));
         await sub.cancel();
@@ -172,10 +197,15 @@ void main() {
         events.add,
       );
 
-      await service.handleChannelMessageRevoked({
-        'channel_id': 'ch-2',
-        'message_id': 'msg-2',
-      });
+      await _withChannelActionDatabase(
+        () => service.applyChannelMessageAction(
+          'ch-2',
+          'msg-2',
+          'channel_message_revoked',
+          const {},
+          isCurrent: () => true,
+        ),
+      );
 
       await Future<void>.delayed(const Duration(milliseconds: 10));
       await sub.cancel();
@@ -187,7 +217,7 @@ void main() {
       expect(events.single.reason, 'revoked');
     });
 
-    test('handleChannelMessageRevoked ignores empty channel_id', () async {
+    test('handleChannelMessageRevoked rejects a stale session', () async {
       final messageRepo = _FakeChannelMessageRepo();
       final service = ChannelService.forTest(
         api: _FakeChannelApi(),
@@ -199,10 +229,16 @@ void main() {
         events.add,
       );
 
-      await service.handleChannelMessageRevoked({
-        'channel_id': '',
-        'message_id': 'msg-x',
-      });
+      await expectLater(
+        service.applyChannelMessageAction(
+          '17',
+          '99',
+          'channel_message_revoked',
+          const {},
+          isCurrent: () => false,
+        ),
+        throwsStateError,
+      );
 
       await Future<void>.delayed(const Duration(milliseconds: 10));
       await sub.cancel();
@@ -212,7 +248,7 @@ void main() {
       expect(events, isEmpty);
     });
 
-    test('handleChannelMessageRevoked ignores empty message_id', () async {
+    test('handleChannelMessageRevoked rejects after device logout', () async {
       final messageRepo = _FakeChannelMessageRepo();
       final service = ChannelService.forTest(
         api: _FakeChannelApi(),
@@ -224,10 +260,16 @@ void main() {
         events.add,
       );
 
-      await service.handleChannelMessageRevoked({
-        'channel_id': 'ch-3',
-        'message_id': '',
-      });
+      await expectLater(
+        service.applyChannelMessageAction(
+          '17',
+          '99',
+          'channel_message_revoked',
+          const {},
+          isCurrent: () => false,
+        ),
+        throwsStateError,
+      );
 
       await Future<void>.delayed(const Duration(milliseconds: 10));
       await sub.cancel();
@@ -453,7 +495,7 @@ void main() {
     );
 
     test(
-      'handleChannelMessageDeleted ignores empty ids (parity with revoked)',
+      'handleChannelMessageDeleted rejects stale session (parity with revoked)',
       () async {
         final messageRepo = _FakeChannelMessageRepo();
         final service = ChannelService.forTest(
@@ -466,10 +508,16 @@ void main() {
           events.add,
         );
 
-        await service.handleChannelMessageDeleted({
-          'channel_id': '',
-          'message_id': '',
-        });
+        await expectLater(
+          service.applyChannelMessageAction(
+            '17',
+            '99',
+            'channel_message_deleted',
+            const {},
+            isCurrent: () => false,
+          ),
+          throwsStateError,
+        );
 
         await Future<void>.delayed(const Duration(milliseconds: 10));
         await sub.cancel();
@@ -509,4 +557,16 @@ void main() {
       );
     });
   });
+}
+
+Future<void> _withChannelActionDatabase(Future<void> Function() action) async {
+  sqfliteFfiInit();
+  final database = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+  SqliteService.setDbForTest(database);
+  try {
+    await action();
+  } finally {
+    SqliteService.setDbForTest(null);
+    await database.close();
+  }
 }

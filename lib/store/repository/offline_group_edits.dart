@@ -1,5 +1,15 @@
 part of 'offline_message_writer.dart';
 
+bool _isPlainStoredGroupEditTarget(Object? value) {
+  if (_isPlainArchiveEnvelope(value)) return true;
+  final metadata = _archivePayload(value);
+  // C2G stores a local sender-device marker in the e2ee database column.
+  final senderDevice = metadata?[MessageModel.localSenderDidKey];
+  return metadata?.length == 1 &&
+      senderDevice is String &&
+      senderDevice.isNotEmpty;
+}
+
 extension OfflineGroupEdits on OfflineMessageWriter {
   Future<Set<String>> _stageOfflineGroupEdits(
     Transaction txn,
@@ -186,13 +196,19 @@ extension OfflineGroupEdits on OfflineMessageWriter {
       [key.source],
     );
     final row = rows.singleOrNull;
-    if (row != null &&
-        (row['type'] != 'C2G' ||
-            row['from_id'] != key.sender ||
-            row['to_id'] != key.group ||
-            row['msg_type'] != 'text' ||
-            !_isPlainArchiveEnvelope(row['e2ee']))) {
-      throw const FormatException('Group edit target mismatch');
+    if (row != null) {
+      if (row['type'] != 'C2G' || row['msg_type'] != 'text') {
+        throw const FormatException('Group edit target type mismatch');
+      }
+      if (row['from_id'] != key.sender) {
+        throw const FormatException('Group edit target sender mismatch');
+      }
+      if (row['to_id'] != key.group) {
+        throw const FormatException('Group edit target group mismatch');
+      }
+      if (!_isPlainStoredGroupEditTarget(row['e2ee'])) {
+        throw const FormatException('Group edit target encryption mismatch');
+      }
     }
     if (row != null &&
         IMBoyMessageStatus.isRevokedStatus(row['status'] as int?)) {

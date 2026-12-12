@@ -243,6 +243,71 @@ Future<void> _applyCurrentSchema(Database db) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(() => UserRepoLocal.to.clearAuthTransitionFailureForTest());
+
+  test(
+    'group replay commits tenure with messages and rejects stale replay',
+    () async {
+      SharedPreferences.setMockInitialValues({Keys.currentUid: '995011'});
+      await StorageService.init();
+      sqfliteFfiInit();
+      final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      final container = ProviderContainer();
+      SqliteService.setDbForTest(db);
+      MessageRepo.setProviderContainer(container);
+      final repo = MessageRepo(tableName: MessageRepo.c2gTable);
+      try {
+        await _applyCurrentSchema(db);
+        final message = {
+          ..._messages.single,
+          'type': 'C2G',
+          'to': '995013',
+          'conv_seq': 1,
+          'journal_event_id': 'group-event',
+          'journal_member_epoch': '1',
+          'journal_member_version': '3',
+        };
+        Future<List<String>?> write(List<Map<String, dynamic>> frames) =>
+            repo.batchInsertOfflineMessages(
+              frames,
+              requireGroupOfflineCurrent: () {},
+            );
+        final second = {...message, 'msg_id': '116837000000000002'};
+        await expectLater(
+          write([
+            message,
+            {...second, 'journal_member_version': '0'},
+          ]),
+          throwsFormatException,
+        );
+        expect(await db.query(MessageRepo.c2gTable), isEmpty);
+        expect(
+          await db.rawQuery(
+            "SELECT name FROM sqlite_master WHERE name = 'local_group_journal_tenure'",
+          ),
+          isEmpty,
+        );
+        expect(await write([message]), ['116837000000000001']);
+        expect(await write([message]), ['116837000000000001']);
+        expect(
+          await write([
+            {...second, 'journal_member_version': '1'},
+          ]),
+          isEmpty,
+        );
+        expect(await db.query(MessageRepo.c2gTable), hasLength(1));
+        expect(
+          (await db.query('local_group_journal_tenure')).single['version'],
+          '3',
+        );
+      } finally {
+        await repo.waitForFtsReindexForTest();
+        container.dispose();
+        SqliteService.setDbForTest(null);
+        await db.close();
+      }
+    },
+  );
+
   test(
     'offline message is not published after session changes during mapping',
     () async {

@@ -13,6 +13,7 @@ import 'package:imboy/service/events/common_events.dart'
 import 'package:imboy/store/api/channel_api.dart';
 import 'package:imboy/store/model/attachment_recovery_origin.dart';
 import 'package:imboy/store/model/channel_comment_model.dart';
+import 'package:imboy/store/model/channel_decimal_id.dart';
 import 'package:imboy/store/model/channel_model.dart';
 import 'package:imboy/store/model/channel_message_model.dart';
 import 'package:imboy/store/model/channel_order_model.dart';
@@ -26,7 +27,10 @@ import 'package:imboy/store/repository/channel_message_outbox_repo.dart';
 import 'package:imboy/store/repository/channel_publish_outbox_repo.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/service/sqlite.dart';
+import 'package:synchronized/synchronized.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart' show Database;
+
+import 'account_preferences.dart';
 
 part 'channel_publish_recovery.dart';
 
@@ -1202,10 +1206,63 @@ class ChannelService {
 
   // ==================== 邀请相关（私有频道） ====================
 
+  static const _receivedInvitationKey = 'channel_received_invitation_wal';
+  static final _receivedInvitationLock = Lock();
+
+  Future<void> applyWalChannelInvitation(
+    String invitationId,
+    String channelId,
+    AccountPreferences owner,
+  ) async {
+    final entry = '$invitationId:$channelId';
+    final result = await _receivedInvitationLock.synchronized(
+      () => owner.updateList(_receivedInvitationKey, (current) {
+        if (current.contains(entry)) return current;
+        return [...current, entry];
+      }),
+    );
+    if (result == null || !owner.isCurrent) {
+      throw StateError('channel invitation was not recorded');
+    }
+    await handleChannelInvitationCreated({
+      'invitation_id': invitationId,
+      'channel_id': channelId,
+    });
+  }
+
+  List<Map<String, dynamic>> pendingWalInvitations(AccountPreferences owner) {
+    return [
+      for (final entry in owner.readList(_receivedInvitationKey))
+        if (entry.split(':') case [final id, final channelId])
+          {'id': id, 'channel_id': channelId, 'status': 0, 'wal_pending': true},
+    ];
+  }
+
   /// 获取我收到的邀请
   Future<List<Map<String, dynamic>>> getMyInvitations() async {
+    final owner = AccountPreferences.capture();
+    final sent = owner.readList(_receivedInvitationKey).toSet();
     try {
-      return await api.getMyInvitations();
+      final fetched = await api.getMyInvitations();
+      if (sent.isNotEmpty) {
+        final fetchedKeys = {
+          for (final row in fetched)
+            "${parseModelString(row['id'] ?? row['invitation_id'])}:"
+                "${parseModelString(row['channel_id'])}",
+        };
+        await _receivedInvitationLock.synchronized(
+          () => owner.updateList(
+            _receivedInvitationKey,
+            (current) => current
+                .where(
+                  (entry) =>
+                      !sent.contains(entry) || !fetchedKeys.contains(entry),
+                )
+                .toList(),
+          ),
+        );
+      }
+      return fetched;
     } catch (e) {
       // 不 fail-open：channel_invitation_page 已写好 _error + 重试 UI，
       // 吞掉异常会让"网络挂了"渲染成"你没有任何邀请"。
@@ -1331,6 +1388,91 @@ class ChannelService {
   /// 处理 WebSocket 推送的频道消息
   ///
   /// 由消息服务调用，处理实时推送的频道消息
+  Future<void> applyChannelPublication(
+    Map<String, dynamic> payload, {
+    required String recipientUid,
+    required bool Function() isCurrent,
+  }) async {
+    final message = ChannelMessageModel.fromJson(payload);
+    final channelId = message.channelId;
+    if (channelId == '0' || message.id == '0' || recipientUid.isEmpty) {
+      throw const FormatException('invalid channel publication');
+    }
+    final db = await SqliteService.to.db;
+    if (db == null || !isCurrent()) throw StateError('channel DB unavailable');
+    final local = await repo.getChannel(channelId);
+    final publicationInfo = local == null
+        ? _channelFromPublicationInfo(payload, message)
+        : null;
+    final refreshed = local == null
+        ? publicationInfo ?? await api.getChannel(channelId)
+        : null;
+    if (local == null &&
+        (refreshed == null ||
+            refreshed.id != channelId ||
+            !refreshed.isSubscribed)) {
+      throw StateError('channel subscription unavailable');
+    }
+    final inserted = await db.transaction((txn) async {
+      if (!isCurrent()) throw StateError('stale channel session');
+      if (refreshed != null &&
+          await repo.getChannel(channelId, txn: txn) == null) {
+        await repo.saveChannel(refreshed, txn: txn);
+        if (publicationInfo != null) {
+          await repo.saveSubscription(
+            ChannelSubscriptionModel(
+              channelId: channelId,
+              subscribedAt: message.createdAt,
+            ),
+            txn: txn,
+          );
+        }
+      }
+      if (await _messageRepo.hasSeenPublication(message, txn)) return false;
+      if (await repo.getChannel(channelId, txn: txn) == null) {
+        throw StateError('channel cache unavailable');
+      }
+      await _messageRepo.saveMessage(message, txn: txn);
+      if (message.authorId != recipientUid) {
+        await repo.incrementUnreadCount(channelId, txn: txn);
+      }
+      if (!isCurrent()) throw StateError('stale channel session');
+      return true;
+    });
+    if (!isCurrent()) throw StateError('stale channel session');
+    if (inserted) {
+      AppEventBus.fire(
+        ChannelNewMessageEvent(channelId: channelId, message: message.toMap()),
+      );
+    }
+  }
+
+  ChannelModel? _channelFromPublicationInfo(
+    Map<String, dynamic> payload,
+    ChannelMessageModel message,
+  ) {
+    final info = payload['channel_publication_info'];
+    if (info is! Map) return null;
+    final id = channelDecimalId(info['id']);
+    final creator = channelDecimalId(info['creator_id']);
+    final name = info['name'];
+    if (id != message.channelId ||
+        creator == null ||
+        name is! String ||
+        name.isEmpty ||
+        name.length > 248) {
+      return null;
+    }
+    return ChannelModel(
+      id: message.channelId,
+      name: name,
+      creatorId: creator,
+      createdAt: message.createdAt,
+      updatedAt: message.createdAt,
+      isSubscribed: true,
+    );
+  }
+
   Future<void> handleChannelMessage(Map<String, dynamic> data) async {
     try {
       final message = ChannelMessageModel.fromJson(data);
@@ -1538,13 +1680,7 @@ class ChannelService {
       // 级联清理本地消息：频道被删除后消息已无归属，避免孤儿行长期占用空间
       // 并污染全局消息计数。
       await _messageRepo.deleteMessagesByChannel(channelId);
-      AppEventBus.fire(
-        ChannelStateChangedEvent(
-          channelId: channelId,
-          action: 'channel_deleted',
-          payload: data,
-        ),
-      );
+      _publishChannelDeletion(channelId, data);
 
       iPrint('ChannelService: 收到频道删除通知 - $channelId');
     } catch (e) {
@@ -1552,75 +1688,78 @@ class ChannelService {
     }
   }
 
-  Future<void> handleChannelMessageDeleted(Map<String, dynamic> data) async {
-    try {
-      final channelId = parseModelString(data['channel_id']);
-      final messageId = parseModelString(data['message_id']);
-      if (channelId.isEmpty || messageId.isEmpty) {
-        return;
-      }
-      await _messageRepo.deleteMessage(messageId);
-      AppEventBus.fire(
-        ChannelMessageDeletedEvent(
-          channelId: channelId,
-          messageId: messageId,
-          reason: 'deleted',
-        ),
-      );
-      iPrint('ChannelService: 收到频道删消息通知 - $channelId/$messageId');
-    } catch (e) {
-      iPrint('ChannelService: 处理频道删消息通知失败 - $e');
-    }
+  Future<void> applyChannelDeletion(
+    String channelId,
+    Map<String, dynamic> data, {
+    required bool Function() isCurrent,
+  }) async {
+    final db = await SqliteService.to.db;
+    if (db == null || !isCurrent()) throw StateError('channel DB unavailable');
+    await db.transaction((txn) async {
+      if (!isCurrent()) throw StateError('stale channel session');
+      await repo.deleteChannel(channelId, txn: txn);
+      await _messageRepo.deleteMessagesByChannel(channelId, txn: txn);
+      if (!isCurrent()) throw StateError('stale channel session');
+    });
+    if (!isCurrent()) throw StateError('stale channel session');
+    _publishChannelDeletion(channelId, data);
   }
 
-  Future<void> handleChannelMessageRevoked(Map<String, dynamic> data) async {
-    try {
-      final channelId = parseModelString(data['channel_id']);
-      final messageId = parseModelString(data['message_id']);
-      if (channelId.isEmpty || messageId.isEmpty) {
-        return;
-      }
-      await _messageRepo.deleteMessage(messageId);
-      AppEventBus.fire(
-        ChannelMessageDeletedEvent(
-          channelId: channelId,
-          messageId: messageId,
-          reason: 'revoked',
-        ),
-      );
-      iPrint('ChannelService: 收到频道撤回通知 - $channelId/$messageId');
-    } catch (e) {
-      iPrint('ChannelService: 处理频道撤回通知失败 - $e');
-    }
+  void _publishChannelDeletion(String channelId, Map<String, dynamic> data) {
+    AppEventBus.fire(
+      ChannelStateChangedEvent(
+        channelId: channelId,
+        action: 'channel_deleted',
+        payload: data,
+      ),
+    );
   }
 
-  /// 处理频道消息编辑通知（channel_message_edited）
-  ///
-  /// 后端 channel_logic_notify 在消息编辑成功后推给全部订阅者，
-  /// payload：{channel_id, message_id, content, edited_at}。
-  /// 本地更新 content 并广播 ChannelStateChangedEvent，打开中的频道
-  /// 详情页原地替换该条消息（此前无消费者：ACK 后静默丢弃，编辑不实时生效）。
-  Future<void> handleChannelMessageEdited(Map<String, dynamic> data) async {
-    try {
-      final channelId = parseModelString(data['channel_id']);
-      final messageId = parseModelString(data['message_id']);
-      final content = data['content']?.toString() ?? '';
-      if (channelId.isEmpty || messageId.isEmpty) {
-        return;
+  Future<void> applyChannelMessageAction(
+    String channelId,
+    String messageId,
+    String action,
+    Map<String, dynamic> payload, {
+    required bool Function() isCurrent,
+  }) async {
+    final db = await SqliteService.to.db;
+    if (db == null || !isCurrent()) throw StateError('channel DB unavailable');
+    final isEdit = action == 'channel_message_edited';
+    final content = payload['content'];
+    if (isEdit && content is! String) {
+      throw const FormatException('missing channel edit content');
+    }
+    await db.transaction((txn) async {
+      if (!isCurrent()) throw StateError('stale channel session');
+      if (isEdit) {
+        await _messageRepo.editChannelMessage(
+          channelId,
+          messageId,
+          content as String,
+          txn,
+        );
+      } else {
+        await _messageRepo.deleteChannelMessage(channelId, messageId, txn);
       }
-      await _messageRepo.updateMessage(messageId, {
-        ChannelMessageRepo.content: content,
-      });
+      if (!isCurrent()) throw StateError('stale channel session');
+    });
+    if (!isCurrent()) throw StateError('stale channel session');
+    if (isEdit) {
       AppEventBus.fire(
         ChannelStateChangedEvent(
           channelId: channelId,
-          action: 'channel_message_edited',
-          payload: data,
+          action: action,
+          payload: payload,
         ),
       );
-      iPrint('ChannelService: 收到频道编辑通知 - $channelId/$messageId');
-    } catch (e) {
-      iPrint('ChannelService: 处理频道编辑通知失败 - $e');
+    } else {
+      AppEventBus.fire(
+        ChannelMessageDeletedEvent(
+          channelId: channelId,
+          messageId: messageId,
+          reason: action == 'channel_message_revoked' ? 'revoked' : 'deleted',
+        ),
+      );
     }
   }
 
@@ -1770,17 +1909,22 @@ class ChannelService {
   Future<ChannelModel?> refreshChannelChecked(
     String channelId, {
     bool Function()? isCurrent,
+    bool authoritativeRole = false,
   }) async {
     if (bindPublishDatabase) {
       return _loadChannelBound(
         channelId,
         localFirst: false,
         checked: true,
+        authoritativeRole: authoritativeRole,
         requestCurrent: isCurrent,
       );
     }
     final remote = await api.getChannelChecked(channelId);
-    await repo.saveChannel(remote);
+    if (authoritativeRole && remote.id != channelId) {
+      throw const FormatException('channel snapshot does not match request');
+    }
+    await repo.saveChannel(remote, authoritativeRole: authoritativeRole);
     return remote;
   }
 
@@ -1818,6 +1962,7 @@ class ChannelService {
     String channelId, {
     required bool localFirst,
     bool checked = false,
+    bool authoritativeRole = false,
     bool Function()? requestCurrent,
   }) async {
     final user = UserRepoLocal.to;
@@ -1842,9 +1987,16 @@ class ChannelService {
           ? await api.getChannelChecked(channelId)
           : await api.getChannel(channelId);
       if (remote == null || !isCurrent()) return null;
+      if (authoritativeRole && remote.id != channelId) {
+        throw const FormatException('channel snapshot does not match request');
+      }
       await db.transaction((txn) async {
         if (!isCurrent()) throw StateError('stale channel session');
-        await repo.saveChannel(remote, txn: txn);
+        await repo.saveChannel(
+          remote,
+          txn: txn,
+          authoritativeRole: authoritativeRole,
+        );
         if (!isCurrent()) throw StateError('stale channel session');
       });
       return isCurrent() ? remote : null;

@@ -15,11 +15,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:imboy/component/ui/common_bar.dart';
+import 'package:imboy/config/const.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/channel/channel_di_provider.dart';
 import 'package:imboy/page/channel/channel_invitation_page.dart';
+import 'package:imboy/service/account_preferences.dart';
 import 'package:imboy/service/channel_service.dart';
+import 'package:imboy/service/event_bus.dart';
+import 'package:imboy/service/events/channel_events.dart';
+import 'package:imboy/service/storage.dart';
 
 class _MockChannelService extends Mock implements ChannelService {}
 
@@ -56,8 +62,43 @@ Widget _buildPushedApp(
 void main() {
   late _MockChannelService service;
 
-  setUp(() {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({Keys.currentUid: '7'});
+    await StorageService.init();
     service = _MockChannelService();
+    when(() => service.pendingWalInvitations(any())).thenReturn(const []);
+  });
+
+  setUpAll(() {
+    registerFallbackValue(AccountPreferences.capture());
+  });
+
+  testWidgets('已打开页面在邀请事件后显示本地待同步邀请', (tester) async {
+    when(() => service.getMyInvitations()).thenAnswer((_) async => const []);
+    when(() => service.getSentInvitations()).thenAnswer((_) async => const []);
+    await tester.pumpWidget(_buildTestApp(service));
+    await tester.pumpAndSettle();
+    expect(find.text(t.common.noReceivedInvitations), findsOneWidget);
+
+    final offlineRequest = Completer<List<Map<String, dynamic>>>();
+    when(() => service.getMyInvitations())
+        .thenAnswer((_) => offlineRequest.future);
+    when(() => service.pendingWalInvitations(any())).thenReturn([
+      {'id': '21', 'channel_id': '17', 'status': 0, 'wal_pending': true},
+    ]);
+    AppEventBus.fire(
+      const ChannelStateChangedEvent(
+        channelId: '17',
+        action: 'channel_invitation_created',
+        payload: {'invitation_id': '21'},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(t.common.noReceivedInvitations), findsNothing);
+    expect(find.text('Private Channel'), findsOneWidget);
+    offlineRequest.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    expect(find.text('Private Channel'), findsOneWidget);
   });
 
   testWidgets('空邀请数据时渲染两类空态视图 / renders empty views when no invitations', (

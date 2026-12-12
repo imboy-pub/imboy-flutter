@@ -412,6 +412,16 @@ void main() {
           isTrue,
         );
         await verifyApplied('离线较新编辑');
+        await observer.update(
+          MessageRepo.c2gTable,
+          {
+            'e2ee': jsonEncode({
+              MessageModel.localSenderDidKey: 'synthetic-sender-device',
+            }),
+          },
+          where: 'id = ?',
+          whereArgs: [_original],
+        );
         await MessageService.to
             .getMessageRepo('C2G')
             .waitForFtsReindexForTest();

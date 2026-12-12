@@ -36,6 +36,21 @@ class MomentNotifyRepo {
     );
   }
 
+  Future<void> insertDurable(
+    MomentNotifyModel model, {
+    required bool Function() isCurrent,
+  }) async {
+    final db = await _db.db;
+    if (db == null || !isCurrent()) {
+      throw StateError('moment notification database unavailable');
+    }
+    await db.insert(
+      MomentNotifyColumns.table,
+      model.toInsertMap(),
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
   /// 分页查询当前用户的通知（新到旧）。
   Future<List<MomentNotifyModel>> page({
     required String userId,

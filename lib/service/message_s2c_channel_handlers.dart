@@ -66,64 +66,6 @@ Future<void> _handleChannelUpdated(Map<String, dynamic> payload) async {
   }
 }
 
-Future<void> _handleChannelMessageDeleted(Map<String, dynamic> payload) async {
-  final channelId = payload['channel_id']?.toString() ?? '';
-  final messageId = payload['message_id']?.toString() ?? '';
-  iPrint(
-    '[S2C] channel_message_deleted: channelId=$channelId, messageId=$messageId',
-  );
-
-  try {
-    await ChannelService.to.handleChannelMessageDeleted(payload);
-  } on Object catch (e) {
-    iPrint('[S2C] handleChannelMessageDeleted failed: $e');
-  }
-}
-
-Future<void> _handleChannelMessageRevoked(Map<String, dynamic> payload) async {
-  final channelId = payload['channel_id']?.toString() ?? '';
-  final messageId = payload['message_id']?.toString() ?? '';
-  iPrint(
-    '[S2C] channel_message_revoked: channelId=$channelId, messageId=$messageId',
-  );
-
-  try {
-    await ChannelService.to.handleChannelMessageRevoked(payload);
-  } on Object catch (e) {
-    iPrint('[S2C] handleChannelMessageRevoked failed: $e');
-  }
-}
-
-Future<void> _handleChannelMessageEdited(Map<String, dynamic> payload) async {
-  final channelId = payload['channel_id']?.toString() ?? '';
-  final messageId = payload['message_id']?.toString() ?? '';
-  iPrint(
-    '[S2C] channel_message_edited: channelId=$channelId, messageId=$messageId',
-  );
-
-  try {
-    await ChannelService.to.handleChannelMessageEdited(payload);
-  } on Object catch (e) {
-    iPrint('[S2C] handleChannelMessageEdited failed: $e');
-  }
-}
-
-/// 处理频道删除通知
-///
-/// Action: channel_deleted
-/// 触发时机：频道被创建者删除
-/// 处理逻辑：删除本地频道数据
-Future<void> _handleChannelDeleted(Map<String, dynamic> payload) async {
-  final channelId = payload['channel_id']?.toString() ?? '';
-  iPrint('[S2C] channel_deleted: channelId=$channelId');
-
-  try {
-    await ChannelService.to.handleChannelDeleted(payload);
-  } on Object catch (e) {
-    iPrint('[S2C] handleChannelDeleted failed: $e');
-  }
-}
-
 Future<void> _handleChannelInvitationCreated(
   Map<String, dynamic> payload,
 ) async {

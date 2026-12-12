@@ -19,6 +19,27 @@ import 'package:imboy/service/websocket_events.dart';
 import 'package:imboy/service/ws_ack_forward_policy.dart';
 
 void main() {
+  test('transport does not ACK pull hints or WAL S2C before application', () {
+    expect(
+      shouldAcknowledgeBusinessFrame(
+        'S2C',
+        null,
+        normalizedAction: 'PULL_OFFLINE_MSG',
+      ),
+      isFalse,
+    );
+    for (final id in ['s2cnotice:1', 's2cdel:1', 'c2cmut:1']) {
+      expect(
+        shouldAcknowledgeBusinessFrame('S2C', 'text', messageId: id),
+        isFalse,
+      );
+    }
+    expect(
+      shouldAcknowledgeBusinessFrame('S2C', 'text', messageId: 'regular:1'),
+      isTrue,
+    );
+  });
+
   test('按协议边界接收正文和 v2 封包', () {
     const max = ImboyFrame.maxPayload;
     const framedMax = max + ImboyFrame.headerSize;

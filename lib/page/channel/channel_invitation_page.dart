@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:imboy/component/ui/resource_page_layout.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -10,6 +12,9 @@ import 'package:imboy/component/helper/func.dart' show iPrint;
 import 'package:imboy/component/ui/common_bar.dart';
 import 'package:imboy/component/ui/nodata_view.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/service/account_preferences.dart';
+import 'package:imboy/service/event_bus.dart';
+import 'package:imboy/service/events/channel_events.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:imboy/theme/default/app_colors.dart';
 
@@ -33,7 +38,10 @@ class ChannelInvitationPage extends ConsumerStatefulWidget {
 class _ChannelInvitationPageState extends ConsumerState<ChannelInvitationPage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  late final AccountPreferences _owner;
+  late final StreamSubscription<ChannelStateChangedEvent> _invitationChanges;
   final Set<String> _processingIds = <String>{};
+  int _loadGeneration = 0;
 
   bool _isLoading = true;
   String? _error;
@@ -43,45 +51,102 @@ class _ChannelInvitationPageState extends ConsumerState<ChannelInvitationPage>
   @override
   void initState() {
     super.initState();
+    _owner = AccountPreferences.capture();
     _tabController = TabController(length: 2, vsync: this);
+    _invitationChanges = AppEventBus.on<ChannelStateChangedEvent>().listen((
+      event,
+    ) {
+      if (event.action == 'channel_invitation_created' && _owner.isCurrent) {
+        unawaited(_loadInvitations(showLoading: false));
+      }
+    });
     _loadInvitations();
   }
 
   @override
   void dispose() {
+    unawaited(_invitationChanges.cancel());
     _tabController.dispose();
     super.dispose();
   }
 
+  void _showPendingInvitations() {
+    final pending = ref
+        .read(channelServiceProvider)
+        .pendingWalInvitations(_owner);
+    if (pending.isEmpty) return;
+    setState(() {
+      _myInvitations = _mergePendingInvitations(_myInvitations, pending);
+      _isLoading = false;
+      _error = null;
+    });
+  }
+
+  List<Map<String, dynamic>> _mergePendingInvitations(
+    List<Map<String, dynamic>> received,
+    List<Map<String, dynamic>> pending,
+  ) {
+    final visibleIds = {
+      for (final row in received)
+        parseModelString(row['id'] ?? row['invitation_id']),
+    };
+    return [
+      ...received,
+      ...pending.where((row) => !visibleIds.contains(row['id'])),
+    ];
+  }
+
   Future<void> _loadInvitations({bool showLoading = true}) async {
+    if (!mounted || !_owner.isCurrent) return;
+    final generation = ++_loadGeneration;
+    bool canApply() =>
+        mounted && _owner.isCurrent && generation == _loadGeneration;
     if (showLoading && mounted) {
       setState(() {
         _isLoading = true;
         _error = null;
       });
     }
+    _showPendingInvitations();
 
+    List<Map<String, dynamic>>? received;
     try {
       final channelService = ref.read(channelServiceProvider);
-      final results = await Future.wait([
-        channelService.getMyInvitations(),
-        channelService.getSentInvitations(),
-      ]);
-      if (!mounted) return;
+      received = await channelService.getMyInvitations();
+      if (!canApply()) return;
+      final visible = _mergePendingInvitations(
+        received,
+        channelService.pendingWalInvitations(_owner),
+      );
       setState(() {
-        _myInvitations = List<Map<String, dynamic>>.from(results[0]);
-        _sentInvitations = List<Map<String, dynamic>>.from(results[1]);
+        _myInvitations = visible;
         _isLoading = false;
         _error = null;
       });
+      final sent = await channelService.getSentInvitations();
+      if (!canApply()) return;
+      setState(() {
+        _sentInvitations = sent;
+      });
     } catch (e) {
       iPrint('加载频道邀请失败: $e');
-      if (!mounted) return;
+      if (!canApply()) return;
+      final pending = ref
+          .read(channelServiceProvider)
+          .pendingWalInvitations(_owner);
       setState(() {
+        if (received != null || pending.isNotEmpty) {
+          _myInvitations = _mergePendingInvitations(
+            received ?? _myInvitations,
+            pending,
+          );
+        }
         _isLoading = false;
         // 用全局 t（非 context.t）：initState 首帧同步抛错时
         // 依赖 InheritedWidget 的 context.t 会触发框架断言
-        _error = t.common.loadError;
+        _error = received == null && pending.isEmpty
+            ? t.common.loadError
+            : null;
       });
     }
   }
@@ -405,7 +470,7 @@ class _ChannelInvitationPageState extends ConsumerState<ChannelInvitationPage>
           final statusColor = _statusColor(status);
           final createdAt = parseModelDateTime(invitation['created_at']);
           final inviterUid = parseModelString(invitation['inviter_uid']);
-          final isPending = status == 0;
+          final isPending = status == 0 && invitation['wal_pending'] != true;
           final isProcessing =
               invitationId.isNotEmpty && _processingIds.contains(invitationId);
 

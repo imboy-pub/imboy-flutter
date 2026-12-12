@@ -163,6 +163,7 @@ class _StagedDetailService extends Fake implements ChannelService {
   Future<ChannelModel?> refreshChannelChecked(
     String id, {
     bool Function()? isCurrent,
+    bool authoritativeRole = false,
   }) => refreshChannel(id, isCurrent: isCurrent);
 
   @override

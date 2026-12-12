@@ -234,6 +234,9 @@ void main() {
           updated_at INTEGER, created_at INTEGER
         )
       ''');
+      await db.execute(
+        'CREATE TABLE group_notice (id INTEGER PRIMARY KEY, group_id INTEGER NOT NULL)',
+      );
       await db.execute('''
         CREATE TABLE group_member (
           id INTEGER, group_id TEXT, user_id TEXT, nickname TEXT,

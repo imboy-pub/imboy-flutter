@@ -349,6 +349,8 @@ class AccountLocalDataService {
       ...[
         for (final base in const [
           'chat_search_history',
+          'channel_received_invitation_wal',
+          'moment_feed_refresh_wal',
           'user_collect_pinned_ids',
           'imboy.deleted_message_ids.v1',
           AccountGeoSelectionCache.preferenceKey,

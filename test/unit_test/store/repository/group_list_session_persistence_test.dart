@@ -110,6 +110,39 @@ void main() {
     selfProfile: () => _profile,
   );
 
+  test('delayed list response preserves newer group profile', () async {
+    final persistence = await bind();
+    const gid = '9007199254740993';
+    final snapshot = {
+      ..._group(title: 'newer'),
+      'avatar': 'new-avatar',
+      'introduction': 'new intro',
+      'group_edit_revision': '9007199254741000',
+    };
+    await persistence.saveGroup(snapshot, attr: 'join');
+    final result = await persistence.saveGroup({
+      ...snapshot,
+      'title': 'stale list profile',
+      'group_edit_revision': '9007199254740999',
+    }, attr: 'join');
+    expect(result?.title, 'newer');
+    final record = await a.query('group', where: 'id = ?', whereArgs: [gid]);
+    expect(record.single['title'], 'newer');
+    await a.delete('group', where: 'id = ?', whereArgs: [gid]);
+    expect(
+      await persistence.saveGroup({
+        ...snapshot,
+        'group_edit_revision': '9007199254740999',
+      }, attr: 'join'),
+      isNull,
+    );
+    final second = await persistence.saveGroup({
+      ...snapshot,
+      'id': '9007199254740994',
+    }, attr: 'join');
+    expect(second?.groupId, '9007199254740994');
+  });
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({Keys.currentUid: '1001'});
     await StorageService.init();
@@ -155,7 +188,7 @@ void main() {
     final persistence = await bind();
     selected = b;
     final group = await persistence.saveGroup(_group(), attr: 'manager');
-    expect(group.groupId, '9007199254740993');
+    expect(group?.groupId, '9007199254740993');
     expect((await a.query('group')).single['title'], 'original');
     final member = (await a.query('group_member')).single;
     expect(member['user_id'], 1001);

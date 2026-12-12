@@ -1,9 +1,15 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/service/storage.dart';
+import 'package:imboy/config/const.dart';
+import 'package:imboy/page/group/group_detail/group_detail_service.dart';
+import 'package:imboy/service/sqlite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:imboy/store/api/group_api.dart';
 import 'package:imboy/store/api/group_member_api.dart';
 import 'package:imboy/store/api/contact_api.dart';
@@ -17,6 +23,9 @@ import 'package:imboy/page/group/face_to_face/face_to_face_provider.dart';
 import 'package:imboy/store/model/people_model.dart';
 
 class _Adapter implements HttpClientAdapter {
+  _Adapter({this.onAlias});
+  final ResponseBody Function(RequestOptions)? onAlias;
+
   @override
   void close({bool force = false}) {}
   @override
@@ -25,6 +34,9 @@ class _Adapter implements HttpClientAdapter {
     Stream<Uint8List>? stream,
     Future<void>? cancelFuture,
   ) async {
+    if (options.path.endsWith('/group_member/alias') && onAlias != null) {
+      return onAlias!(options);
+    }
     final payload = options.path.contains('denylist')
         ? '{"list":[{"id":9007199254740992},{"id":9007199254740993}]}'
         : options.path.contains('face2face')
@@ -85,6 +97,89 @@ void main() {
       '9007199254740993',
       '9007199254740995',
     ]);
+  });
+
+  test('group alias reuses durable PUT identity and applies committed receipt', () async {
+    await StorageService.to.setString(Keys.currentUid, '101');
+    final expiry = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600;
+    final payload = base64Url.encode(
+      utf8.encode(jsonEncode({'exp': expiry, 'uid': 101})),
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+          (call) async =>
+              call.method == 'read' ? 'fixture.$payload.signature' : null,
+        );
+    sqfliteFfiInit();
+    final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    SqliteService.setDbForTest(db);
+    addTearDown(() async {
+      SqliteService.setDbForTest(null);
+      await db.close();
+    });
+    await db.execute(
+      'CREATE TABLE group_member (group_id TEXT,user_id TEXT,status INTEGER,alias TEXT,description TEXT)',
+    );
+    await db.insert('group_member', {
+      'group_id': '42',
+      'user_id': '101',
+      'status': 1,
+      'alias': 'before',
+    });
+    final sent = <Map<String, dynamic>>[];
+    var contextReads = 0;
+    HttpClient.adapterForTest = _Adapter(
+      onAlias: (options) {
+        if (options.method == 'GET') {
+          contextReads++;
+          expect(options.queryParameters['gid'], '42');
+          return ResponseBody.fromString(
+            '{"code":0,"payload":{"gid":"42","journal_owned":true,'
+            '"journal_member_epoch":"3","journal_member_version":"5"}}',
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['application/json'],
+            },
+          );
+        }
+        expect(options.method, 'PUT');
+        final data = Map<String, dynamic>.from(options.data as Map);
+        sent.add(data);
+        return ResponseBody.fromString(
+          sent.length == 1
+              ? '{"code":503,"msg":"service_unavailable"}'
+              : '{"code":0,"payload":{"gid":"42","journal_event_id":"group-alias:${'A' * 64}",'
+                    '"journal_control_seq":"17"}}',
+          sent.length == 1 ? 503 : 200,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
+        );
+      },
+    );
+    expect(
+      await GroupDetailService().updateMyGroupAlias('42', 'after'),
+      isFalse,
+    );
+    final pending = await db.query('local_group_journal_alias_request');
+    expect(pending.single['request_id'], sent.single['request_id']);
+    expect((await db.query('group_member')).single['alias'], 'before');
+    expect(
+      await GroupDetailService().updateMyGroupAlias('42', 'other'),
+      isFalse,
+    );
+    expect(sent, hasLength(1));
+    expect(
+      await GroupDetailService().updateMyGroupAlias('42', 'after'),
+      isTrue,
+    );
+    expect(sent.last, sent.first);
+    expect(contextReads, 1);
+    expect(sent.last['journal_member_epoch'], '3');
+    expect(sent.last['journal_member_version'], '5');
+    expect((await db.query('group_member')).single['alias'], 'after');
+    expect(await db.query('local_group_journal_alias_request'), isEmpty);
   });
 
   test('face-to-face save exposes exact group and member IDs', () async {

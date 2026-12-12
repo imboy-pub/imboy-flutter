@@ -1,3 +1,4 @@
+import 'package:sqflite_sqlcipher/sqflite.dart' show Transaction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/service/channel_service.dart';
 import 'package:imboy/service/event_bus.dart';
@@ -31,7 +32,10 @@ class _FakeChannelMessageRepo extends ChannelMessageRepo {
   final List<String> deletedChannelMessages = <String>[];
 
   @override
-  Future<int> deleteMessagesByChannel(String channelId) async {
+  Future<int> deleteMessagesByChannel(
+    String channelId, {
+    Transaction? txn,
+  }) async {
     deletedChannelMessages.add(channelId);
     return 1;
   }

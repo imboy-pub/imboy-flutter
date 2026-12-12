@@ -3,7 +3,11 @@ part of 'message.dart';
 /// Receipts update message rows and conversation heads in one transaction.
 /// Chunked SQL avoids per-message writes and SQLite parameter-limit failures.
 extension MessageReadReceipts on MessageService {
-  Future<void> updateReadMessages(MessageRepo repo, List<String> ids) async {
+  Future<void> updateReadMessages(
+    MessageRepo repo,
+    List<String> ids, {
+    String? requiredPeer,
+  }) async {
     final session = UserRepoLocal.to;
     final uid = session.currentUid;
     final generation = session.sessionGeneration;
@@ -27,12 +31,22 @@ extension MessageReadReceipts on MessageService {
         requireCurrent();
         final end = (offset + 400).clamp(0, uniqueIds.length).toInt();
         final chunk = uniqueIds.sublist(offset, end);
-        final targets = (await repo.findByIds(chunk, txn: txn))
+        final fetched = await repo.findByIds(chunk, txn: txn);
+        requireCurrent();
+        if (requiredPeer != null &&
+            (fetched.length != chunk.length ||
+                fetched.any(
+                  (message) =>
+                      message.fromId.toString() != uid ||
+                      message.toId.toString() != requiredPeer,
+                ))) {
+          throw StateError('C2C read targets changed during projection');
+        }
+        final targets = fetched
             .where(
               (message) => !IMBoyMessageStatus.isRevokedStatus(message.status),
             )
             .toList();
-        requireCurrent();
         // Receipts may race a local deletion or revocation. Missing/revoked
         // targets do not block the remaining IDs and must not be resurrected.
         if (targets.isEmpty) continue;

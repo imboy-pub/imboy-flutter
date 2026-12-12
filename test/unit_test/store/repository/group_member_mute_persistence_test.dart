@@ -16,6 +16,9 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/store/model/group_member_columns.dart';
 import 'package:imboy/store/model/group_member_model.dart';
+import 'package:imboy/store/repository/group_journal_tenure.dart';
+import 'package:imboy/store/repository/group_member_repo_sqlite.dart';
+import 'package:imboy/store/repository/group_repo_sqlite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// 与后端 `00000051_group_member_mute.sql` + 客户端 upgrade.sql v19 等价的
@@ -79,6 +82,114 @@ void main() {
 
     tearDown(() async {
       await db.close();
+    });
+
+    test(
+      'owner transfer rolls back and stale role replay cannot overwrite it',
+      () async {
+        const group = '10';
+        const owner = '100';
+        final tenure = GroupJournalTenureStore.parse('1', '3');
+        await db.execute(
+          'CREATE TABLE "group" (id INTEGER PRIMARY KEY, owner_uid TEXT, status INTEGER)',
+        );
+        await db.insert('group_member', {
+          'group_id': 10,
+          'user_id': 100,
+          'role': 4,
+        });
+        await db.insert('group_member', {'group_id': 10, 'user_id': 101});
+        await db.transaction(
+          (txn) => GroupJournalTenureStore.record(txn, owner, group, tenure),
+        );
+
+        Future<bool> setRole(
+          Transaction txn,
+          String member,
+          int role,
+          int seq,
+        ) => GroupMemberRepo.applyJournalRole(
+          txn,
+          owner: owner,
+          group: group,
+          member: member,
+          recipientTenure: tenure,
+          subjectTenure: tenure,
+          revision: BigInt.from(seq),
+          role: role,
+        );
+        Future<void> transfer() => db.transaction((txn) async {
+          await setRole(txn, '100', 5, 12);
+          await setRole(txn, '101', 4, 12);
+          await GroupRepo.applyJournalOwner(
+            txn,
+            owner: owner,
+            group: group,
+            newOwner: '101',
+            tenure: tenure,
+            revision: BigInt.from(12),
+          );
+        });
+        Future<List<Object?>> roles() async => (await db.query(
+          'group_member',
+          orderBy: 'user_id',
+        )).map((row) => row['role']).toList();
+
+        await expectLater(transfer(), throwsStateError);
+        expect(await roles(), [4, 1]);
+        await db.insert('group', {'id': 10, 'owner_uid': '100', 'status': 1});
+        await transfer();
+        expect(await roles(), [5, 4]);
+        final applied = await db.transaction(
+          (txn) async => (
+            await setRole(txn, '100', 3, 11),
+            await GroupRepo.applyJournalOwner(
+              txn,
+              owner: owner,
+              group: group,
+              newOwner: '100',
+              tenure: tenure,
+              revision: BigInt.from(11),
+            ),
+          ),
+        );
+        expect(applied, (false, false));
+        expect(await roles(), [5, 4]);
+        expect((await db.query('group')).single['owner_uid'], '101');
+      },
+    );
+
+    test('WAL unmute prevents old mute from replaying', () async {
+      final tenure = GroupJournalTenureStore.parse('1', '3');
+      final oldTenure = GroupJournalTenureStore.parse('1', '1');
+      await db.insert('group_member', {'group_id': 10, 'user_id': 100});
+      await db.transaction(
+        (txn) => GroupJournalTenureStore.record(txn, '100', '10', tenure),
+      );
+      Future<bool> apply(
+        int revision,
+        int? until, {
+        GroupJournalTenure? delivery,
+      }) => db.transaction(
+        (txn) => GroupMemberRepo.applyJournalMute(
+          txn,
+          owner: '100',
+          group: '10',
+          member: '100',
+          recipientTenure: delivery ?? tenure,
+          subjectTenure: delivery ?? tenure,
+          revision: BigInt.from(revision),
+          until: until,
+        ),
+      );
+
+      expect(await apply(8, 1800000000000), isTrue);
+      expect(await apply(9, null), isTrue);
+      expect(await apply(8, 1800000000000), isFalse);
+      expect(await apply(10, 1800000000000, delivery: oldTenure), isFalse);
+      expect((await db.query('group_member')).single['mute_until'], isNull);
+      await db.delete('group_member');
+      await expectLater(apply(10, 1800000000000), throwsStateError);
     });
 
     test('schema 包含 mute_until INTEGER NULL（默认 NULL）', () async {

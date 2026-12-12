@@ -16,6 +16,7 @@ import 'package:imboy/config/const.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/repository/group_member_repo_sqlite.dart';
+import 'package:imboy/store/repository/group_journal_tenure.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -80,6 +81,77 @@ void main() {
       expect(rows, hasLength(1), reason: '前置：该 (group_id,user_id) 行已存在');
       return rows.single[GroupMemberRepo.account] as String?;
     }
+
+    test('QR persists exact tenure and refuses older cards', () async {
+      const newest = {
+        'id': 1,
+        'group_id': '10',
+        'user_id': '100',
+        'account': 'latest',
+        'journal_member_epoch': '3',
+        'journal_member_version': '9007199254740995',
+      };
+      final repo = GroupMemberRepo();
+      Future<bool> save(Map<String, dynamic> member) =>
+          repo.saveOwnQrMembership(
+            member,
+            group: '10',
+            owner: '100',
+            isCurrent: () => true,
+          );
+
+      expect(await save(newest), isTrue);
+      expect(
+        await db.transaction(
+          (txn) => GroupJournalTenureStore.read(txn, '100', '10'),
+        ),
+        (epoch: BigInt.from(3), version: BigInt.parse('9007199254740995')),
+      );
+      expect(
+        await save({
+          ...newest,
+          'account': 'stale',
+          'journal_member_version': '9007199254740994',
+        }),
+        isFalse,
+      );
+      expect(
+        await save({
+          'id': 1,
+          'group_id': '10',
+          'user_id': '100',
+          'account': 'legacy',
+        }),
+        isFalse,
+      );
+      expect(await accountOfRow(), 'latest');
+    });
+
+    test('QR account change rolls back both tenure and member row', () async {
+      var checks = 0;
+      await expectLater(
+        GroupMemberRepo().saveOwnQrMembership(
+          {
+            'id': 1,
+            'group_id': '10',
+            'user_id': '100',
+            'journal_member_epoch': '3',
+            'journal_member_version': '5',
+          },
+          group: '10',
+          owner: '100',
+          isCurrent: () => checks++ == 0,
+        ),
+        throwsStateError,
+      );
+      expect(await db.query(GroupMemberRepo.tableName), isEmpty);
+      expect(
+        await db.transaction(
+          (txn) => GroupJournalTenureStore.read(txn, '100', '10'),
+        ),
+        isNull,
+      );
+    });
 
     test('account=null（key 存在）→ 落库为 SQL NULL，而非字符串 "null"', () async {
       // 前置：先落一行带 account 的成员（save → insert 分支）

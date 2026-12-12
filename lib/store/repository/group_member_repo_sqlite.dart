@@ -1,9 +1,11 @@
-import 'package:imboy/store/repository/group_journal_tenure.dart';
 import 'package:imboy/component/helper/func.dart';
+import 'package:imboy/service/account_preferences.dart';
+import 'package:imboy/service/group_peer_leave.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/store/model/group_member_columns.dart';
 import 'package:imboy/store/model/group_member_model.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
+import 'package:imboy/store/repository/group_journal_tenure.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
 class GroupMemberRepo {
@@ -135,6 +137,56 @@ class GroupMemberRepo {
       whereArgs: [gid],
     );
   }
+
+  Future<void> applyJournalAlias(
+    Transaction txn, {
+    required String owner,
+    required String group,
+    required String member,
+    required GroupJournalTenure recipientTenure,
+    required GroupJournalTenure subjectTenure,
+    required BigInt revision,
+    required String alias,
+    required String description,
+  }) async {
+    await _applyJournalMemberChange(
+      txn,
+      owner: owner,
+      group: group,
+      member: member,
+      recipientTenure: recipientTenure,
+      subjectTenure: subjectTenure,
+      revision: revision,
+      table: 'local_group_journal_alias_revision',
+      changes: {
+        GroupMemberRepo.alias: alias,
+        GroupMemberRepo.description: description,
+      },
+      requireMemberRow: true,
+    );
+  }
+
+  static Future<bool> applyJournalMute(
+    Transaction txn, {
+    required String owner,
+    required String group,
+    required String member,
+    required GroupJournalTenure recipientTenure,
+    required GroupJournalTenure subjectTenure,
+    required BigInt revision,
+    required int? until,
+  }) => _applyJournalMemberChange(
+    txn,
+    owner: owner,
+    group: group,
+    member: member,
+    recipientTenure: recipientTenure,
+    subjectTenure: subjectTenure,
+    revision: revision,
+    table: 'local_group_journal_mute_revision',
+    changes: {GroupMemberColumns.muteUntil: until},
+    requireMemberRow: false,
+  );
 
   static Future<bool> applyJournalRole(
     Transaction txn, {
@@ -324,6 +376,83 @@ class GroupMemberRepo {
     } else {
       return 0;
     }
+  }
+
+  Future<bool> saveOwnQrMembership(
+    Map<String, dynamic> json, {
+    required String group,
+    required String owner,
+    required bool Function() isCurrent,
+  }) async {
+    if (group.isEmpty ||
+        owner.isEmpty ||
+        parseModelString(json[GroupMemberRepo.groupId]) != group ||
+        parseModelString(json[GroupMemberRepo.userId]) != owner) {
+      throw const FormatException(
+        'QR membership belongs to another group or user',
+      );
+    }
+    final hasTenure =
+        json.containsKey('journal_member_epoch') ||
+        json.containsKey('journal_member_version');
+    final tenure = hasTenure
+        ? GroupJournalTenureStore.parse(
+            json['journal_member_epoch'],
+            json['journal_member_version'],
+          )
+        : null;
+
+    final saved = await GroupJournalTenureStore.serialize(
+      () => _db.transaction<bool>((txn) async {
+        if (!isCurrent()) throw StateError('QR account changed');
+        if (tenure == null) {
+          if (await GroupJournalTenureStore.read(txn, owner, group) != null) {
+            return false;
+          }
+        } else if (!await GroupJournalTenureStore.record(
+          txn,
+          owner,
+          group,
+          tenure,
+        )) {
+          return false;
+        }
+        await save(json, txn: txn);
+        if (!isCurrent()) throw StateError('QR account changed');
+        return true;
+      }),
+    );
+    if (saved) _db.clearQueryCache(tableName);
+    return saved && isCurrent();
+  }
+
+  Future<List<GroupMemberModel>> savePage(
+    AccountPreferences owner,
+    String gid,
+    List<Map<String, dynamic>> rows,
+  ) async {
+    final uid = owner.owner.uid;
+    void guard() {
+      if (uid.isEmpty || !owner.isCurrent) {
+        throw StateError('Group member page scope changed');
+      }
+    }
+
+    guard();
+    final saved = await _db.transaction((txn) async {
+      guard();
+      await GroupPeerLeave.checkPage(txn, uid, gid, rows);
+      final result = <GroupMemberModel>[];
+      for (final row in rows) {
+        guard();
+        result.add(await save(row, txn: txn));
+      }
+      guard();
+      return result;
+    });
+    _db.clearQueryCache(tableName);
+    guard();
+    return saved;
   }
 
   Future<GroupMemberModel> save(

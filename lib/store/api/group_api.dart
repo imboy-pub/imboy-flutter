@@ -9,6 +9,9 @@ import 'package:imboy/component/http/http_exceptions.dart';
 import 'package:imboy/service/creation_receipt/creation_receipt_contract.dart';
 import 'package:imboy/service/group_session_service.dart';
 import 'package:imboy/component/http/http_response.dart';
+import 'package:imboy/service/creation_receipt/creation_intent_store.dart'
+    show dispatchSavedRequest, PendingRequestConflict;
+import 'package:imboy/service/account_preferences.dart';
 import 'package:imboy/component/http/http_request_policy.dart';
 import 'package:imboy/store/api/list_cursor_client.dart';
 import 'package:imboy/store/model/channel_decimal_id.dart';
@@ -427,13 +430,17 @@ class GroupApi extends HttpClient {
   Future<bool> groupEdit({
     required String gid,
     required Map<String, dynamic> data,
+  }) async => (await groupEditResponse(gid: gid, data: data)).ok;
+
+  Future<IMBoyHttpResponse> groupEditResponse({
+    required String gid,
+    required Map<String, dynamic> data,
   }) async {
-    data['gid'] = gid;
-    IMBoyHttpResponse resp = await post(API.groupEdit, data: data);
+    final resp = await post(API.groupEdit, data: {...data, 'gid': gid});
     if (resp.code == ErrorCode.ERROR) {
       AppLoading.showError(resp.msg);
     }
-    return resp.ok ? true : false;
+    return resp;
   }
 
   Future<int> addTag({required String scene, required String tagName}) async {
@@ -515,12 +522,39 @@ class GroupApi extends HttpClient {
   Future<bool> transfer({
     required String gid,
     required String newOwnerUid,
+    String? requestId,
   }) async {
-    IMBoyHttpResponse resp = await post(
-      API.groupTransfer,
-      data: {'gid': gid, 'new_owner_uid': newOwnerUid},
-    );
+    final owner = AccountPreferences.capture();
+    final payload = {'gid': gid, 'new_owner_uid': newOwnerUid};
+    bool hasReceipt(IMBoyHttpResponse response) {
+      final body = response.payload;
+      return response.ok &&
+          body is Map &&
+          (body['result'] == 'committed' || body['result'] == 'duplicate') &&
+          body['journal_event_id'] is String;
+    }
 
-    return resp.ok;
+    final IMBoyHttpResponse resp;
+    try {
+      resp = await dispatchSavedRequest(
+        account: owner.owner.uid,
+        operation: 'group_transfer',
+        scopeId: gid,
+        payload: payload,
+        requestId: requestId,
+        guard: () {
+          if (owner.owner.uid.isEmpty || !owner.isCurrent) {
+            throw StateError('group operation session changed');
+          }
+        },
+        dispatch: (id) =>
+            post(API.groupTransfer, data: {...payload, 'request_id': id}),
+        isConfirmed: hasReceipt,
+      );
+    } on PendingRequestConflict {
+      return false;
+    }
+
+    return hasReceipt(resp);
   }
 }

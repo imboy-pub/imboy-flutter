@@ -426,6 +426,7 @@ abstract class S2CAction {
   /// 触发时机：有成员离开群组
   /// 处理方式：更新群组成员列表，触发UI更新
   static const String groupMemberLeave = 'group_member_leave';
+  static const String groupMemberTenure = 'group_member_tenure';
 
   /// 群成员别名更新
   ///

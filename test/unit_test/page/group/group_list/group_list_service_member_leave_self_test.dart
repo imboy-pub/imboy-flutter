@@ -1,4 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:imboy/service/message_s2c.dart';
+import 'package:imboy/store/repository/group_journal_tenure.dart';
 import 'package:imboy/config/const.dart';
 import 'package:imboy/page/group/group_list/group_list_service.dart';
 import 'package:imboy/service/event_bus.dart';
@@ -35,6 +38,9 @@ void main() {
         updated_at INTEGER, created_at INTEGER
       )
     ''');
+    await db.execute(
+      'CREATE TABLE group_notice (id INTEGER PRIMARY KEY, group_id INTEGER NOT NULL)',
+    );
     await db.execute('''
       CREATE TABLE group_member (
         id INTEGER, group_id TEXT, user_id TEXT, nickname TEXT,
@@ -93,6 +99,75 @@ void main() {
     SqliteService.setDbForTest(null);
     await db.close();
   });
+
+  test(
+    'WAL leave preserves a newer tenure and atomically clears its own tenure',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      MessageS2CService.resetS2CDedupForTest();
+      await db.insert('group', {'id': gid, 'member_count': 1});
+      await db.insert('group_member', {'group_id': gid, 'user_id': uid});
+      await db.insert('msg_c2g', {
+        'id': 3001,
+        'conversation_uk3': 'C2G_${uid}_$gid',
+        'payload': '{}',
+      });
+      Map<String, dynamic> frame(String version) => {
+        'id': 's2cnotice:wal-leave-$version',
+        'type': 'S2C',
+        'action': 'group_member_leave',
+        'from': uid,
+        'to': uid,
+        'payload': {
+          'gid': gid,
+          'leave_uid': uid,
+          'leave_epoch': '3',
+          'leave_version': version,
+        },
+      };
+      await expectLater(
+        MessageS2CService.switchS2C(frame('4'), propagateErrors: true),
+        throwsA(isA<UnsupportedError>()),
+      );
+      Map<String, dynamic> tenure(String version, String actor) => {
+        'id': 's2cnotice:tenure-$version-$actor',
+        'type': 'S2C',
+        'action': 'group_member_tenure',
+        'from': uid,
+        'to': uid,
+        'payload': {
+          'gid': gid,
+          'user_id': actor,
+          'journal_member_epoch': '3',
+          'journal_member_version': version,
+        },
+      };
+      await expectLater(
+        MessageS2CService.switchS2C(tenure('3', '7'), propagateErrors: true),
+        throwsFormatException,
+      );
+      await MessageS2CService.switchS2C(
+        tenure('5', uid),
+        propagateErrors: true,
+      );
+      await MessageS2CService.switchS2C(
+        tenure('3', uid),
+        propagateErrors: true,
+      );
+      await MessageS2CService.switchS2C(frame('4'), propagateErrors: true);
+      expect(await db.query('group_member'), hasLength(1));
+      expect(await db.query('msg_c2g'), hasLength(1));
+      await MessageS2CService.switchS2C(frame('6'), propagateErrors: true);
+      expect(await db.query('group_member'), isEmpty);
+      expect(await db.query('msg_c2g'), isEmpty);
+      expect(
+        await db.transaction(
+          (txn) => GroupJournalTenureStore.read(txn, uid, gid),
+        ),
+        GroupJournalTenureStore.parse('3', '6'),
+      );
+    },
+  );
 
   test('G-02: 自己退群清理会话与消息并广播 refresh_conversations', () async {
     // 种子：群 + 自己的成员行 + 会话 + 两条 C2G 消息

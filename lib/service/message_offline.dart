@@ -53,10 +53,12 @@ class MessageOfflineService {
   static void resetLocalCursors() => _instance
     ?.._c2cLastMsgAt = 0
     .._c2gLastMsgAt = 0
+    .._walDrain = null
     .._c2gCursor = ''
     .._c2gCursorKey = ''
     .._s2cLastMsgAt = 0
     .._pullCooldown.clear()
+    .._cancelS2cRecovery()
     .._teardownDeviceSyncRuntime();
 
   /// 私有构造函数
@@ -71,6 +73,7 @@ class MessageOfflineService {
     current._pullRequestedSubscription?.cancel();
     current._pullRequestedSubscription = null;
     current._hasPendingPullRequest = false;
+    current._cancelS2cRecovery();
   }
 
   static const int _maxPullCount = 20;
@@ -119,6 +122,16 @@ class MessageOfflineService {
   /// onInit 恢复，避免重启后全量重拉。
   int _c2cLastMsgAt = 0;
   int _c2gLastMsgAt = 0;
+  ({
+    AuthSessionScope session,
+    String endpoint,
+    String baseUrl,
+    String did,
+    String c2cCursor,
+    String deleteCursor,
+    String mutationCursor,
+  })?
+  _walDrain;
   String _c2gCursor = '';
   String _c2gCursorKey = '';
   int _s2cLastMsgAt = 0;
@@ -139,6 +152,7 @@ class MessageOfflineService {
 
   /// 连续失败次数（指数退避）
   int _consecutivePullFailures = 0;
+  Timer? _s2cRecoveryTimer;
 
   // ==================== M08A：L4 设备游标运行时（契约激活门控） ====================
   // 全部接线以 DeviceSyncCursorEngine.maybe(...) != null 为前提：manifest
@@ -184,9 +198,29 @@ class MessageOfflineService {
     _s2cLastMsgAt = readStoredCursor(Keys.offlineCursorS2c);
     _pullRequestedSubscription ??=
         AppEventBus.on<OfflineMessagesPullRequestedEvent>().listen((event) {
+          final session = authSessionReader.current;
+          final client = HttpClient.client;
+          final endpoint = Env().apiBaseUrl;
+          bool isCurrent() =>
+              authSessionReader.isCurrent(session) &&
+              identical(HttpClient.client, client) &&
+              Env().apiBaseUrl == endpoint;
           // 异步处理，避免阻塞事件总线
           Future.microtask(() async {
-            await requestPull(source: event.source, reason: event.reason);
+            if (event.source != 'wal_commit') {
+              await requestPull(source: event.source, reason: event.reason);
+              return;
+            }
+            if (!isCurrent()) return;
+            if (_consecutivePullFailures == 0 &&
+                await requestPull(
+                  source: event.source,
+                  reason: event.reason,
+                  force: true,
+                )) {
+              return;
+            }
+            scheduleS2cRecovery(isCurrent);
           });
         });
   }
@@ -209,10 +243,12 @@ class MessageOfflineService {
 
   /// 释放资源（取消订阅）
   void onDispose() {
+    _cancelS2cRecovery();
     _pullRequestedSubscription?.cancel();
     _pullRequestedSubscription = null;
     _inFlightPull = null;
     _hasPendingPullRequest = false;
+    _walDrain = null;
     // 只重置内存态游标；持久化游标保留在 StorageService 中，
     // 单例重建（onInit）时恢复，避免重启/重建后全量重拉（D4 修复）
     _c2cLastMsgAt = 0;
@@ -247,6 +283,7 @@ class MessageOfflineService {
       'failed_total': _failedTotal,
       'http_requests_total': _httpRequestsTotal,
       'fetched_messages_total': _fetchedMessagesTotal,
+      'acknowledged_messages_total': _acknowledgedMessagesTotal,
       'in_flight': _inFlightPull != null,
       'pending_pull_request': _hasPendingPullRequest,
       'consecutive_failures': _consecutivePullFailures,
@@ -342,6 +379,35 @@ class MessageOfflineService {
     }
   }
 
+  /// Reuse the normal drain after a transient S2C projection read failure.
+  void scheduleS2cRecovery(bool Function() isCurrent) {
+    if (_pullRequestedSubscription == null ||
+        !isCurrent() ||
+        _s2cRecoveryTimer?.isActive == true) {
+      return;
+    }
+    final remaining = _pullCooldown.remainingMs;
+    _s2cRecoveryTimer = Timer(
+      Duration(milliseconds: remaining + 2000),
+      () async {
+        _s2cRecoveryTimer = null;
+        if (_pullRequestedSubscription == null || !isCurrent()) return;
+        if (_pullCooldown.active) {
+          scheduleS2cRecovery(isCurrent);
+          return;
+        }
+        if (!await requestPull(source: 's2c_recovery')) {
+          scheduleS2cRecovery(isCurrent);
+        }
+      },
+    );
+  }
+
+  void _cancelS2cRecovery() {
+    _s2cRecoveryTimer?.cancel();
+    _s2cRecoveryTimer = null;
+  }
+
   /// 拉取离线消息（兼容旧调用）
   Future<bool> pullOfflineMessages() {
     return requestPull(source: 'direct_call', reason: '兼容旧调用');
@@ -378,6 +444,26 @@ class MessageOfflineService {
 
       // 本次拉取周期内使用的游标（拉取过程中持续更新）
       int localC2cLastMsgAt = _c2cLastMsgAt;
+      // Keep WAL progress across the bounded HTTP cycles of this drain only.
+      // A later drain starts at the head to retry any unacknowledged row.
+      final savedDrain = _walDrain;
+      _walDrain = null;
+      final matchingDrain =
+          savedDrain != null &&
+          savedDrain.session == session &&
+          savedDrain.endpoint == endpoint &&
+          savedDrain.baseUrl == baseUrl &&
+          savedDrain.did == deviceId;
+      var localC2cCursor = matchingDrain ? savedDrain.c2cCursor : 'wal:start';
+      final auxiliaryCursors = {
+        's2c_delete': matchingDrain ? savedDrain.deleteCursor : 'wal:start',
+        'c2c_mutation': matchingDrain ? savedDrain.mutationCursor : 'wal:start',
+      };
+      final auxiliaryPending = deviceId.isEmpty
+          ? <String>{}
+          : auxiliaryCursors.keys.toSet();
+      var auxiliaryComplete = true;
+      bool c2cHasMore = false;
       int localC2gLastMsgAt = _c2gLastMsgAt;
       var localC2gCursor = _c2gCursor;
       int localS2cLastMsgAt = _s2cLastMsgAt;
@@ -385,13 +471,25 @@ class MessageOfflineService {
       var c2gComplete = true;
       var s2cComplete = true;
 
+      bool canRetryS2c() {
+        try {
+          requireCurrent();
+          return true;
+        } on StateError {
+          return false;
+        }
+      }
+
       while (hasMore && pullCount < _maxPullCount) {
         requireCurrent();
         final previousCursors = (
           localC2cLastMsgAt,
+          localC2cCursor,
           localC2gLastMsgAt,
           localC2gCursor,
           localS2cLastMsgAt,
+          auxiliaryCursors['s2c_delete'],
+          auxiliaryCursors['c2c_mutation'],
         );
         final previousAcknowledged = _acknowledgedMessagesTotal;
         pullCount++;
@@ -409,6 +507,10 @@ class MessageOfflineService {
         }
         if (localC2cLastMsgAt > 0) {
           queryParams['c2c_last_msg_at'] = localC2cLastMsgAt;
+        }
+        queryParams['c2c_cursor'] = localC2cCursor;
+        for (final lane in auxiliaryPending) {
+          queryParams['${lane}_cursor'] = auxiliaryCursors[lane];
         }
         if (localC2gCursor.isNotEmpty) {
           queryParams['c2g_cursor'] = localC2gCursor;
@@ -467,13 +569,20 @@ class MessageOfflineService {
         );
         currentBatchFetched += c2cBatch.fetched;
         c2cComplete = c2cComplete && c2cBatch.complete;
-        if (_hasMore(payload['c2c'])) {
+        c2cHasMore = _hasMore(payload['c2c']);
+        if (c2cHasMore) {
           overallHasMore = true;
         }
         // 更新 C2C 游标（D4 修复）
         final nextC2c = extractNextCursor(payload['c2c']);
         if (nextC2c != null && nextC2c > localC2cLastMsgAt) {
           localC2cLastMsgAt = nextC2c;
+        }
+
+        final c2cSection = payload['c2c'];
+        if (c2cSection is Map && c2cHasMore) {
+          final cursor = c2cSection['next_cursor'];
+          if (cursor is String && cursor.isNotEmpty) localC2cCursor = cursor;
         }
 
         // 处理 C2G 离线消息
@@ -501,6 +610,18 @@ class MessageOfflineService {
           if (cursor.isNotEmpty) localC2gCursor = cursor;
         }
 
+        // The Backend can return valid WAL pages alongside an unavailable S2C
+        // inbox. Preserve the S2C cursor and retry without waiting for activity.
+        final unavailableTypes = payload['unavailable_types'];
+        if (unavailableTypes is List && unavailableTypes.contains('c2g')) {
+          c2gComplete = false;
+          scheduleS2cRecovery(canRetryS2c);
+        }
+        if (unavailableTypes is List && unavailableTypes.contains('s2c')) {
+          s2cComplete = false;
+          scheduleS2cRecovery(canRetryS2c);
+        }
+
         // 处理 S2C 离线消息
         final s2cBatch = await _processTypeBatch(
           payload: payload,
@@ -511,6 +632,7 @@ class MessageOfflineService {
         );
         currentBatchFetched += s2cBatch.fetched;
         s2cComplete = s2cComplete && s2cBatch.complete;
+        if (!s2cBatch.complete) scheduleS2cRecovery(canRetryS2c);
         if (_hasMore(payload['s2c'])) {
           overallHasMore = true;
         }
@@ -518,6 +640,47 @@ class MessageOfflineService {
         final nextS2c = extractNextCursor(payload['s2c']);
         if (nextS2c != null && nextS2c > localS2cLastMsgAt) {
           localS2cLastMsgAt = nextS2c;
+        }
+
+        for (final lane in auxiliaryPending.toList()) {
+          try {
+            if (unavailableTypes is List && unavailableTypes.contains(lane)) {
+              throw StateError('$lane replay unavailable');
+            }
+            final batch = await _processTypeBatch(
+              payload: payload,
+              typeKey: lane,
+              chatType: 'S2C',
+              requireCurrent: requireCurrent,
+              client: client,
+            );
+            currentBatchFetched += batch.fetched;
+            if (!batch.complete) {
+              throw StateError('$lane ACK incomplete');
+            }
+            final section = payload[lane];
+            if (section is Map && section['retry_required'] == true) {
+              auxiliaryComplete = false;
+              scheduleS2cRecovery(canRetryS2c);
+            }
+            if (_hasMore(section)) {
+              final cursor = (section as Map)['next_cursor'];
+              if (cursor is! String ||
+                  cursor == auxiliaryCursors[lane] ||
+                  cursor.isEmpty) {
+                throw StateError('$lane cursor did not advance');
+              }
+              auxiliaryCursors[lane] = cursor;
+              overallHasMore = true;
+            } else {
+              auxiliaryPending.remove(lane);
+            }
+          } on Object {
+            requireCurrent();
+            auxiliaryComplete = false;
+            auxiliaryPending.remove(lane);
+            scheduleS2cRecovery(canRetryS2c);
+          }
         }
 
         totalFetched += currentBatchFetched;
@@ -531,9 +694,12 @@ class MessageOfflineService {
           if (previousCursors ==
                   (
                     localC2cLastMsgAt,
+                    localC2cCursor,
                     localC2gLastMsgAt,
                     localC2gCursor,
                     localS2cLastMsgAt,
+                    auxiliaryCursors['s2c_delete'],
+                    auxiliaryCursors['c2c_mutation'],
                   ) &&
               _acknowledgedMessagesTotal == previousAcknowledged) {
             throw StateError('offline pagination made no cursor progress');
@@ -552,6 +718,21 @@ class MessageOfflineService {
         throw StateError('offline cursor account changed during pull');
       }
       requireCurrent();
+      if (c2cHasMore || auxiliaryPending.isNotEmpty) {
+        _walDrain = (
+          session: session,
+          endpoint: endpoint,
+          baseUrl: baseUrl,
+          did: deviceId,
+          c2cCursor: c2cHasMore ? localC2cCursor : 'wal:start',
+          deleteCursor: auxiliaryPending.contains('s2c_delete')
+              ? auxiliaryCursors['s2c_delete']!
+              : 'wal:start',
+          mutationCursor: auxiliaryPending.contains('c2c_mutation')
+              ? auxiliaryCursors['c2c_mutation']!
+              : 'wal:start',
+        );
+      }
       if (c2gComplete && localC2gCursor != _c2gCursor) {
         await StorageService.to.persistPreference(
           () => StorageService.to.setString(_c2gCursorKey, localC2gCursor),
@@ -575,7 +756,8 @@ class MessageOfflineService {
       }
       persistCursors();
 
-      final complete = c2cComplete && c2gComplete && s2cComplete;
+      final complete =
+          c2cComplete && c2gComplete && s2cComplete && auxiliaryComplete;
       if (complete) {
         _succeededTotal++;
       } else {

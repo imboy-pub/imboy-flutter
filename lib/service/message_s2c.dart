@@ -1,21 +1,22 @@
-import 'package:imboy/store/repository/group_journal_tenure.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:imboy/service/account_local_task_registry.dart';
-import 'package:imboy/service/browser_attachment_durability.dart'
-    show durableBrowserAccountDatabase;
-import 'package:imboy/service/sqlite.dart' show SqliteService;
-
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:imboy/component/http/channel_id_response_decoder.dart';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:imboy/service/browser_attachment_durability.dart'
+    show durableBrowserAccountDatabase;
+import 'package:imboy/service/sqlite.dart' show SqliteService;
+import 'package:imboy/store/repository/group_journal_tenure.dart';
+import 'package:synchronized/synchronized.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart' show showDialog;
 import 'package:imboy/component/ui/app_loading.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:imboy/service/websocket_events.dart';
+import 'package:imboy/service/ws_ack_forward_policy.dart'
+    show isWalS2CMessageId;
 
 import 'package:imboy/page/group/group_detail/group_detail_service.dart';
 import 'package:imboy/page/group/group_list/group_list_service.dart';
@@ -26,12 +27,16 @@ import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/service/channel_service.dart';
 import 'package:imboy/service/event_bus.dart';
 import 'package:imboy/service/events/common_events.dart';
+import 'package:imboy/service/group_schedule_service.dart';
+import 'package:imboy/service/notification.dart';
 import 'package:imboy/service/events/message_events.dart';
 import 'package:imboy/store/model/people_model.dart';
 import 'package:imboy/i18n/strings.g.dart';
 
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/component/http/http_response.dart';
+import 'package:imboy/component/http/http_exceptions.dart';
+import 'package:imboy/service/message_offline.dart';
 import 'package:imboy/config/init.dart';
 import 'package:imboy/service/ack_manager.dart';
 import 'package:imboy/page/contact/contact/contact_provider.dart';
@@ -48,11 +53,18 @@ import 'package:imboy/config/routes.dart';
 import 'package:imboy/app_core/feature_flags/runtime_feature_recovery.dart';
 import 'package:imboy/service/app_upgrade_service.dart';
 import 'package:imboy/service/message_actions.dart';
+import 'package:imboy/service/pending_chat_actions.dart';
+import 'package:imboy/service/message.dart'
+    show MessageService, MessageReadReceipts;
 import 'package:imboy/service/message_read_sync_plan.dart';
 import 'package:imboy/service/s2c_user_presence.dart';
 import 'package:imboy/service/schedule_invalidate_s2c.dart';
 import 'package:imboy/service/account_preferences.dart';
+import 'package:imboy/service/moment_feed_refresh.dart';
+import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/e2ee_service.dart';
+import 'package:imboy/service/group_peer_leave.dart';
+import 'package:imboy/store/api/group_member_api.dart';
 import 'package:imboy/service/safety_number_service.dart';
 import 'package:imboy/service/e2ee/trust_event_client.dart';
 import 'package:imboy/service/e2ee/trust_event_canonical.dart' show trustUid;
@@ -67,7 +79,9 @@ import 'package:imboy/store/repository/group_repo_sqlite.dart';
 import 'package:imboy/store/model/group_member_columns.dart';
 import 'package:imboy/store/repository/group_member_repo_sqlite.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
+import 'package:imboy/store/model/message_model.dart' show MessageModel;
 import 'package:imboy/store/model/channel_decimal_id.dart';
+import 'package:imboy/store/model/channel_model.dart';
 
 part 'message_s2c_channel_handlers.dart';
 
@@ -154,7 +168,6 @@ class MessageS2CService {
     'c2g_del_everyone',
     'c2g_del_for_me',
     'group_member_join',
-    'group_dissolve',
     'group_member_leave',
     'group_e2ee_mode',
     'group_member_alias',
@@ -178,10 +191,6 @@ class MessageS2CService {
     'channel_subscribed',
     'channel_unsubscribed',
     'channel_updated',
-    'channel_message_deleted',
-    'channel_message_revoked',
-    'channel_message_edited',
-    'channel_deleted',
     'channel_invitation_created',
     'channel_invitation_accepted',
     'channel_order_paid',
@@ -192,7 +201,6 @@ class MessageS2CService {
     'group_edit',
     'group_member_role',
     'group_transfer',
-    'group_notice_published',
     'user_unmuted',
     'moment_new',
     'moment_like',
@@ -203,11 +211,20 @@ class MessageS2CService {
     'schedule_invalidate',
     'journal_action_accepted',
     'journal_action_rejected',
+    ..._durableDomainActions,
   };
 
-  // These server-staged actions carry no content type. Keep them pending
-  // until a durable domain handler can apply them on this client.
-  static const _unhandledDurableActions = {
+  static final _channelAdminLock = Lock();
+
+  static const _durableDomainActions = {
+    'c2c_mutation_committed',
+    'channel_deleted',
+    'channel_message_deleted',
+    'channel_message_revoked',
+    'channel_message_edited',
+    'group_notice_published',
+    'group_dissolve',
+    'group_member_tenure',
     'channel_admin_added',
     'channel_admin_removed',
     'channel_admin_role_updated',
@@ -222,7 +239,8 @@ class MessageS2CService {
     Map<String, dynamic> data,
   ) =>
       !knownS2CActions.contains(actionLower) &&
-      (_unhandledDurableActions.contains(actionLower) ||
+      (isWalS2CMessageId(parseModelString(data['id'])) ||
+          isWalS2CMessageId(parseModelString(data['msg_id'])) ||
           MessageActions.isContentMsgType(data['msg_type']?.toString() ?? ''));
 
   /// FL-02 测试钩子：清空 S2C 去重层静态状态（用例间隔离）。
@@ -254,7 +272,13 @@ class MessageS2CService {
     String to,
   ) {
     final id = data['id']?.toString() ?? '';
-    if (id.isNotEmpty) return id;
+    if (id.isNotEmpty) {
+      if (action == 'journal_action_accepted' ||
+          action == 'journal_action_rejected') {
+        return '${action}_${data['retryable'] == true}_$id';
+      }
+      return id;
+    }
     final serverTs = data['server_ts']?.toString() ?? '';
     return '${action}_${from}_${to}_$serverTs';
   }
@@ -310,28 +334,22 @@ class MessageS2CService {
   }) async {
     // Capture before the first await: an old frame must never acquire a new
     // account, login generation or endpoint while resolving its local plan.
-    final action = (data['action'] ?? '').toString().toLowerCase();
-    final roleAction =
-        action == 'group_member_role' || action == 'group_transfer';
-    if (roleAction) {
-      final id = parseModelString(data['id']);
-      final alias = parseModelString(data['msg_id']);
-      if (id.isNotEmpty &&
-          alias.isNotEmpty &&
-          id != alias &&
-          (id.startsWith('s2cnotice:') || alias.startsWith('s2cnotice:'))) {
-        if (propagateErrors) {
-          throw const FormatException('conflicting WAL S2C IDs');
-        }
-        return;
+    final id = parseModelString(data['id']);
+    final alias = parseModelString(data['msg_id']);
+    if (id.isNotEmpty &&
+        alias.isNotEmpty &&
+        id != alias &&
+        (isWalS2CMessageId(id) || isWalS2CMessageId(alias))) {
+      if (propagateErrors) {
+        throw const FormatException('conflicting WAL S2C IDs');
       }
-      if (id.isEmpty && alias.startsWith('s2cnotice:')) {
-        data = {...data, 'id': alias};
-      }
+      return;
     }
-    // Offline replay adds a REST receipt on successful return. An unsupported
-    // content event must stay pending on both the socket and the HTTP path.
-    if (isUnackedUnknownS2C(action, data)) {
+    final frame = id.isEmpty && alias.isNotEmpty
+        ? <String, dynamic>{...data, 'id': alias}
+        : data;
+    final action = (frame['action'] ?? '').toString().toLowerCase();
+    if (isUnackedUnknownS2C(action, frame)) {
       if (propagateErrors) {
         throw UnsupportedError('unhandled durable S2C action');
       }
@@ -339,19 +357,38 @@ class MessageS2CService {
     }
     final readOwner =
         action == 'message_read_sync' ||
+            action == 'group_edit' ||
+            action == 'group_member_mute' ||
+            ((action == 'group_member_role' || action == 'group_transfer') &&
+                isWalS2CMessageId(parseModelString(frame['id']))) ||
+            ((action == 'moment_comment' || _feedActions.contains(action)) &&
+                isWalS2CMessageId(parseModelString(frame['id']))) ||
+            _isWalGroupLeave(action, frame) ||
+            (action == 'channel_invitation_created' &&
+                isWalS2CMessageId(parseModelString(frame['id']))) ||
+            (action == 'channel_message' &&
+                isWalS2CMessageId(parseModelString(frame['id']))) ||
+            (_friendNoticeActions.contains(action) &&
+                isWalS2CMessageId(parseModelString(frame['id']))) ||
+            (action == 'group_member_alias' &&
+                isWalS2CMessageId(parseModelString(frame['id']))) ||
             _deleteActions.contains(action) ||
-            (roleAction &&
-                parseModelString(data['id']).startsWith('s2cnotice:'))
+            _durableDomainActions.contains(action)
         ? AccountPreferences.capture()
         : null;
-    final from = parseModelString(data['from']);
-    final to = parseModelString(data['to']);
+    final from = parseModelString(frame['from']);
+    final to = parseModelString(frame['to']);
+    final receiptOwner =
+        action == 'journal_action_accepted' ||
+            action == 'journal_action_rejected'
+        ? AccountPreferences.capture()
+        : null;
     final key = _readFrameKey(
-      readOwner,
-      buildS2CDedupKey(data, action, from, to),
+      readOwner ?? receiptOwner,
+      buildS2CDedupKey(frame, action, from, to),
     );
     final pending = _pendingS2CFrames[key];
-    final processing = pending ?? _processS2C(data, readOwner, key);
+    final processing = pending ?? _processS2C(frame, readOwner, key);
     if (pending == null) _pendingS2CFrames[key] = processing;
     try {
       // 正在处理的副本共享结果；成功去重与 ACK 只能发生在处理完成后。
@@ -365,10 +402,17 @@ class MessageS2CService {
     }
   }
 
+  static const _feedActions = {'moment_new', 'moment_deleted'};
+  static const _friendNoticeActions = {'apply_friend', 'apply_friend_confirm'};
+
   static String _readFrameKey(AccountPreferences? owner, String frameKey) =>
       owner == null
       ? frameKey
       : '${owner.owner.storageDigest}:${owner.session.generation}:$frameKey';
+
+  static bool _isWalGroupLeave(String action, Map<String, dynamic> data) =>
+      action == 'group_member_leave' &&
+      parseModelString(data['id']).startsWith('s2cnotice:');
 
   static void _requireReadOwner(AccountPreferences owner, Object? recipient) {
     if (!owner.isCurrent ||
@@ -395,6 +439,12 @@ class MessageS2CService {
     try {
       final action = data['action']?.toString() ?? '';
       final actionLower = action.toLowerCase();
+      if ((actionLower == 'journal_action_accepted' ||
+              actionLower == 'journal_action_rejected') &&
+          data['message_type'] == 'C2C' &&
+          data['action_kind'] == 'read') {
+        autoAck = false;
+      }
       final personal = actionLower == 'c2g_del_for_me';
       final deleting = _deleteActions.contains(actionLower);
       if (deleting && from.isEmpty) throw StateError('missing delete actor');
@@ -402,17 +452,26 @@ class MessageS2CService {
           ? from
           : data['to'];
       if (readOwner != null) _requireReadOwner(readOwner, frameOwner);
+      if (_durableDomainActions.contains(actionLower) &&
+          (msgId.isEmpty || to.isEmpty || readOwner!.owner.uid.isEmpty)) {
+        throw const FormatException('missing durable event identity');
+      }
+      final walFeed = readOwner != null && _feedActions.contains(actionLower);
       final rawPayload = data['payload'];
       final payloadMap =
           rawPayload is String &&
               (action.startsWith('channel_') ||
                   action.startsWith('group_') ||
+                  actionLower == 'moment_at' ||
+                  walFeed ||
                   action == 'e2ee_trust_changed' ||
                   action == 'e2ee_device_key_changed')
           ? (jsonDecode(
                   rewriteChannelIds(
-                    '{"payload":$rawPayload}',
-                    action == 'e2ee_device_key_changed'
+                    '{"action":${jsonEncode(actionLower)},"payload":$rawPayload}',
+                    actionLower == 'moment_at' || walFeed
+                        ? ChannelResponseShape.s2cSocket
+                        : action == 'e2ee_device_key_changed'
                         ? ChannelResponseShape.deviceKeySocket
                         : action == 'e2ee_trust_changed'
                         ? ChannelResponseShape.trustSocket
@@ -423,6 +482,19 @@ class MessageS2CService {
                 ) as Map<String, dynamic>)['payload']
                 as Map<String, dynamic>
           : parseModelJsonMap(rawPayload) ?? <String, dynamic>{};
+
+      if (walFeed) {
+        final deleted = actionLower == 'moment_deleted';
+        final actor = payloadMap[deleted ? 'deleted_by' : 'author_uid'];
+        final moment = payloadMap['moment_id'];
+        if (to.isEmpty ||
+            !msgId.startsWith('s2cnotice:') ||
+            msgId.length == 's2cnotice:'.length ||
+            channelDecimalId(moment) != moment.toString() ||
+            channelDecimalId(actor, allowZero: deleted) != actor.toString()) {
+          throw const FormatException('invalid WAL moment event');
+        }
+      }
 
       final personalGroup = personal
           ? _deleteGroupId(payloadMap, from == to ? null : to)
@@ -444,6 +516,7 @@ class MessageS2CService {
 
       // 【S2C 去重层】在 switch 之前用帧 id 做单点去重，杜绝重复投递导致的重复执行。
       final isPullOffline = actionLower == 'pull_offline_msg';
+      if (isPullOffline) autoAck = false;
       final ttl = isPullOffline ? s2cPullOfflineTtlMs : s2cDedupTtlMs;
       final now = DateTime.now().millisecondsSinceEpoch;
       _cleanExpiredS2CIds(now);
@@ -453,9 +526,12 @@ class MessageS2CService {
         _sendS2CAck(msgId.toString(), autoAck);
         return;
       }
-      _processedS2CIds[dedupKey] = now;
-      reservedKey = dedupKey;
-      reservedAt = now;
+      if (!(actionLower == 'journal_action_rejected' &&
+          data['retryable'] == true)) {
+        _processedS2CIds[dedupKey] = now;
+        reservedKey = dedupKey;
+        reservedAt = now;
+      }
 
       // v2.0: 使用 switch 处理不同的 action（统一转小写，避免大小写问题）
       switch (actionLower) {
@@ -495,9 +571,16 @@ class MessageS2CService {
           await _handleGroupMemberJoin(data, payloadMap);
           break;
         case 'group_dissolve':
-          await _handleGroupDissolve(payloadMap);
+          await _handleGroupDissolve(payloadMap, readOwner!);
+          break;
+        case 'group_member_tenure':
+          await _applyWalGroupTenure(msgId, payloadMap, readOwner!);
           break;
         case 'group_member_leave':
+          if (_isWalGroupLeave(actionLower, data)) {
+            await _applyWalLeave(data, payloadMap, readOwner!);
+            break;
+          }
           // P0-B B4：成员离群，rotate 保证前向保密
           GroupSessionService.to.markGroupStale(
             payloadMap['gid']?.toString() ?? '',
@@ -512,7 +595,9 @@ class MessageS2CService {
           );
           break;
         case 'group_member_alias':
-          // 暂不处理
+          if (isWalS2CMessageId(msgId)) {
+            await _applyWalGroupAlias(msgId, from, to, payloadMap, readOwner!);
+          }
           break;
         case 'user_cancel':
           // 当前用户的朋友user_id注销了
@@ -573,8 +658,16 @@ class MessageS2CService {
           break;
         // ==================== 频道消息处理 ====================
         case 'channel_message':
-          // 频道消息推送
-          await _handleChannelMessage(data, payloadMap);
+          if (readOwner == null) {
+            await _handleChannelMessage(data, payloadMap);
+          } else {
+            await ChannelService.to.applyChannelPublication(
+              payloadMap,
+              recipientUid: readOwner.owner.uid,
+              isCurrent: () => readOwner.isCurrent,
+            );
+            await _confirmDurableLocalProjection(readOwner);
+          }
           break;
         case 'channel_subscribed':
           // 频道订阅通知
@@ -589,21 +682,40 @@ class MessageS2CService {
           await _handleChannelUpdated(payloadMap);
           break;
         case 'channel_message_deleted':
-          await _handleChannelMessageDeleted(payloadMap);
-          break;
         case 'channel_message_revoked':
-          await _handleChannelMessageRevoked(payloadMap);
-          break;
         case 'channel_message_edited':
-          // 频道消息编辑推送（此前无消费者：ACK 后静默丢弃，编辑不实时生效）
-          await _handleChannelMessageEdited(payloadMap);
+          final owner = readOwner!;
+          await ChannelService.to.applyChannelMessageAction(
+            _durableEntityId(payloadMap['channel_id']),
+            _durableEntityId(payloadMap['message_id']),
+            actionLower,
+            payloadMap,
+            isCurrent: () => owner.isCurrent,
+          );
+          await _confirmDurableLocalProjection(owner);
           break;
         case 'channel_deleted':
-          // 频道删除通知
-          await _handleChannelDeleted(payloadMap);
+          await ChannelService.to.applyChannelDeletion(
+            _durableEntityId(payloadMap['channel_id']),
+            payloadMap,
+            isCurrent: () => readOwner!.isCurrent,
+          );
           break;
         case 'channel_invitation_created':
-          await _handleChannelInvitationCreated(payloadMap);
+          if (readOwner == null) {
+            await _handleChannelInvitationCreated(payloadMap);
+          } else {
+            if (to.isEmpty) {
+              throw const FormatException(
+                'missing channel invitation recipient',
+              );
+            }
+            await ChannelService.to.applyWalChannelInvitation(
+              _durableEntityId(payloadMap['invitation_id']),
+              _durableEntityId(payloadMap['channel_id']),
+              readOwner,
+            );
+          }
           break;
         case 'channel_invitation_accepted':
           await _handleChannelInvitationAccepted(payloadMap);
@@ -624,16 +736,33 @@ class MessageS2CService {
           await _handleUserMuted(payloadMap);
           break;
         case 'group_member_mute':
-          // 群管理员禁言群成员的广播（slice-1：仅通知，不更新 Repo）
-          await _handleGroupMemberMute(payloadMap);
+          if (isWalS2CMessageId(msgId)) {
+            final applied = await _applyWalGroupMute(
+              to,
+              payloadMap,
+              readOwner!,
+            );
+            if (applied) {
+              await _handleGroupMemberMute(
+                payloadMap,
+                readOwner,
+                persist: false,
+              );
+            }
+          } else {
+            await _handleGroupMemberMute(payloadMap, readOwner!);
+          }
           break;
         case 'group_edit':
-          // 群资料被编辑的广播（slice-3：写本地 GroupRepo + 广播事件）
-          await _handleGroupEdit(payloadMap);
+          final wal = isWalS2CMessageId(msgId);
+          if (wal && to.isEmpty) {
+            throw const FormatException('missing group edit recipient');
+          }
+          await _handleGroupEdit(payloadMap, readOwner!, wal: wal);
           break;
         case 'group_member_role':
         case 'group_transfer':
-          if (msgId.startsWith('s2cnotice:')) {
+          if (isWalS2CMessageId(msgId)) {
             await _applyWalGroupRole(
               to,
               payloadMap,
@@ -647,19 +776,53 @@ class MessageS2CService {
           }
           break;
         case 'group_notice_published':
-          // 群公告发布广播（W1.1：不写本地表，仅广播事件触发 UI 刷新）
-          await _handleGroupNoticePublished(payloadMap);
+          await _handleGroupNoticePublished(msgId, payloadMap, readOwner!);
           break;
         case 'user_unmuted':
           // 当前用户禁言解除
           await _handleUserUnmuted(payloadMap);
           break;
         case 'moment_new':
-        case 'moment_like':
-        case 'moment_comment':
         case 'moment_deleted':
+          if (readOwner != null) {
+            final fresh = await MomentFeedRefresh.record(
+              readOwner,
+              msgId,
+              deletedId: actionLower == 'moment_deleted'
+                  ? payloadMap['moment_id'].toString()
+                  : null,
+            );
+            _requireReadOwner(readOwner, frameOwner);
+            if (!fresh) break;
+          }
+          await _handleMomentAction(actionLower, payloadMap);
+          break;
+        case 'moment_like':
         case 'moment_updated':
           await _handleMomentAction(action, payloadMap);
+          break;
+        case 'moment_comment':
+          if (readOwner == null) {
+            await _handleMomentAction(action, payloadMap);
+          } else {
+            await _applyDurableMomentComment(payloadMap, readOwner);
+          }
+          break;
+        case 'channel_admin_added':
+        case 'channel_admin_removed':
+        case 'channel_admin_role_updated':
+          await _applyChannelAdminChange(
+            msgId,
+            actionLower,
+            payloadMap,
+            readOwner!,
+          );
+          break;
+        case 'moment_at':
+          await _applyMomentMention(payloadMap, readOwner!);
+          break;
+        case 'schedule_remind':
+          await _applyScheduleReminder(msgId, payloadMap, readOwner!);
           break;
         case 'manifest_updated':
           await RuntimeFeatureRecovery.refreshNow();
@@ -668,6 +831,9 @@ class MessageS2CService {
           // await+ACK 契约（P0-1 不变量）见 handleScheduleInvalidateS2C 文档
           await handleScheduleInvalidateS2C(payload: payloadMap);
           break;
+        case 'c2c_mutation_committed':
+          await _applyC2cMutation(payloadMap, readOwner!);
+          break;
         case 'journal_action_accepted':
           await _handleJournalActionReceipt(data, accepted: true);
           break;
@@ -675,10 +841,16 @@ class MessageS2CService {
           await _handleJournalActionReceipt(data, accepted: false);
           break;
         default:
-          // Unknown control-only events retain their forward-compatible ACK.
+          if (isWalS2CMessageId(msgId)) {
+            throw UnsupportedError('unhandled durable S2C action');
+          }
+          // Transient control events keep the forward-compatible ACK.
           break;
       }
 
+      if (readOwner != null && _friendNoticeActions.contains(actionLower)) {
+        await _confirmDurableLocalProjection(readOwner);
+      }
       // A completed old-generation frame must not ACK on a new session.
       if (readOwner != null) _requireReadOwner(readOwner, frameOwner);
       // 确认消息
@@ -696,7 +868,368 @@ class MessageS2CService {
   // S2C Action 处理方法
   // ============================================
 
-  /// Journal WAL 群动作回执（journal_action_accepted / _rejected）。
+  static Future<void> _applyChannelAdminChange(
+    String msgId,
+    String action,
+    Map<String, dynamic> payload,
+    AccountPreferences owner,
+  ) => _channelAdminLock.synchronized(() async {
+    _requireReadOwner(owner, owner.owner.uid);
+    final channelId = _durableEntityId(payload['channel_id']);
+    if (action != 'channel_admin_removed' &&
+        !const {'1', '2', '3'}.contains(parseModelString(payload['role']))) {
+      throw const FormatException('invalid channel admin role');
+    }
+    if (msgId.startsWith('s2cnotice:') &&
+        payload.containsKey('current_role_revision')) {
+      final revision = BigInt.parse(
+        _durableEntityId(payload['current_role_revision']),
+      );
+      final minimum = BigInt.parse(_durableEntityId(payload['role_revision']));
+      final role = payload['current_role'];
+      if (role is! int || role < 0 || role > 3 || revision < minimum) {
+        throw const FormatException('invalid channel role snapshot');
+      }
+      final updated = await ChannelService.to.repo.applyRoleSnapshot(
+        channelId,
+        role,
+        revision,
+        isCurrent: () => owner.isCurrent,
+      );
+      _requireReadOwner(owner, owner.owner.uid);
+      if (updated != null) _publishChannelRole(channelId, updated);
+      return;
+    }
+    // Use the current server snapshot so an older replay cannot restore a
+    // revoked role. A failed refresh leaves this event pending on both routes.
+    final snapshot = await _loadChannelRoleSnapshot(channelId, owner);
+    _requireReadOwner(owner, owner.owner.uid);
+    if (snapshot == null || snapshot.id.toString() != channelId) {
+      throw StateError('channel role snapshot unavailable');
+    }
+    _publishChannelRole(channelId, snapshot);
+  });
+
+  static void _publishChannelRole(String channelId, ChannelModel snapshot) {
+    AppEventBus.fire(
+      ChannelStateChangedEvent(
+        channelId: channelId,
+        action: 'channel_updated',
+        payload: {'channel': snapshot.toJson()},
+      ),
+    );
+  }
+
+  static Future<ChannelModel?> _loadChannelRoleSnapshot(
+    String channelId,
+    AccountPreferences owner,
+  ) async {
+    try {
+      return await ChannelService.to.refreshChannelChecked(
+        channelId,
+        authoritativeRole: true,
+        isCurrent: () => owner.isCurrent,
+      );
+    } on HttpException catch (error) {
+      if (owner.isCurrent &&
+          (error is NetworkException ||
+              error.code == 502 ||
+              error.code == 503 ||
+              error.code == 504)) {
+        MessageOfflineService.instance.scheduleS2cRecovery(
+          () => owner.isCurrent,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  static Future<void> _applyDurableMomentComment(
+    Map<String, dynamic> payload,
+    AccountPreferences owner,
+  ) async {
+    final uid = owner.owner.uid;
+    final author = _durableEntityId(payload['author_uid']);
+    final moment = _durableEntityId(payload['moment_id']);
+    final actor = _durableEntityId(payload['from_uid']);
+    final comment = _durableEntityId(payload['comment_id']);
+    if (author != uid || actor == uid) {
+      throw const FormatException('invalid moment comment recipient');
+    }
+    final repo = MomentNotifyRepo();
+    await repo.insertDurable(
+      MomentNotifyModel(
+        userId: uid,
+        action: 'moment_comment',
+        momentId: moment,
+        fromUid: actor,
+        commentId: comment,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+      isCurrent: () => owner.isCurrent,
+    );
+    await _confirmDurableLocalProjection(owner);
+    final unread = await repo.unreadCount(uid);
+    _requireReadOwner(owner, uid);
+    AppEventBus.fire(
+      MomentNotifyUnreadChangedEvent(
+        unreadCount: unread,
+        trigger: 's2c_comment',
+      ),
+    );
+    AppEventBus.fire(
+      MomentTimelineChangedEvent(
+        action: 'moment_comment',
+        momentId: moment,
+        payload: payload,
+      ),
+    );
+  }
+
+  static Future<void> _applyMomentMention(
+    Map<String, dynamic> payload,
+    AccountPreferences owner,
+  ) async {
+    final momentId = _durableEntityId(payload['moment_id']);
+    final author = _durableEntityId(payload['author_uid']);
+    if (author == owner.owner.uid) {
+      throw const FormatException('invalid mention author');
+    }
+    final repo = MomentNotifyRepo();
+    await repo.insertDurable(
+      MomentNotifyModel(
+        userId: owner.owner.uid,
+        action: 'moment_at',
+        momentId: momentId,
+        fromUid: author,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+      isCurrent: () => owner.isCurrent,
+    );
+    final unread = await repo.unreadCount(owner.owner.uid);
+    _requireReadOwner(owner, owner.owner.uid);
+    AppEventBus.fire(
+      MomentNotifyUnreadChangedEvent(unreadCount: unread, trigger: 's2c_at'),
+    );
+    AppEventBus.fire(
+      MomentTimelineChangedEvent(
+        action: 'moment_at',
+        momentId: momentId,
+        payload: payload,
+      ),
+    );
+  }
+
+  static Future<void> _applyScheduleReminder(
+    String msgId,
+    Map<String, dynamic> payload,
+    AccountPreferences owner,
+  ) async {
+    final scheduleId = payload['schedule_id'];
+    final title = payload['title'];
+    if (scheduleId is! String ||
+        !RegExp(r'^sched_[0-9a-fA-F]{32}$').hasMatch(scheduleId) ||
+        title is! String ||
+        title.trim().isEmpty ||
+        payload['start_at'] == null) {
+      throw const FormatException('invalid schedule reminder');
+    }
+    await NotificationService().showScheduleReminder(
+      title: t.groupSchedule.title,
+      body: title,
+      eventId: msgId,
+      session: owner.session,
+      owner: owner.owner,
+    );
+    _requireReadOwner(owner, owner.owner.uid);
+    AppEventBus.fire(ScheduleReminderEvent(data: payload));
+  }
+
+  static String _durableEntityId(Object? value) {
+    final id = parseModelString(value);
+    if (!RegExp(r'^[1-9][0-9]*$').hasMatch(id)) {
+      throw const FormatException('invalid durable event entity id');
+    }
+    return id;
+  }
+
+  static Future<void> _applyC2cMutation(
+    Map<String, dynamic> payload,
+    AccountPreferences owner,
+  ) async {
+    final actor = parseModelString(payload['actor']);
+    final peer = parseModelString(payload['peer']);
+    final target = parseModelString(payload['original_msg_id']);
+    final requestId = parseModelString(payload['request_id']);
+    final acceptedAt = parseModelInt(payload['accepted_at_ms']);
+    final kind = parseModelString(payload['kind']);
+    final content = payload['content'];
+    final uid = owner.owner.uid;
+    if (actor.isEmpty ||
+        peer.isEmpty ||
+        actor == peer ||
+        (uid != actor && uid != peer) ||
+        requestId.isEmpty ||
+        acceptedAt <= 0) {
+      throw StateError('invalid C2C mutation envelope');
+    }
+    _requireReadOwner(owner, uid);
+    if (kind == 'read') {
+      await _applyC2cWalRead(
+        payload['msg_ids'],
+        payload['source_messages'],
+        actor,
+        peer,
+        owner,
+      );
+      return;
+    }
+    if (target.isEmpty ||
+        (kind != 'edit' && kind != 'revoke') ||
+        (kind == 'edit' && (content is! String || content.isEmpty))) {
+      throw StateError('invalid C2C mutation payload');
+    }
+    final action = kind == 'edit'
+        ? C2SAction.messageEditAck
+        : C2SAction.messageRevokeAck;
+    _requireReadOwner(owner, uid);
+    final applied = await MessageActions.instance.handleActionMessage(action, {
+      'id': requestId,
+      'type': 'C2C',
+      'from': actor,
+      'to': peer,
+      'msg_type': kind == 'edit' ? 'text' : 'custom',
+      'action': action,
+      'server_ts': acceptedAt,
+      'payload': {
+        'original_msg_id': target,
+        if (kind == 'edit') ...{'content': content, 'edited_at': acceptedAt},
+        if (kind == 'revoke') 'revoked_at': acceptedAt,
+      },
+    });
+    _requireReadOwner(owner, uid);
+    if (!applied) throw StateError('C2C mutation not applied');
+  }
+
+  static Future<void> _applyC2cWalRead(
+    Object? rawIds,
+    Object? rawSources,
+    String reader,
+    String sender,
+    AccountPreferences owner,
+  ) async {
+    if (rawIds is! List ||
+        rawIds.isEmpty ||
+        rawIds.length > 64 ||
+        rawIds.any((id) => id is! String || id.isEmpty || id.length > 40)) {
+      throw StateError('invalid C2C read targets');
+    }
+    final ids = rawIds.cast<String>().toSet().toList();
+    final uid = owner.owner.uid;
+    final repo = MessageRepo(tableName: MessageRepo.c2cTable);
+    var rows = {for (final row in await repo.findByIds(ids)) row.id: row};
+    _requireReadOwner(owner, uid);
+    if (uid == sender && rawSources != null && rows.length < ids.length) {
+      final missing = ids.where((id) => !rows.containsKey(id)).toSet();
+      final sources = _c2cReadSourceRows(
+        rawSources,
+        ids.toSet(),
+        sender,
+        reader,
+      ).where((row) => missing.contains(row['id'])).toList();
+      if (sources.isNotEmpty) {
+        await repo.batchInsertOfflineMessages(sources);
+        _requireReadOwner(owner, uid);
+        rows = {for (final row in await repo.findByIds(ids)) row.id: row};
+        _requireReadOwner(owner, uid);
+      }
+    }
+    final visible = <String>[];
+    for (final id in ids) {
+      final row = rows[id];
+      if (row == null) {
+        final hidden = await repo.localHideRequiresPfv3(
+          id,
+          peer: uid == reader ? sender : reader,
+          author: sender,
+        );
+        _requireReadOwner(owner, uid);
+        if (hidden == false) continue;
+        throw StateError('C2C read target unavailable');
+      }
+      if (row.fromId.toString() != sender || row.toId.toString() != reader) {
+        throw StateError('C2C read target mismatched');
+      }
+      visible.add(id);
+    }
+    if (visible.isEmpty) return;
+
+    if (uid == reader) {
+      await _handleMessageReadSync({
+        'conversation_type': 'c2c',
+        'peer': sender,
+        'msg_ids': visible,
+      }, owner);
+    } else {
+      await MessageService.to.updateReadMessages(
+        repo,
+        visible,
+        requiredPeer: reader,
+      );
+    }
+    await _confirmDurableLocalProjection(owner);
+  }
+
+  static List<Map<String, dynamic>> _c2cReadSourceRows(
+    Object rawSources,
+    Set<String> targets,
+    String sender,
+    String reader,
+  ) {
+    if (rawSources is! List || rawSources.length > targets.length) {
+      throw StateError('invalid C2C read sources');
+    }
+    final rows = <Map<String, dynamic>>[];
+    final seen = <String>{};
+    for (final raw in rawSources) {
+      if (raw is! Map) throw StateError('invalid C2C read source');
+      final row = Map<String, dynamic>.from(raw);
+      final id = parseModelString(row['id']);
+      final seq = MessageModel.parseConvSeq(row['conv_seq']);
+      if (!targets.contains(id) ||
+          (row['msg_id'] != null && parseModelString(row['msg_id']) != id) ||
+          !seen.add(id) ||
+          row['type'] != 'C2C' ||
+          parseModelString(row['from']) != sender ||
+          parseModelString(row['to']) != reader ||
+          (row['action'] ?? '') != '' ||
+          row['e2ee'] != null ||
+          seq == null ||
+          seq <= 0) {
+        throw StateError('invalid C2C read source');
+      }
+      rows.add(row);
+    }
+    return rows;
+  }
+
+  static Future<void> _confirmDurableLocalProjection(
+    AccountPreferences owner,
+  ) async {
+    final uid = owner.owner.uid;
+    _requireReadOwner(owner, uid);
+    if (!kIsWeb) return;
+    final database = await SqliteService.to.db;
+    _requireReadOwner(owner, uid);
+    if (database == null) throw StateError('S2C database unavailable');
+    await durableBrowserAccountDatabase(
+      database,
+      databaseName: SqliteService.databaseNameForUid(uid),
+    );
+    _requireReadOwner(owner, uid);
+  }
+
+  /// Journal WAL 动作回执（journal_action_accepted / _rejected）。
   ///
   /// 服务端用请求帧 id 组回执信封，所以这个 id 同时是出队凭据与旧 ack 的
   /// 替代：受理后按旧 ack 形状重放一次本机投影，避免「服务端已受理、本机
@@ -711,23 +1244,36 @@ class MessageS2CService {
     final uid = owner.currentUid;
     if (uid.isEmpty || owner.isClearingSession) return;
     final kind = parseModelString(data['action_kind']);
+    final type = data['message_type'] == 'C2C' ? 'C2C' : 'C2G';
     // 可重试拒绝（transient）留在队列里等退避重试；不可重试拒绝与受理一样
     // 出队，否则同一个注定失败的帧会被无限重发。
     if (!accepted && data['retryable'] == true) {
       iPrint('🟡 [journal_action] 可重试拒绝，保留重试: id=$requestId kind=$kind');
       return;
     }
-    AppEventBus.fire(
-      RemoveFromRetryQueueRequestedEvent(
-        messageId: requestId,
-        messageType: 'C2G',
-        reason: accepted
-            ? 'journal_action_accepted'
-            : 'journal_action_rejected',
-        ownerUid: uid,
-        sessionGeneration: owner.sessionGeneration,
-      ),
-    );
+    if (type == 'C2C' && kind == 'read') {
+      final preferences = AccountPreferences.capture();
+      await PendingChatActions.instance.settleC2cRead(
+        uid,
+        requestId,
+        isCurrent: () => preferences.isCurrent,
+      );
+      return;
+    }
+    // Direct edits and revokes dequeue in their handlers after local persistence.
+    if (!accepted || type == 'C2G') {
+      AppEventBus.fire(
+        RemoveFromRetryQueueRequestedEvent(
+          messageId: requestId,
+          messageType: type,
+          reason: accepted
+              ? 'journal_action_accepted'
+              : 'journal_action_rejected',
+          ownerUid: uid,
+          sessionGeneration: owner.sessionGeneration,
+        ),
+      );
+    }
     if (!accepted) {
       iPrint('❌ [journal_action] 拒绝且不可重试: id=$requestId kind=$kind');
       return;
@@ -741,12 +1287,20 @@ class MessageS2CService {
     if (ack.isEmpty) return;
     await MessageActions.instance.handleActionMessage(ack, {
       'id': requestId,
-      'type': 'C2G',
+      'type': type,
       'from': uid,
       'to': data['to'],
-      'msg_type': 'custom',
+      'msg_type': type == 'C2C' && kind == 'edit' ? 'text' : 'custom',
+      if (type == 'C2C') 'server_ts': data['judged_at'],
       'action': ack,
-      'payload': {'original_msg_id': parseModelString(data['target_msg_id'])},
+      'payload': {
+        'original_msg_id': parseModelString(data['target_msg_id']),
+        if (type == 'C2C' && kind == 'edit') ...{
+          'content': data['content'],
+          'edited_at': data['judged_at'],
+        },
+        if (type == 'C2C' && kind == 'revoke') 'revoked_at': data['judged_at'],
+      },
     });
   }
 
@@ -781,12 +1335,20 @@ class MessageS2CService {
     Map<String, dynamic> data,
     Map<String, dynamic> payload,
   ) async {
+    final walCommitted = payload['wal_committed'] == true;
+    if (walCommitted &&
+        parseModelString(data['to']) != UserRepoLocal.to.currentUid) {
+      throw StateError('WAL pull hint account changed');
+    }
     iPrint("pull_offline_msg 收到离线消息拉取指令，开始处理离线消息");
 
     // 发布离线消息拉取事件，由 MessageOfflineService 订阅处理
     // 异步处理，避免阻塞 S2C 消息确认
     AppEventBus.fire(
-      OfflineMessagesPullRequestedEvent(source: 'S2C', reason: '服务端通知拉取离线消息'),
+      OfflineMessagesPullRequestedEvent(
+        source: walCommitted ? 'wal_commit' : 'S2C',
+        reason: '服务端通知拉取离线消息',
+      ),
     );
   }
 
@@ -978,13 +1540,234 @@ class MessageS2CService {
   /// Action: group_dissolve
   /// 触发时机：群组被解散
   /// 处理逻辑：清理群组相关数据，更新UI
-  static Future<void> _handleGroupDissolve(Map<String, dynamic> payload) async {
-    final gid = parseModelString(payload['gid']);
-    if (gid.isEmpty) {
-      iPrint('[S2C] group_dissolve 缺 gid，忽略');
-      return;
+  static Future<void> _handleGroupDissolve(
+    Map<String, dynamic> payload,
+    AccountPreferences owner,
+  ) async {
+    final gid = _durableEntityId(payload['gid']);
+    _requireReadOwner(owner, owner.owner.uid);
+    await AccountLocalTaskRegistry.instance.run(
+      owner.owner,
+      operation: (task) => GroupDetailService().cleanData(
+        gid,
+        isCurrent: () => owner.isCurrent && !task.isCancelled,
+      ),
+    );
+    await groupNoticeRefreshLock.synchronized(
+      () => owner.remove(groupNoticeRefreshKey(gid)),
+    );
+    await _confirmDurableLocalProjection(owner);
+  }
+
+  static Future<void> _applyWalGroupAlias(
+    String id,
+    String sender,
+    String recipient,
+    Map<String, dynamic> payload,
+    AccountPreferences owner,
+  ) async {
+    final uid = owner.owner.uid;
+    final group = _durableEntityId(payload['gid']);
+    final member = _durableEntityId(payload['user_id']);
+    final epoch = payload['journal_member_epoch'];
+    final alias = payload['alias'];
+    final description = payload['description'];
+    if (!id.startsWith('s2cnotice:') ||
+        recipient != uid ||
+        member != sender ||
+        alias is! String ||
+        description is! String) {
+      throw const FormatException('Invalid group alias notice');
     }
-    await GroupDetailService().cleanData(gid);
+    final tenure = GroupJournalTenureStore.parse(
+      epoch,
+      payload['journal_member_version'],
+    );
+    final subject = GroupJournalTenureStore.parse(
+      epoch,
+      payload['journal_subject_member_version'],
+    );
+    final revision = GroupJournalTenureStore.parse(
+      epoch,
+      payload['journal_control_seq'],
+    ).version;
+    await AccountLocalTaskRegistry.instance.run(
+      owner.owner,
+      operation: (task) async {
+        void requireCurrent() {
+          _requireReadOwner(owner, uid);
+          if (task.isCancelled) throw StateError('Group alias task cancelled');
+        }
+
+        requireCurrent();
+        await SqliteService.to.transaction((txn) async {
+          requireCurrent();
+          await GroupMemberRepo().applyJournalAlias(
+            txn,
+            owner: uid,
+            group: group,
+            member: member,
+            recipientTenure: tenure,
+            subjectTenure: subject,
+            revision: revision,
+            alias: alias,
+            description: description,
+          );
+          requireCurrent();
+        });
+        await _confirmDurableLocalProjection(owner);
+      },
+    );
+  }
+
+  static Future<void> _applyWalGroupTenure(
+    String messageId,
+    Map<String, dynamic> payload,
+    AccountPreferences owner,
+  ) async {
+    final uid = owner.owner.uid;
+    final gid = _durableEntityId(payload['gid']);
+    if (!messageId.startsWith('s2cnotice:') ||
+        _durableEntityId(payload['user_id']) != uid) {
+      throw const FormatException('invalid WAL group tenure recipient');
+    }
+    final tenure = GroupJournalTenureStore.parse(
+      payload['journal_member_epoch'],
+      payload['journal_member_version'],
+    );
+    if (tenure.version <= BigInt.two) {
+      throw const FormatException('invalid WAL group rejoin generation');
+    }
+    await AccountLocalTaskRegistry.instance.run(
+      owner.owner,
+      operation: (task) => GroupJournalTenureStore.serialize(() async {
+        void requireCurrent() {
+          _requireReadOwner(owner, uid);
+          if (task.isCancelled) throw StateError('group tenure task cancelled');
+        }
+
+        requireCurrent();
+        await SqliteService.to.transaction((txn) async {
+          requireCurrent();
+          await GroupJournalTenureStore.record(txn, uid, gid, tenure);
+          requireCurrent();
+        });
+        requireCurrent();
+        await _confirmDurableLocalProjection(owner);
+      }),
+    );
+  }
+
+  static Future<void> _applyWalLeave(
+    Map<String, dynamic> frame,
+    Map<String, dynamic> payload,
+    AccountPreferences owner,
+  ) async {
+    final uid = owner.owner.uid;
+    final gid = _durableEntityId(payload['gid']);
+    final actor = _durableEntityId(payload['leave_uid']);
+    if (_durableEntityId(frame['to']) != uid ||
+        _durableEntityId(frame['from']) != actor) {
+      throw StateError('Group leave identity mismatch');
+    }
+    if (actor != uid) {
+      return _applyPeerLeave(
+        owner,
+        gid,
+        actor,
+        frame['id'] as String,
+        _durableEntityId(payload['leave_epoch']),
+        _durableEntityId(payload['leave_version']),
+      );
+    }
+    final revoked = GroupJournalTenureStore.parse(
+      _durableEntityId(payload['leave_epoch']),
+      _durableEntityId(payload['leave_version']),
+    );
+    await AccountLocalTaskRegistry.instance.run(
+      owner.owner,
+      operation: (task) => GroupJournalTenureStore.serialize(() async {
+        bool current() => owner.isCurrent && !task.isCancelled;
+        try {
+          await GroupDetailService().cleanData(
+            gid,
+            isCurrent: current,
+            checkTenure: (txn) async {
+              final local = await GroupJournalTenureStore.read(txn, uid, gid);
+              if (local == null) {
+                throw UnsupportedError(
+                  'group leave requires a local membership generation',
+                );
+              }
+              final order = GroupJournalTenureStore.compare(local, revoked);
+              if (order > 0) throw const _SupersededWalGroupLeave();
+              if (local.epoch != revoked.epoch ||
+                  revoked.version - local.version > BigInt.one) {
+                throw UnsupportedError(
+                  'group leave membership generation mismatch',
+                );
+              }
+              await GroupJournalTenureStore.record(txn, uid, gid, revoked);
+            },
+          );
+        } on _SupersededWalGroupLeave {
+          // Throwing inside the transaction rolled back all group deletion.
+        }
+        if (!current()) throw StateError('group leave account changed');
+        await _confirmDurableLocalProjection(owner);
+      }),
+    );
+  }
+
+  static Future<void> _applyPeerLeave(
+    AccountPreferences owner,
+    String gid,
+    String actor,
+    String noticeId,
+    String epoch,
+    String version,
+  ) async {
+    await AccountLocalTaskRegistry.instance.run(
+      owner.owner,
+      operation: (task) async {
+        bool current() => owner.isCurrent && !task.isCancelled;
+        void invalidate() {
+          if (!current()) throw StateError('Group leave account changed');
+          E2EEService.clearGroupKeyCache(gid);
+          GroupSessionService.to.markGroupStale(gid);
+        }
+
+        invalidate();
+        final removed = await GroupPeerLeave.apply(
+          uid: owner.owner.uid,
+          gid: gid,
+          actor: actor,
+          epoch: epoch,
+          version: version,
+          isCurrent: current,
+          verify: () => GroupMemberApi().peerLeaveVersion(
+            noticeId: noticeId,
+            gid: gid,
+            actor: actor,
+            epoch: epoch,
+            version: version,
+          ),
+        );
+        invalidate();
+        await _confirmDurableLocalProjection(owner);
+        if (!current()) throw StateError('Group leave account changed');
+        if (removed) {
+          AppEventBus.fire(
+            GroupMemberUpdateEvent(
+              groupId: gid,
+              userId: actor,
+              changeType: 'leave',
+            ),
+          );
+          _emitGroupLeave(gid, actor);
+        }
+      },
+    );
   }
 
   /// 处理群组成员离开
@@ -1007,7 +1790,10 @@ class MessageS2CService {
     }
 
     await GroupListService().memberLeave(groupId: gid, userId: userId);
+    _emitGroupLeave(gid, userId);
+  }
 
+  static void _emitGroupLeave(String gid, String userId) {
     AppEventBus.fire(
       ChatExtendEvent(
         type: 'leave_group',
@@ -1087,7 +1873,7 @@ class MessageS2CService {
     // 修正好友申请状态
     await _container
         .read(newFriendProvider.notifier)
-        .receivedConfirmFriend(true, data);
+        .receivedConfirmFriend(data);
   }
 
   /// 处理 Token 刷新请求
@@ -1387,15 +2173,71 @@ class MessageS2CService {
   ///   3. **userId 非空** → 调 `GroupMemberRepo.update` 写本地
   ///      `group_member.mute_until`，UI 重进群成员页时即可看到状态
   ///   4. **userId 为空**（老后端 / 解析缺失）→ 跳过 Repo 写入，仅做群级 toast
-  ///   5. 任何 Repo 异常 / 当前用户未加入群 → 吞异常不阻塞 toast
+  static Future<bool> _applyWalGroupMute(
+    String recipient,
+    Map<String, dynamic> payload,
+    AccountPreferences owner,
+  ) async {
+    final uid = owner.owner.uid;
+    final group = _durableEntityId(payload['gid']);
+    final member = _durableEntityId(payload['user_id']);
+    final until = payload['mute_until'];
+    if (recipient != uid || until is! int || until < 0) {
+      throw const FormatException('Invalid group mute notice');
+    }
+    final epoch = payload['journal_member_epoch'];
+    final tenure = GroupJournalTenureStore.parse(
+      epoch,
+      payload['journal_member_version'],
+    );
+    final subject = GroupJournalTenureStore.parse(
+      epoch,
+      payload['journal_subject_member_version'],
+    );
+    final revision = GroupJournalTenureStore.parse(
+      epoch,
+      payload['journal_control_seq'],
+    ).version;
+    return AccountLocalTaskRegistry.instance.run(
+      owner.owner,
+      operation: (task) async {
+        void requireCurrent() {
+          _requireReadOwner(owner, uid);
+          if (task.isCancelled) throw StateError('Group mute task cancelled');
+        }
+
+        requireCurrent();
+        final applied = await SqliteService.to.transaction((txn) async {
+          requireCurrent();
+          final result = await GroupMemberRepo.applyJournalMute(
+            txn,
+            owner: uid,
+            group: group,
+            member: member,
+            recipientTenure: tenure,
+            subjectTenure: subject,
+            revision: revision,
+            until: until == 0 ? null : until,
+          );
+          requireCurrent();
+          return result;
+        });
+        await _confirmDurableLocalProjection(owner);
+        return applied;
+      },
+    );
+  }
+
   static Future<void> _handleGroupMemberMute(
     Map<String, dynamic> payload,
-  ) async {
+    AccountPreferences owner, {
+    bool persist = true,
+  }) async {
     final parsed = parseGroupMemberMutePayload(payload);
     switch (parsed) {
       case GroupMemberMuteParseError(:final reason):
         iPrint('[S2C] group_member_mute 解析失败: $reason');
-        return;
+        throw FormatException(reason);
       case GroupMemberMutePayload(
         :final gid,
         :final userId,
@@ -1411,17 +2253,11 @@ class MessageS2CService {
         );
 
         // Repo 写入：仅在 userId 非空时执行（老后端兼容）
-        if (userId.isNotEmpty) {
-          try {
-            await GroupMemberRepo().update(gid.toString(), userId, {
-              GroupMemberColumns.muteUntil: muteUntilMs,
-            });
-          } on Object catch (e) {
-            // 当前用户未加入该群 / Repo 异常 → 吞异常，不阻塞 toast
-            iPrint('[S2C] group_member_mute Repo update failed: $e');
-          }
+        if (persist && userId.isNotEmpty) {
+          await _persistGroupMemberMute(owner, gid, userId, muteUntilMs);
         }
 
+        _requireReadOwner(owner, owner.owner.uid);
         AppEventBus.fire(
           GroupMemberMuteEvent(
             gid: gid,
@@ -1450,16 +2286,11 @@ class MessageS2CService {
           'admin=$adminNickname',
         );
 
-        if (userId.isNotEmpty) {
-          try {
-            await GroupMemberRepo().update(gid.toString(), userId, {
-              GroupMemberColumns.muteUntil: null,
-            });
-          } on Object catch (e) {
-            iPrint('[S2C] group_member_unmute Repo update failed: $e');
-          }
+        if (persist && userId.isNotEmpty) {
+          await _persistGroupMemberMute(owner, gid, userId, null);
         }
 
+        _requireReadOwner(owner, owner.owner.uid);
         AppEventBus.fire(
           GroupMemberUnmuteEvent(
             gid: gid,
@@ -1476,6 +2307,34 @@ class MessageS2CService {
     }
   }
 
+  static Future<void> _persistGroupMemberMute(
+    AccountPreferences owner,
+    String gid,
+    String userId,
+    int? until,
+  ) => AccountLocalTaskRegistry.instance.run(
+    owner.owner,
+    operation: (task) async {
+      void requireCurrent() {
+        _requireReadOwner(owner, owner.owner.uid);
+        if (task.isCancelled) throw StateError('Group mute task cancelled');
+      }
+
+      requireCurrent();
+      await SqliteService.to.transaction((txn) async {
+        requireCurrent();
+        final count = await GroupMemberRepo().update(gid, userId, {
+          GroupMemberColumns.muteUntil: until,
+        }, txn: txn);
+        if (userId == owner.owner.uid && count != 1) {
+          throw StateError('Local group membership unavailable');
+        }
+        requireCurrent();
+      });
+      await _confirmDurableLocalProjection(owner);
+    },
+  );
+
   /// 处理群资料编辑的广播（S2C `group_edit`）
   ///
   /// Action: group_edit
@@ -1487,13 +2346,57 @@ class MessageS2CService {
   ///
   /// 使用 `handleGroupEditS2C` 做分派，便于单测覆盖分支（见
   /// `test/service/group_edit_s2c_handler_test.dart`）。
-  static Future<void> _handleGroupEdit(Map<String, dynamic> payload) async {
+  static Future<void> _handleGroupEdit(
+    Map<String, dynamic> payload,
+    AccountPreferences owner, {
+    required bool wal,
+  }) async {
+    final uid = owner.owner.uid;
+    const snapshotKeys = ['title', 'avatar', 'introduction'];
+    final revision = wal
+        ? BigInt.parse(_durableEntityId(payload['group_edit_revision']))
+        : null;
+    if (wal && !snapshotKeys.every((key) => payload[key] is String)) {
+      throw const FormatException('incomplete group edit snapshot');
+    }
+    final fields = wal
+        ? {
+            'gid': payload['gid'],
+            for (final key in snapshotKeys) key: payload[key],
+          }
+        : payload;
+    var publish = true;
     await handleGroupEditS2C(
-      payload: payload,
-      applyUpdate: (gid, updates) =>
-          GroupRepo().update(gid.toString(), updates),
-      fireEvent: (gid, updates) =>
-          AppEventBus.fire(GroupEditEvent(gid: gid, updates: updates)),
+      payload: fields,
+      applyUpdate: (gid, updates) => AccountLocalTaskRegistry.instance.run(
+        owner.owner,
+        operation: (task) async {
+          void requireCurrent() {
+            _requireReadOwner(owner, uid);
+            if (task.isCancelled) throw StateError('Group edit task cancelled');
+          }
+
+          requireCurrent();
+          await SqliteService.to.transaction((txn) async {
+            requireCurrent();
+            publish = await GroupRepo().applyEditNotification(
+              txn,
+              gid,
+              updates,
+              scope: owner.owner.storageDigest,
+              revision: revision,
+            );
+            requireCurrent();
+          });
+          await _confirmDurableLocalProjection(owner);
+        },
+      ),
+      fireEvent: (gid, updates) {
+        _requireReadOwner(owner, uid);
+        if (publish) {
+          AppEventBus.fire(GroupEditEvent(gid: gid, updates: updates));
+        }
+      },
       log: iPrint,
     );
   }
@@ -1610,30 +2513,6 @@ class MessageS2CService {
     );
   }
 
-  static String _durableEntityId(Object? value) {
-    final id = parseModelString(value);
-    if (!RegExp(r'^[1-9][0-9]*$').hasMatch(id)) {
-      throw const FormatException('invalid durable event entity id');
-    }
-    return id;
-  }
-
-  static Future<void> _confirmDurableLocalProjection(
-    AccountPreferences owner,
-  ) async {
-    final uid = owner.owner.uid;
-    _requireReadOwner(owner, uid);
-    if (!kIsWeb) return;
-    final database = await SqliteService.to.db;
-    _requireReadOwner(owner, uid);
-    if (database == null) throw StateError('S2C database unavailable');
-    await durableBrowserAccountDatabase(
-      database,
-      databaseName: SqliteService.databaseNameForUid(uid),
-    );
-    _requireReadOwner(owner, uid);
-  }
-
   /// 处理群成员角色变更的广播（S2C `group_member_role`）
   ///
   /// Action: group_member_role
@@ -1743,37 +2622,33 @@ class MessageS2CService {
     );
   }
 
-  /// 处理群公告发布的广播（S2C `group_notice_published`）
-  ///
-  /// Action: group_notice_published
-  /// 触发时机：后端 `group_notice_logic:publish_notice/3` 在公告发布
-  /// 成功后向群内所有成员广播（规划中，见 W1.1 runbook）。
-  ///
-  /// 本切片**不写本地 announcement 表**：
-  ///   1. 后端当前 REST-only，公告数据源仍为 REST（避免引入 v20 migration）
-  ///   2. UI 层（`GroupAnnouncementProvider`）订阅 `GroupNoticePublishedEvent`
-  ///      后自行调 REST 刷新，或在聊天页显示 toast 提示
-  ///
-  /// 使用 `handleGroupNoticeS2C` 做分派（见
-  /// `test/service/group_notice_s2c_handler_test.dart`）。
+  /// Store the pending refresh before acknowledging a durable publication.
   static Future<void> _handleGroupNoticePublished(
+    String msgId,
     Map<String, dynamic> payload,
+    AccountPreferences owner,
   ) async {
-    await handleGroupNoticeS2C(
-      payload: payload,
-      fireEvent: (p) => AppEventBus.fire(
-        GroupNoticePublishedEvent(
-          gid: p.gid,
-          noticeId: p.noticeId,
-          publisherId: p.publisherId,
-          publisherNickname: p.publisherNickname,
-          title: p.title,
-          body: p.body,
-          expiredAt: p.expiredAt,
-          publishedAt: p.publishedAt,
-        ),
+    final parsed = parseGroupNoticePublishedPayload(payload);
+    if (parsed is! GroupNoticePublishedPayload) {
+      throw const FormatException('invalid group notice payload');
+    }
+    _requireReadOwner(owner, owner.owner.uid);
+    final recorded = await groupNoticeRefreshLock.synchronized(
+      () => owner.updateList(groupNoticeRefreshKey(parsed.gid), (_) => [msgId]),
+    );
+    if (recorded == null) throw StateError('group notice refresh not recorded');
+    _requireReadOwner(owner, owner.owner.uid);
+    AppEventBus.fire(
+      GroupNoticePublishedEvent(
+        gid: parsed.gid,
+        noticeId: parsed.noticeId,
+        publisherId: parsed.publisherId,
+        publisherNickname: parsed.publisherNickname,
+        title: parsed.title,
+        body: parsed.body,
+        expiredAt: parsed.expiredAt,
+        publishedAt: parsed.publishedAt,
       ),
-      log: iPrint,
     );
   }
 
@@ -1862,4 +2737,8 @@ class MessageS2CService {
         return;
     }
   }
+}
+
+final class _SupersededWalGroupLeave implements Exception {
+  const _SupersededWalGroupLeave();
 }

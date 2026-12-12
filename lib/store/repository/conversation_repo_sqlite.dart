@@ -743,7 +743,10 @@ class ConversationRepo {
   /// 3. 删除会话记录本身
   ///
   /// 使用事务确保原子性：要么全部成功，要么全部回滚
-  Future<int> deleteConversation(ConversationModel model) async {
+  Future<int> deleteConversation(
+    ConversationModel model, {
+    Future<void> Function(Transaction)? beforeCommit,
+  }) async {
     final user = UserRepoLocal.to;
     final generation = user.sessionGeneration;
     final account = user.currentUid;
@@ -772,6 +775,7 @@ class ConversationRepo {
           where: '$id = ? AND $userId = ? AND $type = ? AND $peerId = ?',
           whereArgs: [model.id, account, model.type, model.peerId],
         );
+        await beforeCommit?.call(txn);
         requireCurrent();
         iPrint('删除会话: conversationUk3=$uk3, 删除消息数=$deletedCount');
 

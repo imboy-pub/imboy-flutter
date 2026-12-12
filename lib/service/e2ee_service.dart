@@ -239,6 +239,14 @@ class E2EEService {
     _userKeyCacheTimestamp.remove(uid);
   }
 
+  static void clearGroupKeyCache(String gid) {
+    _keyCacheGeneration++;
+    _groupKeyCacheByDevice.remove(gid);
+    _groupKidCacheByDevice.remove(gid);
+    _groupUidCacheByDevice.remove(gid);
+    _groupKeyCacheTimestamp.remove(gid);
+  }
+
   /// 清除所有公钥缓存
   static void clearAllKeyCache() => clearCache();
 

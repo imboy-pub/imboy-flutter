@@ -747,13 +747,21 @@ class ChatNotifier extends _$ChatNotifier {
       return;
     }
     final int now = DateTimeHelper.millisecond();
-    final item = _networkService.buildReadReceiptItem(
-      type,
-      peerId,
-      msgIds,
-      now,
-    );
-    await _enqueuePending(_spPendingReadReceiptsKey, {...item, 'from': owner});
+    // A WAL C2C read command accepts up to 64 source IDs.
+    final batchSize = type.toUpperCase() == 'C2C' ? 64 : msgIds.length;
+    for (var start = 0; start < msgIds.length; start += batchSize) {
+      final end = (start + batchSize).clamp(0, msgIds.length).toInt();
+      final item = _networkService.buildReadReceiptItem(
+        type,
+        peerId,
+        msgIds.sublist(start, end),
+        now,
+      );
+      await _enqueuePending(_spPendingReadReceiptsKey, {
+        ...item,
+        'from': owner,
+      });
+    }
     if (!_preferences.isCurrent) return;
     _readReceiptFlushTimer?.cancel();
     _readReceiptFlushTimer = Timer(const Duration(milliseconds: 300), () {
@@ -818,6 +826,11 @@ class ChatNotifier extends _$ChatNotifier {
         messageId: id,
       ),
     );
+    if (key == _spPendingReadReceiptsKey && type.toUpperCase() == 'C2C') {
+      // The request ID has no message row. Retry the persisted frame until a
+      // committed or final rejection receipt settles it.
+      return false;
+    }
     MessageRetry.instance.addToRetryQueue(id, type);
     return true;
   }

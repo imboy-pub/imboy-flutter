@@ -1,5 +1,6 @@
 import 'package:imboy/component/helper/func.dart' show iPrint;
 import 'package:imboy/service/sqlite.dart';
+import 'package:imboy/service/migrations/role_revision_v43.dart';
 import 'package:imboy/store/model/channel_model.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:imboy/store/model/channel_subscription_model.dart';
@@ -46,11 +47,16 @@ class ChannelRepo {
   // ==================== 频道基础信息 CRUD ====================
 
   /// 保存或更新频道信息
-  Future<void> saveChannel(ChannelModel channel, {Transaction? txn}) async {
+  Future<void> saveChannel(
+    ChannelModel channel, {
+    Transaction? txn,
+    bool authoritativeRole = false,
+  }) async {
     // 获取本地已有频道，如果已有角色为管理员/创建者/编辑，且新数据为 none，则保留本地角色
     ChannelModel finalChannel = channel;
     final local = await getChannel(channel.id.toString(), txn: txn);
-    if (local != null &&
+    if (!authoritativeRole &&
+        local != null &&
         local.userRole != ChannelUserRole.none &&
         channel.userRole == ChannelUserRole.none) {
       finalChannel = channel.copyWith(userRole: local.userRole);
@@ -101,6 +107,46 @@ class ChannelRepo {
       await saveChannel(channel, txn: txn);
     }
     iPrint('ChannelRepo: 批量保存 ${channels.length} 个频道');
+  }
+
+  /// Atomically apply a newer server role and retain its watermark across restarts.
+  Future<ChannelModel?> applyRoleSnapshot(
+    String channelId,
+    int role,
+    BigInt revision, {
+    required bool Function() isCurrent,
+  }) async {
+    final db = await _db.db;
+    if (db == null || !isCurrent()) throw StateError('channel DB unavailable');
+    return db.transaction((txn) async {
+      if (!isCurrent()) throw StateError('stale channel session');
+      final keys = [channelId];
+      final rows = await txn.query(
+        channelRoleRevisionTable,
+        columns: ['revision'],
+        where: 'channel_id = ?',
+        whereArgs: keys,
+      );
+      if (rows.isNotEmpty &&
+          BigInt.parse(rows.single['revision'] as String) >= revision) {
+        return null;
+      }
+      final local = await getChannel(channelId, txn: txn);
+      if (local != null) {
+        await txn.update(
+          tableName,
+          {'user_role': role},
+          where: '$id = ?',
+          whereArgs: keys,
+        );
+      }
+      await txn.insert(channelRoleRevisionTable, {
+        'channel_id': channelId,
+        'revision': revision.toString(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      if (!isCurrent()) throw StateError('stale channel session');
+      return local?.copyWith(userRole: ChannelUserRole.fromInt(role));
+    });
   }
 
   /// 获取单个频道
@@ -217,19 +263,14 @@ class ChannelRepo {
   }
 
   /// 删除频道
-  Future<int> deleteChannel(String channelId) async {
-    // 先删除订阅关系（由于外键约束，会级联删除）
-    await _db.delete(
+  Future<int> deleteChannel(String channelId, {Transaction? txn}) async {
+    final delete = txn?.delete ?? _db.delete;
+    await delete(
       subscriptionTableName,
       where: '$subChannelId = ?',
       whereArgs: [channelId],
     );
-    // 删除频道
-    return await _db.delete(
-      tableName,
-      where: '$id = ?',
-      whereArgs: [channelId],
-    );
+    return delete(tableName, where: '$id = ?', whereArgs: [channelId]);
   }
 
   // ==================== 订阅关系管理 ====================
@@ -337,13 +378,14 @@ class ChannelRepo {
   /// 实际只增加 1，而预期应该是 2。
   ///
   /// 返回值为 rawUpdate 受影响行数（0 表示订阅记录不存在）。
-  Future<int> incrementUnreadCount(String channelId) async {
-    return await _db.execute(
-      'UPDATE $subscriptionTableName '
-      'SET $unreadCount = $unreadCount + 1 '
-      'WHERE $subChannelId = ?',
-      [channelId],
-    );
+  Future<int> incrementUnreadCount(String channelId, {Transaction? txn}) async {
+    final sql =
+        'UPDATE $subscriptionTableName '
+        'SET $unreadCount = $unreadCount + 1 '
+        'WHERE $subChannelId = ?';
+    return txn == null
+        ? _db.execute(sql, [channelId])
+        : txn.rawUpdate(sql, [channelId]);
   }
 
   /// 清除未读计数

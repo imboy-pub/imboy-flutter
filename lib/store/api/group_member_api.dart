@@ -1,8 +1,15 @@
+import 'dart:math';
+
 import 'package:imboy/config/const.dart';
 import 'package:dio/dio.dart';
 import 'package:imboy/component/http/channel_id_response_decoder.dart';
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/component/http/http_response.dart';
+import 'package:imboy/service/creation_receipt/creation_intent_store.dart'
+    show dispatchSavedRequest, PendingRequestConflict;
+import 'package:imboy/service/account_preferences.dart';
+import 'package:imboy/service/group_peer_leave.dart';
+import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/component/ui/app_loading.dart';
 
 /// GroupMember API 失败（透传服务端 envelope code 与消息）。
@@ -18,12 +25,43 @@ class GroupMemberApiException implements Exception {
 }
 
 class GroupMemberApi extends HttpClient {
+  /// Null means Ra verified that this notice is superseded.
+  Future<String?> peerLeaveVersion({
+    required String noticeId,
+    required String gid,
+    required String actor,
+    required String epoch,
+    required String version,
+  }) async {
+    final resp = await get(
+      API.groupMemberLeave,
+      queryParameters: {
+        'notice_id': noticeId,
+        'gid': gid,
+        'leave_uid': actor,
+        'leave_epoch': epoch,
+        'leave_version': version,
+      },
+    );
+    if (resp.code != 0) throw GroupMemberApiException(resp.code, resp.msg);
+    final body = resp.payload;
+    if (body is Map && body['current'] == false) return null;
+    if (body is Map && body['current'] == true) {
+      final value = body['journal_member_version'];
+      if (value is String && RegExp(r'^[1-9][0-9]*$').hasMatch(value)) {
+        return value;
+      }
+    }
+    throw const FormatException('Invalid peer leave status');
+  }
+
   Future<Map<String, dynamic>?> page({
     required String gid,
     int page = 1,
     int size = 10,
     bool strict = false,
   }) async {
+    final owner = AccountPreferences.capture();
     IMBoyHttpResponse resp = await get(
       API.groupMemberPage,
       options: Options(
@@ -41,9 +79,34 @@ class GroupMemberApi extends HttpClient {
       }
       return null;
     }
-    return resp.payload is Map<String, dynamic>
-        ? resp.payload as Map<String, dynamic>
-        : null;
+    final payload = resp.payload;
+    if (payload is! Map<String, dynamic>) return null;
+    try {
+      final uid = owner.owner.uid;
+      if (uid.isNotEmpty && owner.isCurrent) {
+        await SqliteService.to.transaction(
+          (txn) => GroupPeerLeave.checkPage(
+            txn,
+            uid,
+            gid,
+            IMBoyHttpResponse.payloadList(payload),
+          ),
+        );
+      }
+      if (uid.isEmpty &&
+          owner.session == AccountPreferences.capture().session &&
+          !owner.session.transitioning) {
+        // An unbound response has no local account records and cannot be saved.
+        return payload;
+      }
+      if (!owner.isCurrent) {
+        throw StateError('Group member page account changed');
+      }
+      return payload;
+    } catch (_) {
+      if (strict) rethrow;
+      return null;
+    }
   }
 
   Future<Map<String, dynamic>?> join({
@@ -94,6 +157,12 @@ class GroupMemberApi extends HttpClient {
     return resp.ok;
   }
 
+  Future<IMBoyHttpResponse> journalAliasContext(String gid) =>
+      get(API.groupMemberAlias, queryParameters: {'gid': gid});
+
+  Future<IMBoyHttpResponse> changeJournalAlias(Map<String, dynamic> request) =>
+      put(API.groupMemberAlias, data: request);
+
   Future<Map<String, dynamic>?> sameGroup(String uid1, String uid2) async {
     IMBoyHttpResponse resp = await get(
       API.groupMemberSameGroup,
@@ -116,17 +185,45 @@ class GroupMemberApi extends HttpClient {
     required String gid,
     required String userId,
     required int role,
+    String? requestId,
   }) async {
-    IMBoyHttpResponse resp = await post(
-      API.groupMemberRole,
-      data: {'gid': gid, 'user_id': userId, 'role': role},
-    );
+    final owner = AccountPreferences.capture();
+    final payload = {'gid': gid, 'user_id': userId, 'role': role};
+    bool hasReceipt(IMBoyHttpResponse response) {
+      final body = response.payload;
+      return response.ok &&
+          body is Map &&
+          (body['result'] == 'committed' || body['result'] == 'duplicate') &&
+          body['journal_event_id'] is String;
+    }
+
+    final IMBoyHttpResponse resp;
+    try {
+      resp = await dispatchSavedRequest(
+        account: owner.owner.uid,
+        operation: 'group_member_role',
+        scopeId: '$gid:$userId',
+        payload: payload,
+        requestId: requestId,
+        guard: () {
+          if (owner.owner.uid.isEmpty || !owner.isCurrent) {
+            throw StateError('group operation session changed');
+          }
+        },
+        dispatch: (id) =>
+            post(API.groupMemberRole, data: {...payload, 'request_id': id}),
+        isConfirmed: hasReceipt,
+      );
+    } on PendingRequestConflict {
+      AppLoading.showBackendError('pending_group_role_change');
+      return false;
+    }
 
     // 透出服务端中文错误消息（如"仅群主可设置管理员"），页面层不再重复兜底
     if (!resp.ok && resp.msg.isNotEmpty) {
       AppLoading.showBackendError(resp.msg);
     }
-    return resp.ok;
+    return hasReceipt(resp);
   }
 
   /// 禁言群成员。
@@ -153,7 +250,12 @@ class GroupMemberApi extends HttpClient {
     }
     IMBoyHttpResponse resp = await post(
       API.groupMemberMute,
-      data: {'gid': gid, 'user_id': userId, 'duration': duration},
+      data: {
+        'gid': gid,
+        'user_id': userId,
+        'duration': duration,
+        ..._muteRequest(),
+      },
     );
 
     // 透出服务端中文错误消息（如"禁言时长必须大于0"），页面层不再重复兜底
@@ -173,7 +275,7 @@ class GroupMemberApi extends HttpClient {
   Future<bool> unmute({required String gid, required String userId}) async {
     IMBoyHttpResponse resp = await post(
       API.groupMemberUnmute,
-      data: {'gid': gid, 'user_id': userId},
+      data: {'gid': gid, 'user_id': userId, ..._muteRequest()},
     );
 
     // 透出服务端中文错误消息，页面层不再重复兜底
@@ -181,5 +283,16 @@ class GroupMemberApi extends HttpClient {
       AppLoading.showBackendError(resp.msg);
     }
     return resp.ok;
+  }
+
+  static Map<String, Object> _muteRequest() {
+    final random = Random.secure();
+    return {
+      'request_id': List.generate(
+        16,
+        (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join(),
+      'issued_at_ms': DateTime.now().millisecondsSinceEpoch,
+    };
   }
 }

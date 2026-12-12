@@ -29,6 +29,10 @@ import 'package:go_router/go_router.dart';
 import 'package:imboy/store/repository/group_member_repo_sqlite.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/service/event_bus.dart';
+import 'package:imboy/service/account_preferences.dart';
+import 'package:imboy/service/sqlite.dart';
+import 'package:imboy/service/browser_attachment_durability.dart'
+    show durableBrowserAccountDatabase;
 import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/page/scanner/qr_login_confirm_page.dart';
 import 'package:imboy/page/scanner/qr_login_intent.dart';
@@ -260,7 +264,13 @@ class _ScannerPageState extends ConsumerState<ScannerPage>
           '/api/v1/channel/qrcode',
         }.contains(scannedUri.path);
     if (isUrl(barcodeStr) && isIMBoyQrcode && trustedQr) {
-      IMBoyHttpResponse resp = await HttpClient.client.get(barcodeStr);
+      final account = AccountPreferences.capture();
+      final client = HttpClient.client;
+      bool isCurrent() =>
+          account.isCurrent &&
+          identical(client, HttpClient.client) &&
+          Uri.parse(Env().apiBaseUrl) == apiOrigin;
+      IMBoyHttpResponse resp = await client.get(barcodeStr);
       if (!resp.ok) {
         AppLoading.showError(resp.msg);
         return;
@@ -285,9 +295,27 @@ class _ScannerPageState extends ConsumerState<ScannerPage>
         );
       } else if (result == '' && type == 'group') {
         final String joinedGid = parseModelString(payload['id']);
-        await GroupMemberRepo().save(
-          IMBoyHttpResponse.payloadAsMap(payload['group_member']),
+        if (!isCurrent()) return;
+        final member = IMBoyHttpResponse.payloadAsMap(payload['group_member']);
+        final saved = await GroupMemberRepo().saveOwnQrMembership(
+          member,
+          group: joinedGid,
+          owner: account.owner.uid,
+          isCurrent: isCurrent,
         );
+        if (!saved || !isCurrent()) return;
+        if (kIsWeb && member.containsKey('journal_member_epoch')) {
+          final database = await SqliteService.to.db;
+          if (!isCurrent()) return;
+          if (database == null) {
+            throw StateError('QR membership DB unavailable');
+          }
+          await durableBrowserAccountDatabase(
+            database,
+            databaseName: SqliteService.databaseNameForUid(account.owner.uid),
+          );
+          if (!isCurrent()) return;
+        }
         // 自己入群落库后 fire：群头像拼图缓存按 gid 失效
         AppEventBus.fire(
           GroupMemberUpdateEvent(

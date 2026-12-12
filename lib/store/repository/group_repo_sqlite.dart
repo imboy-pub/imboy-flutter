@@ -1,9 +1,9 @@
-import 'package:imboy/store/repository/group_journal_tenure.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/modules/group_collab/infrastructure/group_repository.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/store/model/group_model.dart';
 import 'package:imboy/store/repository/group_member_repo_sqlite.dart';
+import 'package:imboy/store/repository/group_journal_tenure.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
@@ -79,66 +79,6 @@ class GroupRepo implements GroupRepository {
     }
     return int.tryParse('${raw ?? 0}') ?? 0;
   }
-
-  static Future<bool> applyJournalOwner(
-    Transaction txn, {
-    required String owner,
-    required String group,
-    required String newOwner,
-    required GroupJournalTenure tenure,
-    required BigInt revision,
-  }) async {
-    final local = await GroupJournalTenureStore.read(txn, owner, group);
-    if (local == null || GroupJournalTenureStore.compare(local, tenure) < 0) {
-      throw StateError('Missing current group Journal tenure');
-    }
-    if (GroupJournalTenureStore.compare(local, tenure) > 0) return false;
-
-    final scope = 'owner-transfer:$owner:${tenure.epoch}';
-    final previous = await _readEditRevision(txn, scope, group);
-    if (previous != null && previous >= revision) return false;
-    final count = await txn.update(
-      tableName,
-      {ownerUid: newOwner},
-      where: '$groupId = ? AND $status = 1',
-      whereArgs: [group],
-    );
-    if (count != 1) throw StateError('Group owner row unavailable');
-    await _writeEditRevision(txn, scope, group, revision);
-    return true;
-  }
-
-  static const _editRevisionTable = 'local_group_journal_edit_revision';
-
-  static Future<BigInt?> _readEditRevision(
-    Transaction txn,
-    String scope,
-    String gid,
-  ) async {
-    await txn.execute(
-      'CREATE TABLE IF NOT EXISTS $_editRevisionTable (scope TEXT NOT NULL, '
-      'gid TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY (scope, gid))',
-    );
-    final rows = await txn.query(
-      _editRevisionTable,
-      where: 'scope = ? AND gid = ?',
-      whereArgs: [scope, gid],
-    );
-    return rows.isEmpty
-        ? null
-        : BigInt.parse(rows.single['revision']! as String);
-  }
-
-  static Future<int> _writeEditRevision(
-    Transaction txn,
-    String scope,
-    String gid,
-    BigInt revision,
-  ) => txn.insert(_editRevisionTable, {
-    'scope': scope,
-    'gid': gid,
-    'revision': revision.toString(),
-  }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   Future<List<GroupModel>> page({
     int limit = 1000,
@@ -479,6 +419,7 @@ class GroupRepo implements GroupRepository {
     String gid,
     Map<String, dynamic> json, {
     Transaction? txn,
+    bool requireExisting = false,
   }) async {
     Map<String, Object?> data = {};
     // 服务端全量同步与本地局部更新都走这里：
@@ -531,26 +472,138 @@ class GroupRepo implements GroupRepository {
           (json[GroupRepo.groupId] ?? (json['group_id'] ?? (json['gid'] ?? '')))
               .toString();
     }
-    iPrint("GroupRepo_update ${data.toString()};");
-    if (gid.isNotEmpty) {
-      if (txn != null) {
-        return await txn.update(
-          GroupRepo.tableName,
-          data,
-          where: '${GroupRepo.groupId} = ?',
-          whereArgs: [gid],
-        );
-      } else {
-        return await _db.update(
-          GroupRepo.tableName,
-          data,
-          where: '${GroupRepo.groupId} = ?',
-          whereArgs: [gid],
-        );
-      }
-    } else {
-      return 0;
+    final count = gid.isEmpty
+        ? 0
+        : await (txn?.update ?? _db.update)(
+            GroupRepo.tableName,
+            data,
+            where: '${GroupRepo.groupId} = ?',
+            whereArgs: [gid],
+          );
+    if (requireExisting && count != 1) {
+      throw StateError('Group edit was not applied');
     }
+    return count;
+  }
+
+  Future<bool> applyEditNotification(
+    Transaction txn,
+    String gid,
+    Map<String, dynamic> updates, {
+    required String scope,
+    BigInt? revision,
+  }) async {
+    final previous = await _readEditRevision(txn, scope, gid);
+    if (previous != null && (revision == null || revision <= previous)) {
+      return false;
+    }
+    await update(gid, updates, txn: txn, requireExisting: true);
+    if (revision != null) await _writeEditRevision(txn, scope, gid, revision);
+    return true;
+  }
+
+  static Future<bool> applyJournalOwner(
+    Transaction txn, {
+    required String owner,
+    required String group,
+    required String newOwner,
+    required GroupJournalTenure tenure,
+    required BigInt revision,
+  }) async {
+    final local = await GroupJournalTenureStore.read(txn, owner, group);
+    if (local == null || GroupJournalTenureStore.compare(local, tenure) < 0) {
+      throw StateError('Missing current group Journal tenure');
+    }
+    if (GroupJournalTenureStore.compare(local, tenure) > 0) return false;
+
+    final scope = 'owner-transfer:$owner:${tenure.epoch}';
+    final previous = await _readEditRevision(txn, scope, group);
+    if (previous != null && previous >= revision) return false;
+    final count = await txn.update(
+      tableName,
+      {ownerUid: newOwner},
+      where: '$groupId = ? AND $status = 1',
+      whereArgs: [group],
+    );
+    if (count != 1) throw StateError('Group owner row unavailable');
+    await _writeEditRevision(txn, scope, group, revision);
+    return true;
+  }
+
+  static const _editRevisionTable = 'local_group_journal_edit_revision';
+  static const _editableProfile = ['title', 'avatar', 'introduction'];
+
+  static Future<BigInt?> _readEditRevision(
+    Transaction txn,
+    String scope,
+    String gid,
+  ) async {
+    await txn.execute(
+      'CREATE TABLE IF NOT EXISTS $_editRevisionTable (scope TEXT NOT NULL, '
+      'gid TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY (scope, gid))',
+    );
+    final rows = await txn.query(
+      _editRevisionTable,
+      where: 'scope = ? AND gid = ?',
+      whereArgs: [scope, gid],
+    );
+    return rows.isEmpty
+        ? null
+        : BigInt.parse(rows.single['revision']! as String);
+  }
+
+  static Future<int> _writeEditRevision(
+    Transaction txn,
+    String scope,
+    String gid,
+    BigInt revision,
+  ) => txn.insert(_editRevisionTable, {
+    'scope': scope,
+    'gid': gid,
+    'revision': revision.toString(),
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  Future<GroupModel?> saveDetail(
+    String gid,
+    Map<String, dynamic> payload, {
+    required String scope,
+    required void Function() checkSession,
+    Transaction? transaction,
+  }) async {
+    final raw = payload['group_edit_revision'];
+    final revision = raw == null ? null : BigInt.tryParse(raw.toString());
+    if (raw != null &&
+        (revision == null ||
+            revision.isNegative ||
+            !_editableProfile.every((key) => payload[key] is String))) {
+      throw const FormatException('invalid group detail revision');
+    }
+    Future<GroupModel?> persist(Transaction txn) async {
+      checkSession();
+      final previous = await _readEditRevision(txn, scope, gid);
+      final stale =
+          previous != null && (revision == null || revision < previous);
+      final fields = Map<String, dynamic>.of(payload);
+      if (stale) {
+        if (await findById(gid, txn: txn) == null) return null;
+        fields.removeWhere((key, _) => _editableProfile.contains(key));
+      }
+      final group = await save(
+        gid,
+        fields,
+        txn: txn,
+        checkSession: checkSession,
+      );
+      if (!stale && revision != null) {
+        await _writeEditRevision(txn, scope, gid, revision);
+      }
+      checkSession();
+      return group;
+    }
+
+    return transaction == null
+        ? _db.transaction(persist)
+        : persist(transaction);
   }
 
   @override

@@ -81,7 +81,11 @@ void main() {
       expect(ok, isTrue);
       expect(api.lastMethod, 'POST');
       expect(api.lastUri, API.groupMemberMute);
-      expect(api.lastData, {'gid': 'g-42', 'user_id': 'u-7', 'duration': 600});
+      expect(api.lastData, containsPair('gid', 'g-42'));
+      expect(api.lastData, containsPair('user_id', 'u-7'));
+      expect(api.lastData, containsPair('duration', 600));
+      expect(api.lastData['request_id'], matches(r'^[0-9a-f]{32}$'));
+      expect(api.lastData['issued_at_ms'], isA<int>());
     });
 
     test('后端返回失败 → 方法返回 false（不抛异常）', () async {

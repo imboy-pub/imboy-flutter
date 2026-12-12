@@ -43,7 +43,7 @@ void main() {
       final keep = container.listen(contactProvider, (_, _) {});
       MessageS2CService.setProviderContainer(container);
       final event = <String, dynamic>{
-        'id': 'af_confirm_retry_test',
+        'id': ('s2cnotice:${'A' * 64}'),
         'action': 'apply_friend_confirm',
         'from': '9007199254740993',
         'to': '9007199254740995',
@@ -102,7 +102,7 @@ void main() {
     final container = ProviderContainer();
     MessageS2CService.setProviderContainer(container);
     final data = <String, dynamic>{
-      'id': 'af_failed_test',
+      'id': ('s2cnotice:${'B' * 64}'),
       'action': 'apply_friend',
       'from': '9007199254740993',
       'to': '9007199254740995',
@@ -130,7 +130,7 @@ void main() {
         BEFORE INSERT ON contact BEGIN SELECT RAISE(FAIL, 'injected'); END''');
     });
     final confirmation = <String, dynamic>{
-      'id': 'af_confirm_failed_test',
+      'id': ('s2cnotice:${'C' * 64}'),
       'action': 'apply_friend_confirm',
       'from': '9007199254740993',
       'to': '9007199254740995',

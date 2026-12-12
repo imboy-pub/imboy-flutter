@@ -11,8 +11,7 @@
 ///   2. `updates` 为空（仅含 gid）→ 跳过 `applyUpdate`（避免无谓写库），
 ///      仍需 `fireEvent`（UI/监听方可能仍关心「群被编辑」信号）
 ///   3. 非法 payload（`GroupEditParseError`）→ 两个回调都不调用
-///   4. `applyUpdate` 抛异常不应影响 `fireEvent` 被调用（吞异常 + log），
-///      保证广播端不被本地写失败拖垮
+///   4. 本地写入失败时抛错，留待重试
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -71,7 +70,7 @@ void main() {
     });
 
     test('非法 payload（gid<=0）→ 两个回调都不调用', () async {
-      await run({'gid': 0, 'title': 'x'});
+      await expectLater(run({'gid': 0, 'title': 'x'}), throwsFormatException);
 
       expect(applyCalls, isEmpty);
       expect(fireCalls, isEmpty);
@@ -83,21 +82,25 @@ void main() {
     });
 
     test('非法 payload（缺 gid）→ 两个回调都不调用', () async {
-      await run({'title': 'oops'});
+      await expectLater(run({'title': 'oops'}), throwsFormatException);
       expect(applyCalls, isEmpty);
       expect(fireCalls, isEmpty);
     });
 
-    test('applyUpdate 抛异常时 → fireEvent 仍被调用（吞异常 + log）', () async {
-      await run(
-        {'gid': 2, 'title': 'x'},
-        applyUpdate: (gid, updates) async {
-          throw StateError('db locked');
-        },
+    test('第一次写入失败保留重试，重试成功后才发布事件', () async {
+      final payload = {'gid': 2, 'title': 'x'};
+      await expectLater(
+        run(
+          payload,
+          applyUpdate: (_, _) async => throw StateError('db locked'),
+        ),
+        throwsStateError,
       );
+      expect(fireCalls, isEmpty);
 
-      expect(applyCalls, isEmpty, reason: '被注入的失败回调不会追加调用记录');
-      expect(fireCalls, hasLength(1), reason: '广播不应被本地写失败拖垮');
+      await run(payload);
+      expect(applyCalls.single.$1, '2');
+      expect(fireCalls.single.$2, {'title': 'x'});
       expect(
         logs.any((l) => l.contains('apply_failed')),
         isTrue,

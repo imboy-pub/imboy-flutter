@@ -70,9 +70,7 @@ GroupEditParseResult parseGroupEditPayload(Map<String, dynamic> payload) {
 ///   - 合法 payload：
 ///       - 若 `updates` 非空 → `await applyUpdate(gid, updates)`
 ///       - 总是调用 `fireEvent(gid, updates)`
-///   - 非法 payload → 两个回调都不调用，仅 `log` 输出原因
-///   - `applyUpdate` 抛异常被吞下并 log，**不影响 `fireEvent`**
-///     （本地写失败不应阻塞广播通知）
+///   - 非法 payload 或写入失败会向调用方抛错，保留设备 ACK 的重试机会
 Future<void> handleGroupEditS2C({
   required Map<String, dynamic> payload,
   required Future<void> Function(String gid, Map<String, dynamic> updates)
@@ -84,14 +82,15 @@ Future<void> handleGroupEditS2C({
   final parsed = parseGroupEditPayload(payload);
   switch (parsed) {
     case GroupEditParseError(:final reason):
-      logFn('[group_edit] parse_failed reason=$reason payload=$payload');
-      return;
+      logFn('[group_edit] parse_failed reason=$reason');
+      throw FormatException(reason);
     case GroupEditPayload(:final gid, :final updates):
       if (updates.isNotEmpty) {
         try {
           await applyUpdate(gid, updates);
-        } on Object catch (e, st) {
-          logFn('[group_edit] apply_failed gid=$gid err=$e\n$st');
+        } on Object catch (e) {
+          logFn('[group_edit] apply_failed gid=$gid type=${e.runtimeType}');
+          rethrow;
         }
       }
       fireEvent(gid, updates);

@@ -1325,6 +1325,7 @@ class _J07abService extends Fake implements ChannelService {
   Future<ChannelModel?> refreshChannelChecked(
     String id, {
     bool Function()? isCurrent,
+    bool authoritativeRole = false,
   }) => refreshChannel(id, isCurrent: isCurrent);
 
   @override
@@ -1453,6 +1454,7 @@ class _DeferredChannelService extends Fake implements ChannelService {
   Future<ChannelModel?> refreshChannelChecked(
     String id, {
     bool Function()? isCurrent,
+    bool authoritativeRole = false,
   }) => refreshChannel(id, isCurrent: isCurrent);
 
   @override
@@ -1517,6 +1519,7 @@ class _SnapshotSwitchService extends Fake implements ChannelService {
   Future<ChannelModel?> refreshChannelChecked(
     String id, {
     bool Function()? isCurrent,
+    bool authoritativeRole = false,
   }) async => switch (id) {
     '11' => _snapshotChannel(11, 'personal'),
     _ => null,

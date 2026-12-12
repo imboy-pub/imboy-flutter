@@ -16,6 +16,10 @@
 /// - CH-17: acceptInvitation / rejectInvitation / discoverChannels
 library;
 
+import 'package:imboy/service/sqlite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart'
+    show databaseFactoryFfi, inMemoryDatabasePath, sqfliteFfiInit;
+
 import 'dart:convert';
 
 import 'package:imboy/component/http/channel_id_response_decoder.dart';
@@ -317,7 +321,11 @@ class _FakeChannelRepo extends ChannelRepo {
       <ChannelSubscriptionModel>[];
 
   @override
-  Future<void> saveChannel(ChannelModel channel, {dynamic txn}) async {
+  Future<void> saveChannel(
+    ChannelModel channel, {
+    Transaction? txn,
+    bool authoritativeRole = false,
+  }) async {
     savedChannels.add(channel);
   }
 
@@ -335,7 +343,7 @@ class _FakeChannelRepo extends ChannelRepo {
   }
 
   @override
-  Future<int> incrementUnreadCount(String channelId) async {
+  Future<int> incrementUnreadCount(String channelId, {Transaction? txn}) async {
     incrementedChannels.add(channelId);
     return 1;
   }
@@ -347,7 +355,7 @@ class _FakeChannelRepo extends ChannelRepo {
   }
 
   @override
-  Future<int> deleteChannel(String channelId) async {
+  Future<int> deleteChannel(String channelId, {Transaction? txn}) async {
     deletedChannels.add(channelId);
     return 1;
   }
@@ -418,6 +426,15 @@ class _FakeChannelMessageRepo extends ChannelMessageRepo {
   }
 
   @override
+  Future<void> deleteChannelMessage(
+    String channelId,
+    String messageId,
+    Transaction txn,
+  ) async {
+    await deleteMessage(messageId);
+  }
+
+  @override
   Future<int> deleteMessage(String messageId) async {
     deletedMessageIds.add(messageId);
     return 1;
@@ -441,7 +458,10 @@ class _FakeChannelMessageRepo extends ChannelMessageRepo {
   }
 
   @override
-  Future<int> deleteMessagesByChannel(String channelId) async {
+  Future<int> deleteMessagesByChannel(
+    String channelId, {
+    Transaction? txn,
+  }) async {
     deletedByChannelCalls.add(channelId);
     return 0;
   }
@@ -1708,10 +1728,15 @@ void main() {
           events.add,
         );
 
-        await service.handleChannelMessageRevoked({
-          'channel_id': 'ch-10',
-          'message_id': 'msg-10',
-        });
+        await _withChannelActionDatabase(
+          () => service.applyChannelMessageAction(
+            'ch-10',
+            'msg-10',
+            'channel_message_revoked',
+            const {},
+            isCurrent: () => true,
+          ),
+        );
 
         await Future<void>.delayed(const Duration(milliseconds: 10));
         await sub.cancel();
@@ -1732,7 +1757,7 @@ void main() {
       },
     );
 
-    test('channel_id 为空 → 忽略，不删本地不广播', () async {
+    test('会话切换 → 拒绝，不删本地不广播', () async {
       final msgRepo = _FakeChannelMessageRepo();
       final service = ChannelService.forTest(
         api: _FakeChannelApi(),
@@ -1745,10 +1770,16 @@ void main() {
         events.add,
       );
 
-      await service.handleChannelMessageRevoked({
-        'channel_id': '',
-        'message_id': 'msg-10',
-      });
+      await expectLater(
+        service.applyChannelMessageAction(
+          '17',
+          '99',
+          'channel_message_revoked',
+          const {},
+          isCurrent: () => false,
+        ),
+        throwsStateError,
+      );
 
       await Future<void>.delayed(const Duration(milliseconds: 10));
       await sub.cancel();
@@ -1757,7 +1788,7 @@ void main() {
       expect(events, isEmpty);
     });
 
-    test('message_id 为空 → 忽略，不删本地不广播', () async {
+    test('设备退出 → 拒绝，不删本地不广播', () async {
       final msgRepo = _FakeChannelMessageRepo();
       final service = ChannelService.forTest(
         api: _FakeChannelApi(),
@@ -1770,10 +1801,16 @@ void main() {
         events.add,
       );
 
-      await service.handleChannelMessageRevoked({
-        'channel_id': 'ch-10',
-        'message_id': '',
-      });
+      await expectLater(
+        service.applyChannelMessageAction(
+          '17',
+          '99',
+          'channel_message_revoked',
+          const {},
+          isCurrent: () => false,
+        ),
+        throwsStateError,
+      );
 
       await Future<void>.delayed(const Duration(milliseconds: 10));
       await sub.cancel();
@@ -2169,31 +2206,43 @@ void main() {
     );
 
     // ── handleChannelMessageDeleted ──────────────────────────────────────────
-    test('messageDeleted — 空 channel_id → 忽略', () async {
+    test('messageDeleted — 会话切换时拒绝', () async {
       final msgRepo = _FakeChannelMessageRepo();
       final svc = ChannelService.forTest(
         api: _FakeChannelApi(),
         repo: _FakeChannelRepo(),
         messageRepo: msgRepo,
       );
-      await svc.handleChannelMessageDeleted({
-        'channel_id': '',
-        'message_id': 'msg-1',
-      });
+      await expectLater(
+        svc.applyChannelMessageAction(
+          '17',
+          '99',
+          'channel_message_deleted',
+          const {},
+          isCurrent: () => false,
+        ),
+        throwsStateError,
+      );
       expect(msgRepo.deletedMessages, isEmpty);
     });
 
-    test('messageDeleted — 空 message_id → 忽略', () async {
+    test('messageDeleted — 设备退出时拒绝', () async {
       final msgRepo = _FakeChannelMessageRepo();
       final svc = ChannelService.forTest(
         api: _FakeChannelApi(),
         repo: _FakeChannelRepo(),
         messageRepo: msgRepo,
       );
-      await svc.handleChannelMessageDeleted({
-        'channel_id': 'ch-1',
-        'message_id': '',
-      });
+      await expectLater(
+        svc.applyChannelMessageAction(
+          '17',
+          '99',
+          'channel_message_deleted',
+          const {},
+          isCurrent: () => false,
+        ),
+        throwsStateError,
+      );
       expect(msgRepo.deletedMessages, isEmpty);
     });
 
@@ -2213,10 +2262,15 @@ void main() {
         );
         addTearDown(sub.cancel);
 
-        await svc.handleChannelMessageDeleted({
-          'channel_id': 'ch-1',
-          'message_id': 'msg-99',
-        });
+        await _withChannelActionDatabase(
+          () => svc.applyChannelMessageAction(
+            'ch-1',
+            'msg-99',
+            'channel_message_deleted',
+            const {},
+            isCurrent: () => true,
+          ),
+        );
         await Future<dynamic>.delayed(const Duration(milliseconds: 10));
 
         expect(msgRepo.deletedMessages, contains('msg-99'));
@@ -2764,3 +2818,15 @@ class _ThrowingChannelRepo extends ChannelRepo {
 // ─────────────────────────────────────────────────────────────────────────────
 // CH-13 测试组（位于 main() 外，被 main() 中的 group 引用）
 // ─────────────────────────────────────────────────────────────────────────────
+
+Future<void> _withChannelActionDatabase(Future<void> Function() action) async {
+  sqfliteFfiInit();
+  final database = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+  SqliteService.setDbForTest(database);
+  try {
+    await action();
+  } finally {
+    SqliteService.setDbForTest(null);
+    await database.close();
+  }
+}

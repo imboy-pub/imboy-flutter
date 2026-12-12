@@ -1,13 +1,23 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'
+    show AndroidFlutterLocalNotificationsPlugin;
 import 'package:flutter_chat_core/flutter_chat_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imboy/service/account_preferences.dart';
+import 'package:imboy/service/group_notice_s2c.dart';
 import 'package:imboy/config/const.dart';
 import 'package:imboy/config/init.dart' as init;
 import 'package:imboy/page/conversation/conversation_provider.dart';
 import 'package:imboy/service/ack_manager.dart';
+import 'package:imboy/service/channel_service.dart';
 import 'package:imboy/service/events/events.dart';
 import 'package:imboy/service/message.dart';
 import 'package:imboy/service/message_actions.dart';
@@ -21,7 +31,9 @@ import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/repository/contact_repo_sqlite.dart';
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
+import 'package:imboy/store/repository/moment_notify_repo_sqlite.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
+import 'package:imboy/store/repository/group_journal_tenure.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -207,6 +219,128 @@ void main() {
     container.dispose();
     SqliteService.setDbForTest(null);
     await database.close();
+  });
+
+  test('online group WAL delivery commits tenure before ACK and rejects stale replay', () async {
+    final repo = repoFor('C2G');
+    final frame = <String, dynamic>{
+      'id': 'journal-group-online',
+      'type': 'C2G',
+      'from': '200',
+      'to': '300',
+      'created_at': 1700000000000,
+      'msg_type': 'text',
+      'payload': {'content': 'new tenure'},
+      'conv_seq': 4,
+      'journal_event_id': 'c2g:online',
+      'journal_member_epoch': '1',
+      'journal_member_version': '3',
+    };
+    await database.execute(
+      "CREATE TRIGGER fail_group_insert BEFORE INSERT ON msg_c2g "
+      "BEGIN SELECT RAISE(ABORT, 'synthetic insert failure'); END",
+    );
+    expect(await service.persistInboundMessage(Map.of(frame)), isFalse);
+    expect(
+      await database.rawQuery(
+        "SELECT name FROM sqlite_master WHERE name = 'local_group_journal_tenure'",
+      ),
+      isEmpty,
+    );
+    await database.execute('DROP TRIGGER fail_group_insert');
+    expect(await service.persistInboundMessage(Map.of(frame)), isTrue);
+    expect(await service.persistInboundMessage(Map.of(frame)), isTrue);
+    expect(
+      (await database.query('local_group_journal_tenure')).single['version'],
+      '3',
+    );
+    expect(
+      await service.persistInboundMessage({
+        ...frame,
+        'journal_member_version': '1',
+      }),
+      isFalse,
+    );
+    expect(
+      await service.persistInboundMessage({
+        ...frame,
+        'id': 'stale-group-online',
+        'journal_member_version': '1',
+      }),
+      isFalse,
+    );
+    expect(await repo.find('stale-group-online'), isNull);
+    expect(await database.query(MessageRepo.c2gTable), hasLength(1));
+  });
+
+  test('WAL alias commits local effect before success and ignores delayed revisions', () async {
+    await database.insert('group_member', {
+      'group_id': '300',
+      'user_id': '200',
+      'status': 1,
+      'alias': 'original',
+      'created_at': 1700000000000,
+    });
+    Map<String, dynamic> frame(String digest, String revision, String alias) =>
+        {
+          'id': 's2cnotice:${digest * 64}',
+          'type': 'S2C',
+          'action': 'group_member_alias',
+          'from': '200',
+          'to': '100',
+          'payload': {
+            'gid': '300',
+            'user_id': '200',
+            'alias': alias,
+            'description': '',
+            'journal_member_epoch': '3',
+            'journal_member_version': '5',
+            'journal_subject_member_version': '1',
+            'journal_control_seq': revision,
+          },
+        };
+    Future<void> apply(Map<String, dynamic> data) =>
+        MessageS2CService.switchS2C(data, propagateErrors: true);
+    Future<String?> stored() async =>
+        (await database.query('group_member')).single['alias'] as String?;
+    final newest = frame('A', '9007199254740995', 'latest');
+    await expectLater(apply(newest), throwsStateError);
+    expect(await stored(), 'original');
+    await database.transaction(
+      (txn) => GroupJournalTenureStore.record(txn, '100', '300', (
+        epoch: BigInt.from(3),
+        version: BigInt.from(5),
+      )),
+    );
+    await database.execute(
+      "CREATE TRIGGER fail_alias_update BEFORE UPDATE OF alias ON group_member "
+      "BEGIN SELECT RAISE(ABORT, 'synthetic alias failure'); END",
+    );
+    await expectLater(apply(newest), throwsA(anything));
+    expect(await stored(), 'original');
+    expect(
+      await database.rawQuery(
+        "SELECT name FROM sqlite_master WHERE name='local_group_journal_alias_revision'",
+      ),
+      isEmpty,
+    );
+    await database.execute('DROP TRIGGER fail_alias_update');
+    await apply(newest);
+    await apply(frame('B', '9007199254740994', 'stale'));
+    expect(await stored(), 'latest');
+    await database.transaction(
+      (txn) => GroupJournalTenureStore.record(txn, '100', '300', (
+        epoch: BigInt.from(3),
+        version: BigInt.from(7),
+      )),
+    );
+    await apply(frame('C', '9007199254740996', 'old tenure'));
+    expect(await stored(), 'latest');
+    expect(
+      (await database.query('local_group_journal_alias_revision'))
+          .single['revision'],
+      '9007199254740995',
+    );
   });
 
   tearDownAll(() {
@@ -633,7 +767,380 @@ void main() {
     },
   );
 
-  test('five unhandled durable actions with empty msg_type remain pending on both transports', () async {
+  test(
+    'moment mention retries after a failed write and survives replay',
+    () async {
+      final repo = repoFor('C2C');
+      final mention = <String, dynamic>{
+        'id': 'durable-mention',
+        'type': 'S2C',
+        'action': 'moment_at',
+        'msg_type': '',
+        'from': '0',
+        'to': '100',
+        'payload': {'moment_id': '9020000000000000001', 'author_uid': '200'},
+      };
+      Future<List<String>?> pull() => repo.batchInsertOfflineMessages(
+        [mention],
+        onS2CMessage: (event) =>
+            MessageS2CService.switchS2C(event, propagateErrors: true),
+      );
+
+      SqliteService.setDbUnavailableForTest();
+      await expectLater(
+        MessageS2CService.switchS2C(mention, propagateErrors: true),
+        throwsStateError,
+      );
+      SqliteService.setDbForTest(database);
+      expect(await pull(), ['durable-mention']);
+      MessageS2CService.resetS2CDedupForTest();
+      expect(await pull(), ['durable-mention']);
+      final rows = await MomentNotifyRepo().page(userId: '100');
+      expect(rows.single.action, 'moment_at');
+      expect(rows.single.momentId, '9020000000000000001');
+      expect(rows.single.fromUid, '200');
+    },
+  );
+
+  test(
+    'schedule reminder retries with a stable native notification ID',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      AndroidFlutterLocalNotificationsPlugin.registerWith();
+      const channel = MethodChannel(
+        'dexterous.com/flutter/local_notifications',
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final shown = <int>[];
+      var reject = true;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'initialize') return true;
+        if (call.method == 'getActiveNotifications') return [];
+        if (call.method == 'show') {
+          if (reject) {
+            throw PlatformException(code: 'synthetic-notification-failure');
+          }
+          shown.add((call.arguments as Map)['id'] as int);
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(channel, null);
+        debugDefaultTargetPlatformOverride = null;
+      });
+      final frame = <String, dynamic>{
+        'id': 'durable-schedule',
+        'type': 'S2C',
+        'action': 'schedule_remind',
+        'msg_type': '',
+        'from': '0',
+        'to': '100',
+        'payload': {
+          'schedule_id': 'sched_0123456789ABCDEF0123456789ABCDEF',
+          'title': 'Synthetic schedule',
+          'start_at': '2026-12-10T08:00:00Z',
+        },
+      };
+      final repo = repoFor('C2C');
+      Future<List<String>?> pull() => repo.batchInsertOfflineMessages(
+        [frame],
+        onS2CMessage: (event) =>
+            MessageS2CService.switchS2C(event, propagateErrors: true),
+      );
+      expect(await pull(), isEmpty);
+      reject = false;
+      expect(await pull(), ['durable-schedule']);
+      MessageS2CService.resetS2CDedupForTest();
+      expect(await pull(), ['durable-schedule']);
+      expect(shown, hasLength(2));
+      expect(shown.toSet(), hasLength(1));
+    },
+  );
+
+  test('channel role events persist the current role, including none', () async {
+    var role = 2;
+    var available = true;
+    String encode(Object value) =>
+        base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
+    FlutterSecureStorage.setMockInitialValues({
+      'secure_token':
+          '${encode({'alg': 'none'})}.${encode({'exp': 4102444800, 'uid': 100})}.test',
+    });
+    addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+    final service = ChannelService.to;
+    final interceptor = InterceptorsWrapper(
+      onRequest: (options, handler) {
+        expect(options.path, '/api/v1/channel/300');
+        handler.resolve(
+          Response<dynamic>(
+            requestOptions: options,
+            statusCode: 200,
+            data: available
+                ? {
+                    'code': 0,
+                    'payload': {
+                      'id': '300',
+                      'name': 'Synthetic',
+                      'user_role': role,
+                    },
+                  }
+                : {'code': 503, 'message': 'unavailable'},
+          ),
+        );
+      },
+    );
+    service.api.dio.interceptors.add(interceptor);
+    addTearDown(() => service.api.dio.interceptors.remove(interceptor));
+    final repo = repoFor('C2C');
+    Future<List<String>?> pull(
+      String action,
+      Map<String, dynamic> fields, {
+      String? id,
+    }) => repo.batchInsertOfflineMessages(
+      [
+        {
+          'id': id ?? action,
+          'type': 'S2C',
+          'action': action,
+          'msg_type': '',
+          'from': '0',
+          'to': '100',
+          'payload': {'channel_id': '300', ...fields},
+        },
+      ],
+      onS2CMessage: (event) =>
+          MessageS2CService.switchS2C(event, propagateErrors: true),
+    );
+    expect(await pull('channel_admin_added', {'role': 2}), [
+      'channel_admin_added',
+    ]);
+    expect((await service.repo.getChannel('300'))?.userRole.toInt(), 2);
+    role = 1;
+    expect(await pull('channel_admin_role_updated', {'role': 1}), [
+      'channel_admin_role_updated',
+    ]);
+    expect((await service.repo.getChannel('300'))?.userRole.toInt(), 1);
+    available = false;
+    expect(await pull('channel_admin_removed', {}), isEmpty);
+    expect((await service.repo.getChannel('300'))?.userRole.toInt(), 1);
+    role = 0;
+    available = true;
+    expect(await pull('channel_admin_removed', {}), ['channel_admin_removed']);
+    expect((await service.repo.getChannel('300'))?.userRole.toInt(), 0);
+    MessageS2CService.resetS2CDedupForTest();
+    final delayedGrant = {'role': 2, 'role_revision': '9007199254740993'};
+    available = false;
+    expect(await pull('channel_admin_added', delayedGrant), isEmpty);
+    expect((await service.repo.getChannel('300'))?.userRole.toInt(), 0);
+    available = true;
+    expect(await pull('channel_admin_added', delayedGrant), [
+      'channel_admin_added',
+    ]);
+    expect((await service.repo.getChannel('300'))?.userRole.toInt(), 0);
+
+    available = false;
+    expect(
+      await pull('channel_admin_role_updated', {
+        'role': 1,
+        'role_revision': '9007199254740994',
+        'current_role': 2,
+        'current_role_revision': '9007199254740995',
+      }, id: 's2cnotice:new'),
+      ['s2cnotice:new'],
+    );
+    expect((await service.repo.getChannel('300'))?.userRole.toInt(), 2);
+    MessageS2CService.resetS2CDedupForTest();
+    expect(
+      await pull('channel_admin_removed', {
+        'role_revision': '9007199254740993',
+        'current_role': 0,
+        'current_role_revision': '9007199254740994',
+      }, id: 's2cnotice:old'),
+      ['s2cnotice:old'],
+    );
+    expect((await service.repo.getChannel('300'))?.userRole.toInt(), 2);
+  });
+
+  test(
+    'group dissolution rolls back and defers ACK until cleanup succeeds',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+      await database.insert('group', {
+        'id': 301,
+        'owner_uid': 100,
+        'creator_uid': 100,
+        'created_at': 1,
+      });
+      await database.insert('group_notice', {
+        'id': 302,
+        'group_id': 301,
+        'user_id': 100,
+        'created_at': 1,
+      });
+      await database.execute(
+        "CREATE TRIGGER reject_group_delete BEFORE DELETE ON \"group\" BEGIN SELECT RAISE(ABORT, 'synthetic group failure'); END",
+      );
+      Future<List<String>?> pull() => repoFor('C2C').batchInsertOfflineMessages(
+        [
+          {
+            'id': 's2cnotice:dissolution',
+            'type': 'S2C',
+            'action': 'group_dissolve',
+            'from': '7',
+            'to': '100',
+            'payload': {'gid': '301', 'group_terminal_epoch': 1},
+          },
+        ],
+        onS2CMessage: (event) =>
+            MessageS2CService.switchS2C(event, propagateErrors: true),
+      );
+      expect(await pull(), isEmpty);
+      expect(await database.query('group_notice'), hasLength(1));
+      await database.execute('DROP TRIGGER reject_group_delete');
+      expect(await pull(), ['s2cnotice:dissolution']);
+      expect(await database.query('group_notice'), isEmpty);
+      expect(await database.query('group'), isEmpty);
+    },
+  );
+
+  test('WAL moment comment keeps its receipt pending until author storage succeeds', () async {
+    const id = 's2cnotice:moment-comment';
+    final frame = <String, dynamic>{
+      'id': id,
+      'type': 'S2C',
+      'action': 'moment_comment',
+      'from': '0',
+      'to': '100',
+      'payload': {
+        'moment_id': 501,
+        'comment_id': 502,
+        'from_uid': 7,
+        'author_uid': 100,
+      },
+    };
+    Future<List<String>?> pull(Map<String, dynamic> event) =>
+        repoFor('C2C').batchInsertOfflineMessages(
+          [event],
+          onS2CMessage: (message) =>
+              MessageS2CService.switchS2C(message, propagateErrors: true),
+        );
+    await database.execute(
+      "CREATE TRIGGER reject_moment_comment BEFORE INSERT ON moment_notify "
+      "BEGIN SELECT RAISE(ABORT, 'test notice failure'); END",
+    );
+    expect(await pull(frame), isEmpty);
+    await database.execute('DROP TRIGGER reject_moment_comment');
+    expect(await pull(frame), [id]);
+    MessageS2CService.resetS2CDedupForTest();
+    expect(await pull(frame), [id]);
+    final rows = await MomentNotifyRepo().page(userId: '100');
+    expect(rows.single.commentId, '502');
+    expect(
+      await pull({
+        ...frame,
+        'id': 's2cnotice:wrong-author',
+        'payload': {...frame['payload'] as Map, 'author_uid': 101},
+      }),
+      isEmpty,
+    );
+  });
+
+  test('group notice persists an account-scoped refresh before ACK', () async {
+    final acknowledged = await repoFor('C2C').batchInsertOfflineMessages(
+      [
+        {
+          'id': 's2cnotice:group-refresh',
+          'type': 'S2C',
+          'action': 'group_notice_published',
+          'from': '7',
+          'to': '100',
+          'payload': {'gid': '301', 'notice_id': '99', 'publisher_id': '7'},
+        },
+      ],
+      onS2CMessage: (event) =>
+          MessageS2CService.switchS2C(event, propagateErrors: true),
+    );
+    expect(acknowledged, ['s2cnotice:group-refresh']);
+    expect(
+      AccountPreferences.capture().readList(groupNoticeRefreshKey('301')),
+      ['s2cnotice:group-refresh'],
+    );
+  });
+
+  test('malformed group notice stays unacknowledged', () async {
+    final acknowledged = await repoFor('C2C').batchInsertOfflineMessages(
+      [
+        {
+          'id': 'group-notice-invalid',
+          'type': 'S2C',
+          'action': 'group_notice_published',
+          'from': '7',
+          'to': '100',
+          'payload': {'notice_id': '99', 'publisher_id': '7'},
+        },
+      ],
+      onS2CMessage: (event) =>
+          MessageS2CService.switchS2C(event, propagateErrors: true),
+    );
+    expect(acknowledged, isEmpty);
+  });
+
+  test(
+    'channel deletion rolls back and remains unacknowledged until retry',
+    () async {
+      await database.insert('channel', {
+        'id': 301,
+        'name': 'terminal',
+        'creator_id': 100,
+        'created_at': 1,
+        'updated_at': 1,
+      });
+      await database.insert('channel_subscription', {
+        'channel_id': 301,
+        'subscribed_at': 1,
+      });
+      await database.execute(
+        "CREATE TRIGGER reject_channel_delete BEFORE DELETE ON channel BEGIN SELECT RAISE(ABORT, 'synthetic channel failure'); END",
+      );
+      final frame = <String, dynamic>{
+        'id': 's2cnotice:terminal',
+        'type': 'S2C',
+        'action': 'channel_deleted',
+        'from': '0',
+        'to': '100',
+        'payload': {'channel_id': '301'},
+      };
+      Future<List<String>?> pull() => repoFor('C2C').batchInsertOfflineMessages(
+        [frame],
+        onS2CMessage: (event) =>
+            MessageS2CService.switchS2C(event, propagateErrors: true),
+      );
+      expect(await pull(), isEmpty);
+      expect(
+        await database.query(
+          'channel_subscription',
+          where: 'channel_id = ?',
+          whereArgs: [301],
+        ),
+        hasLength(1),
+      );
+      await database.execute('DROP TRIGGER reject_channel_delete');
+      expect(await pull(), ['s2cnotice:terminal']);
+      expect(await ChannelService.to.repo.getChannel('301'), isNull);
+      expect(
+        await database.query(
+          'channel_subscription',
+          where: 'channel_id = ?',
+          whereArgs: [301],
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test('malformed durable actions remain pending on both transports', () async {
     final repo = repoFor('C2C');
     const actions = [
       'channel_admin_added',

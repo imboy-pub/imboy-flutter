@@ -144,18 +144,20 @@ Future<void> _recoverMissingRevoke(
   }
 }
 
-Future<void> _confirmRevokeDurable(
-  AccountLocalTaskOwner owner,
+Future<void> _confirmMessageActionDurable(
+  String uid,
   void Function() requireCurrent,
 ) async {
   requireCurrent();
   if (kIsWeb) {
     final database = await SqliteService.to.db;
     requireCurrent();
-    if (database == null) throw StateError('Revoke database unavailable');
+    if (database == null) {
+      throw StateError('Message action database unavailable');
+    }
     await durableBrowserAccountDatabase(
       database,
-      databaseName: SqliteService.databaseNameForUid(owner.uid),
+      databaseName: SqliteService.databaseNameForUid(uid),
     );
     requireCurrent();
   }

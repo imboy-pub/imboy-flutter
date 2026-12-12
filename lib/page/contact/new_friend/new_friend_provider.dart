@@ -8,7 +8,6 @@ import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/config/enum.dart';
-import 'package:imboy/service/ack_manager.dart';
 import 'package:imboy/store/model/new_friend_model.dart';
 import 'package:imboy/store/model/people_model.dart';
 import 'package:imboy/store/api/user_api.dart';
@@ -68,8 +67,6 @@ class NewFriendNotifier extends Notifier<NewFriendState> {
 
   /// 收到添加朋友
   Future<void> receivedAddFriend(Map<String, dynamic> data) async {
-    iPrint("CLIENT_ACK,S2C,${data['id']}");
-
     String uid = UserRepoLocal.to.currentUid;
     final generation = UserRepoLocal.to.sessionGeneration;
     // 防御性转换：后端 from/to 可能是 int 或 String
@@ -91,7 +88,7 @@ class NewFriendNotifier extends Notifier<NewFriendState> {
       NewFriendRepo.to: to,
       NewFriendRepo.nickname: payload["from"]["nickname"] ?? "",
       NewFriendRepo.avatar: payload["from"]["avatar"] ?? "",
-      NewFriendRepo.msg: payload["from"]["msg"] ?? "",
+      NewFriendRepo.msg: payload["from"]["msg"] ?? payload["msg"] ?? "",
       NewFriendRepo.payload: json.encode(payload),
       NewFriendRepo.status: NewFriendStatus.waitingForValidation.index,
       // ⚠️ 必须是毫秒整数（num），不能传 DateTime 对象：save() 对已存在
@@ -116,23 +113,10 @@ class NewFriendNotifier extends Notifier<NewFriendState> {
       rethrow;
     }
     replaceItems(NewFriendModel.fromJson(saveData));
-
-    // 使用事件总线发送 ACK
-    final msgId = data['id'];
-    if (msgId == null || msgId.isEmpty == true) {
-      iPrint("❌ [NEW_FRIEND] 消息ID为空，无法发送ACK");
-      return;
-    }
-    // 直接发送 ACK 确认
-    AckManager.to.sendAckDirect('S2C', msgId as String);
   }
 
   /// 确认添加朋友
-  Future<void> receivedConfirmFriend(
-    bool ack,
-    Map<String, dynamic> data,
-  ) async {
-    iPrint("CLIENT_ACK,S2C,${data['id']}");
+  Future<void> receivedConfirmFriend(Map<String, dynamic> data) async {
     final from = channelDecimalId(data['from']);
     final to = channelDecimalId(data['to']);
     if (from == null || to == null) {
@@ -177,15 +161,6 @@ class NewFriendNotifier extends Notifier<NewFriendState> {
       replaceItems(obj);
       // 跨设备确认场景：S2C accept 更新成功后同步刷新角标
       ref.read(newFriendRemindProvider.notifier).countReminders();
-    }
-    if (ack) {
-      final msgId = data['id'];
-      if (msgId == null || msgId.isEmpty == true) {
-        iPrint("❌ [NEW_FRIEND] 消息ID为空，无法发送ACK");
-        return;
-      }
-      // 直接发送 ACK 确认
-      AckManager.to.sendAckDirect('S2C', msgId as String);
     }
   }
 

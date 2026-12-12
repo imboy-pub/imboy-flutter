@@ -215,9 +215,11 @@ class _MomentNotifyPageState extends ConsumerState<MomentNotifyPage> {
         final contact = snap.data;
         final nickname = contact?.title ?? item.fromUid; // fallback 到 uid 避免骨架态
         final avatarUrl = contact?.avatar ?? '';
-        final actionText = item.action == 'moment_like'
-            ? t.momentNotify.actionLike
-            : t.momentNotify.actionComment;
+        final actionText = switch (item.action) {
+          'moment_like' => t.momentNotify.actionLike,
+          'moment_at' => t.mention.title,
+          _ => t.momentNotify.actionComment,
+        };
         // toLocal() 修复时区：超 2 天时 DateFormat 用 DateTime 自带时区
         final timeText = DateTimeHelper.dateTimeFmt(
           DateTime.fromMillisecondsSinceEpoch(item.createdAt).toLocal(),

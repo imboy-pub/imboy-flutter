@@ -65,6 +65,29 @@ void main() {
     expect(previews['420']!.content, 'cached-420');
   });
 
+  test(
+    'edit waits for publication and never restores removed content',
+    () async {
+      await db.execute(
+        'CREATE TABLE channel_message_removal ('
+        'channel_id TEXT NOT NULL, message_id TEXT NOT NULL)',
+      );
+      final repo = ChannelMessageRepo();
+      Future<void> edit() => db.transaction(
+        (txn) => repo.editChannelMessage('10', '1', 'edited', txn),
+      );
+
+      await expectLater(edit(), throwsStateError);
+      await add(1, 10, 1000, 'original');
+      await edit();
+      expect((await db.query('channel_message')).single['content'], 'edited');
+
+      await db.transaction((txn) => repo.deleteChannelMessage('10', '1', txn));
+      await edit();
+      expect(await db.query('channel_message'), isEmpty);
+    },
+  );
+
   test('cleanup retains exact large message IDs', () async {
     for (final (id, created) in [
       ('9007199254740993', 1),

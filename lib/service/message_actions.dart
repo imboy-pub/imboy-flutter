@@ -1,3 +1,6 @@
+import 'package:imboy/service/account_preferences.dart';
+import 'package:imboy/service/pending_chat_actions.dart';
+
 import 'dart:convert';
 
 import 'package:dio/dio.dart' show CancelToken;
@@ -238,6 +241,15 @@ class MessageActions {
         return;
       }
 
+      if (msgType.toUpperCase() == 'C2C') {
+        final preferences = AccountPreferences.capture();
+        await PendingChatActions.instance.settleC2cRead(
+          currentUid,
+          msgId,
+          isCurrent: () => preferences.isCurrent,
+        );
+      }
+
       final payload = parseModelJsonMap(data['payload']) ?? {};
       final msgIdsRaw = payload['msg_ids'];
       final msgIds = msgIdsRaw is List
@@ -421,7 +433,7 @@ class MessageActions {
         }
       }
     }
-    await _confirmRevokeDurable(owner, requireCurrent);
+    await _confirmMessageActionDurable(owner.uid, requireCurrent);
     if (isMyRevoke &&
         revokeMsgId.isNotEmpty &&
         UserRepoLocal.to.currentUid == currentUid &&

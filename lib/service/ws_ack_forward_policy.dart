@@ -38,10 +38,27 @@ bool isInboundTextSizeAllowed(String text) {
   return true;
 }
 
-/// 流式增量是瞬态帧。其他 S2C/C2S 业务帧仍遵循收据合同。
-bool shouldAcknowledgeBusinessFrame(String messageType, Object? messageKind) =>
-    (messageType == 'S2C' || messageType == 'C2S') &&
-    messageKind != 'stream_delta';
+/// 与 Backend 的设备级 WAL S2C 回执使用同一组保留前缀。
+bool isWalS2CMessageId(String id) =>
+    id.startsWith('s2cnotice:') ||
+    id.startsWith('s2cdel:') ||
+    id.startsWith('c2cmut:');
+
+/// 即时 ACK 只用于由传输层确认的帧。WAL S2C 交给业务层在应用后确认。
+bool shouldAcknowledgeBusinessFrame(
+  String messageType,
+  Object? messageKind, {
+  String normalizedAction = '',
+  String messageId = '',
+}) {
+  if (messageType == 'S2C' &&
+      (normalizedAction == 'PULL_OFFLINE_MSG' ||
+          isWalS2CMessageId(messageId))) {
+    return false;
+  }
+  return (messageType == 'S2C' || messageType == 'C2S') &&
+      messageKind != 'stream_delta';
+}
 
 /// 需放行到 MessageService 的 action-ACK（与 [isAckSwallowedByTransport] 的
 /// 入参一样按大写归一比较）。

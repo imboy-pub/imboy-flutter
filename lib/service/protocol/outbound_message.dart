@@ -64,6 +64,9 @@ class OutboundMessage {
 
   String get type => (data?['type']?.toString() ?? '').toUpperCase();
 
+  bool get isC2cReadReceipt =>
+      type == 'C2C' && data?['action'] == 'message_read';
+
   bool get requiresOlmIdentity {
     if (type != 'C2G' && type != 'C2C') return false;
     final action = data?['action'];

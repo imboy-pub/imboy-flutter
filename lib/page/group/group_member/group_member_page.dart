@@ -1,3 +1,4 @@
+import 'package:imboy/service/account_preferences.dart';
 import 'package:imboy/component/ui/search_clear_icon.dart';
 import 'package:imboy/component/ui/resource_page_layout.dart';
 
@@ -229,6 +230,7 @@ class _GroupMemberPageState extends ConsumerState<GroupMemberPage> {
         _ownerActive &&
         generation == _loadGeneration &&
         widget.groupId == groupId;
+    final owner = AccountPreferences.capture(isActive: isCurrent);
     void checkCurrent() {
       if (!isCurrent()) throw StateError('Member load scope changed');
     }
@@ -283,19 +285,8 @@ class _GroupMemberPageState extends ConsumerState<GroupMemberPage> {
 
       if (payload != null && payload['list'] != null) {
         final list = IMBoyHttpResponse.payloadList(payload);
-        final newMembers = await database.transaction<List<GroupMemberModel>>((
-          txn,
-        ) async {
-          final members = <GroupMemberModel>[];
-          for (final item in list) {
-            checkCurrent();
-            members.add(await repo.save(item, txn: txn));
-            checkCurrent();
-          }
-          return members;
-        });
+        final newMembers = await repo.savePage(owner, groupId, list);
         checkCurrent();
-        SqliteService.to.clearQueryCache(GroupMemberRepo.tableName);
 
         if (refresh || _currentPage == 1) {
           _memberList = newMembers;

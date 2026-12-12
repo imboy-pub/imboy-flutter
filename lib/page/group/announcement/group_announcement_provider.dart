@@ -4,6 +4,10 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:imboy/component/helper/func.dart' show iPrint;
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/store/api/group_api.dart';
+import 'package:imboy/service/account_preferences.dart';
+import 'package:imboy/service/event_bus.dart';
+import 'package:imboy/service/events/user_events.dart';
+import 'package:imboy/service/group_notice_s2c.dart';
 import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/page/group/announcement/announcement_model.dart';
 import 'package:imboy/store/repository/group_member_repo_sqlite.dart';
@@ -67,9 +71,14 @@ class GroupAnnouncementState {
 @Riverpod(keepAlive: false)
 class GroupAnnouncementNotifier extends _$GroupAnnouncementNotifier {
   final int pageSize = 20;
+  int _loadRevision = 0;
 
   @override
   GroupAnnouncementState build(String groupId) {
+    final subscription = AppEventBus.on<GroupNoticePublishedEvent>()
+        .where((event) => event.gid == groupId)
+        .listen((_) => unawaited(loadAnnouncements(isRefresh: true)));
+    ref.onDispose(() => unawaited(subscription.cancel()));
     return const GroupAnnouncementState();
   }
 
@@ -97,6 +106,14 @@ class GroupAnnouncementNotifier extends _$GroupAnnouncementNotifier {
     }
 
     state = state.copyWith(isLoading: true, clearError: true);
+    final revision = ++_loadRevision;
+    final owner = AccountPreferences.capture(
+      isActive: () => ref.mounted && revision == _loadRevision,
+    );
+    final refreshKey = groupNoticeRefreshKey(groupId);
+    final pending = currentPage == 1
+        ? owner.readList(refreshKey)
+        : const <String>[];
 
     try {
       // B-6-1 修复：后端无 /api/v1/group/notice/list 路由，正确路径是
@@ -108,6 +125,7 @@ class GroupAnnouncementNotifier extends _$GroupAnnouncementNotifier {
         size: pageSize,
       );
 
+      if (!owner.isCurrent) return;
       if (response.code == 0) {
         final payload = response.payload ?? <String, dynamic>{};
         final rawList = payload['items'] ?? payload['list'] ?? <dynamic>[];
@@ -133,6 +151,7 @@ class GroupAnnouncementNotifier extends _$GroupAnnouncementNotifier {
           return member?.nickname;
         });
 
+        if (!owner.isCurrent) return;
         final updatedList = isRefresh
             ? resolvedList
             : [...state.announcements, ...resolvedList];
@@ -149,6 +168,15 @@ class GroupAnnouncementNotifier extends _$GroupAnnouncementNotifier {
           page: currentPage + 1,
           isLoading: false,
         );
+        if (pending.isNotEmpty) {
+          await groupNoticeRefreshLock.synchronized(
+            () => owner.updateList(
+              refreshKey,
+              (current) =>
+                  current.where((id) => !pending.contains(id)).toList(),
+            ),
+          );
+        }
       } else {
         state = state.copyWith(
           isLoading: false,
@@ -156,7 +184,12 @@ class GroupAnnouncementNotifier extends _$GroupAnnouncementNotifier {
         );
       }
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: 'load_failed: $e');
+      if (owner.isCurrent) {
+        state = state.copyWith(
+          isLoading: false,
+          errorMessage: 'load_failed: $e',
+        );
+      }
     }
   }
 

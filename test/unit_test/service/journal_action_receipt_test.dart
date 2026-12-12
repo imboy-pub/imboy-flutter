@@ -3,6 +3,7 @@ import 'package:imboy/config/const.dart';
 import 'package:imboy/service/event_bus.dart';
 import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/service/message_s2c.dart';
+import 'package:imboy/service/pending_chat_actions.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -88,6 +89,58 @@ void main() {
     );
     expect(events, hasLength(1));
     expect(events.single.reason, 'journal_action_rejected');
+    expect(events.single.messageId, 'req-1');
+  });
+
+  test(
+    'C2C read stays persisted until its authenticated final receipt',
+    () async {
+      final pending = PendingChatActions.instance;
+      final first = {
+        'from': _uid,
+        'id': 'req-1',
+        'type': 'C2C',
+        'action': 'message_read',
+      };
+      final other = {...first, 'from': 'another-owner'};
+      final unrelated = {...first, 'action': 'other'};
+      await pending.update(
+        PendingChatActions.readReceiptsKey,
+        (entries) => entries.addAll([first, other, unrelated]),
+        isCurrent: () => true,
+      );
+      await MessageS2CService.switchS2C(
+        _frame(action: 'journal_action_rejected', retryable: true)
+          ..['message_type'] = 'C2C',
+        propagateErrors: true,
+      );
+      expect(
+        await pending.snapshot(PendingChatActions.readReceiptsKey),
+        hasLength(3),
+      );
+      await MessageS2CService.switchS2C(
+        _frame(action: 'journal_action_accepted')..['message_type'] = 'C2C',
+        propagateErrors: true,
+      );
+      expect(await pending.snapshot(PendingChatActions.readReceiptsKey), [
+        other,
+        unrelated,
+      ]);
+    },
+  );
+
+  test('a final C2C rejection dequeues only the C2C request', () async {
+    final events = await _capture(
+      () => MessageS2CService.handleJournalActionReceiptForTest(
+        _frame(
+          action: 'journal_action_rejected',
+          kind: 'edit',
+          retryable: false,
+        )..['message_type'] = 'C2C',
+        accepted: false,
+      ),
+    );
+    expect(events.single.messageType, 'C2C');
     expect(events.single.messageId, 'req-1');
   });
 

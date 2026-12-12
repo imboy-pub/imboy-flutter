@@ -249,8 +249,6 @@ void main() {
         'channel_subscribed': '_handleChannelSubscribed',
         'channel_unsubscribed': '_handleChannelUnsubscribed',
         'channel_updated': '_handleChannelUpdated',
-        'channel_message_deleted': '_handleChannelMessageDeleted',
-        'channel_message_revoked': '_handleChannelMessageRevoked',
         'channel_deleted': '_handleChannelDeleted',
         'channel_invitation_created': '_handleChannelInvitationCreated',
         'channel_invitation_accepted': '_handleChannelInvitationAccepted',

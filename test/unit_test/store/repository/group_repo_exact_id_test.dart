@@ -32,6 +32,88 @@ void main() {
     expect(found?.ownerUid, '9007199254740995');
     expect(found?.creatorUid, '9007199254740997');
     expect((await repo.pageActive()).single.groupId, '9007199254740993');
+
+    await expectLater(
+      db.transaction(
+        (txn) => repo.update(
+          '9007199254740994',
+          {'title': 'missing group'},
+          txn: txn,
+          requireExisting: true,
+        ),
+      ),
+      throwsStateError,
+    );
+    expect(
+      await repo.update('9007199254740994', {
+        'future_field': 1,
+      }, requireExisting: true),
+      0,
+    );
+    const gid = '9007199254740993';
+    final newer = BigInt.parse('9007199254741000');
+    final older = newer - BigInt.one;
+    Future<bool> apply(
+      BigInt? revision,
+      String title, {
+      String scope = 'scope-a',
+    }) => db.transaction(
+      (txn) => repo.applyEditNotification(
+        txn,
+        gid,
+        {'title': title, 'avatar': 'fixture', 'introduction': 'snapshot'},
+        scope: scope,
+        revision: revision,
+      ),
+    );
+
+    expect(await apply(newer, 'newer'), isTrue);
+    expect(await apply(older, 'older'), isFalse);
+    expect(await apply(newer, 'duplicate'), isFalse);
+    expect(await apply(null, 'legacy queued notice'), isFalse);
+    expect((await repo.findById(gid))?.title, 'newer');
+
+    final next = newer + BigInt.one;
+    await expectLater(
+      db.transaction((txn) async {
+        expect(
+          await repo.applyEditNotification(
+            txn,
+            gid,
+            {'title': 'rolled back'},
+            scope: 'scope-a',
+            revision: next,
+          ),
+          isTrue,
+        );
+        throw StateError('fixture rollback');
+      }),
+      throwsStateError,
+    );
+    expect((await repo.findById(gid))?.title, 'newer');
+    expect(await apply(next, 'retried'), isTrue);
+    expect((await repo.findById(gid))?.title, 'retried');
+    expect(await apply(older, 'other endpoint', scope: 'scope-b'), isTrue);
+    expect(await apply(older, 'stale on original endpoint'), isFalse);
+
+    Future<String?> saveDetail(BigInt revision, String title) async =>
+        (await repo.saveDetail(
+          gid,
+          {
+            'id': gid,
+            'title': title,
+            'avatar': '',
+            'introduction': '',
+            'group_edit_revision': revision.toString(),
+          },
+          scope: 'scope-a',
+          checkSession: () {},
+        ))?.title;
+    final latest = next + BigInt.one;
+    expect(await saveDetail(latest, 'http latest'), 'http latest');
+    expect(await saveDetail(older, 'late http'), 'http latest');
+    expect(await apply(next, 'late wal'), isFalse);
+    expect((await repo.findById(gid))?.title, 'http latest');
   });
 
   test('member repository preserves large group and user identities', () async {

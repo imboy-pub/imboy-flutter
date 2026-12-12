@@ -1,6 +1,3 @@
-import 'package:imboy/service/browser_attachment_durability.dart'
-    show durableBrowserAccountDatabase;
-import 'package:imboy/store/repository/group_journal_tenure.dart';
 import 'package:imboy/store/repository/attachment_upload_task_repo_sqlite.dart';
 
 import 'dart:async';
@@ -43,6 +40,10 @@ import 'package:imboy/store/model/channel_decimal_id.dart';
 import 'package:imboy/store/model/conversation_model.dart';
 import 'package:imboy/store/model/group_model.dart';
 import 'package:imboy/store/repository/group_revoke_facts.dart';
+import 'package:imboy/store/repository/group_journal_tenure.dart';
+import 'package:imboy/store/repository/group_repo_sqlite.dart';
+import 'package:imboy/service/browser_attachment_durability.dart'
+    show durableBrowserAccountDatabase;
 import 'package:imboy/store/repository/group_edit_versions.dart';
 import 'package:imboy/store/repository/offline_message_payload.dart';
 import 'package:imboy/store/model/message_model.dart';
@@ -275,6 +276,7 @@ class MessageService with EventSubscriptionManager {
         _isOnline = isConnected;
         _onlineStatusController.add(isConnected);
         if (isConnected) {
+          unawaited(_pullOnReconnect());
           if (!kIsWeb) {
             scheduleNativePersonalHistoryUploads(
               authSessionReader.current,
@@ -295,6 +297,19 @@ class MessageService with EventSubscriptionManager {
         }
       }),
     );
+  }
+
+  Future<void> _pullOnReconnect() async {
+    final session = authSessionReader.current;
+    final owner = AccountLocalTaskOwner.capture(uid: session.uid);
+    bool isCurrent() => _ownsMessageSession(session, owner);
+    if (!isCurrent()) return;
+    final offline = MessageOfflineService.instance;
+    final applied = await offline.requestPull(
+      source: 'ws_connected',
+      force: true,
+    );
+    if (!applied && isCurrent()) offline.scheduleS2cRecovery(isCurrent);
   }
 
   /// 处理消息状态更新请求事件
@@ -385,6 +400,21 @@ class MessageService with EventSubscriptionManager {
 
   /// 处理消息的主入口
   /// Main entry point for message processing
+  @visibleForTesting
+  static bool isJournalGroupActionNotification(Map<String, dynamic> data) {
+    final eventId = data['journal_event_id'];
+    if (eventId is! String || !_groupActionEventId.hasMatch(eventId)) {
+      return false;
+    }
+    return const {
+      'message_edit',
+      'message_revoke',
+      'message_read_sync',
+    }.contains(data['action']);
+  }
+
+  static final _groupActionEventId = RegExp(r'^group-action:[0-9A-F]{64}$');
+
   Future<void> processMessage(
     String type,
     Map<String, dynamic> data, {
@@ -411,6 +441,22 @@ class MessageService with EventSubscriptionManager {
 
     // WebSocket API v2.0: 从顶层读取 action 字段（用于 S2C 消息）
     final action = data['action']?.toString();
+    if (type == 'C2G' && isJournalGroupActionNotification(data)) {
+      // The WS frame wakes the same durable path as a reconnect. The HTTP
+      // drain applies the action before sending its exact event receipt.
+      final session = receivingSession ?? authSessionReader.current;
+      final owner =
+          receivingOwner ?? AccountLocalTaskOwner.capture(uid: session.uid);
+      bool isCurrent() => _ownsMessageSession(session, owner);
+      if (!isCurrent()) return;
+      final offline = MessageOfflineService.instance;
+      final applied = await offline.requestPull(
+        source: 'c2g_wal_action',
+        force: true,
+      );
+      if (!applied && isCurrent()) offline.scheduleS2cRecovery(isCurrent);
+      return;
+    }
 
     // AI 流式增量：stream_delta 帧共享同一 id（供前端按 stream_id 聚合），
     // 必须在此最入口短路——绕过 _receiveMessage 内按 id 的去重（否则后续帧被判重丢弃）。
@@ -741,6 +787,11 @@ class MessageService with EventSubscriptionManager {
     final isV3 = e2ee['meta_version'] == 3;
     final sealedMetadataInvalid =
         e2eeRaw != null && e2eeRaw.toString().isNotEmpty && e2eeParsed == null;
+    final groupWalTenure =
+        chatType == 'C2G' && GroupJournalTenureStore.hasMessageTenure(data);
+    if (groupWalTenure && (e2ee.isNotEmpty || sealedMetadataInvalid)) {
+      return false;
+    }
     final hidden = await repo.localHideRequiresPfv3(msgId, frame: data);
     if (!notificationOwned()) return false;
     final legacyBurn =
@@ -762,7 +813,7 @@ class MessageService with EventSubscriptionManager {
           isCurrent: notificationOwned,
         );
       }
-      if (e2ee.isEmpty) return notificationOwned();
+      if (e2ee.isEmpty && !groupWalTenure) return notificationOwned();
     }
     if (sealedMetadataInvalid) {
       iPrint('❌ [E2EE] e2ee 元数据解析失败: msgId=$msgId');
@@ -772,7 +823,9 @@ class MessageService with EventSubscriptionManager {
     // PFv3 必须继续验证 crypto_inbox_digest，禁止同 ID 篡改帧绕过认证后获 ACK。
     if (existing != null && e2ee['meta_version'] != 3) {
       if (existing.e2ee?['meta_version'] == 3) return false;
-      return _refreshExistingQuoteDenial(repo, data, notificationSession);
+      if (!groupWalTenure) {
+        return _refreshExistingQuoteDenial(repo, data, notificationSession);
+      }
     }
 
     // v2.0: 处理 E2EE 消息（payload 为字符串）
@@ -913,7 +966,7 @@ class MessageService with EventSubscriptionManager {
     }
     data['payload'] = payload;
 
-    if (existing != null) {
+    if (existing != null && !groupWalTenure) {
       if (payload['_e2ee_failed'] == true) return false;
       return _restoreExistingInbound(data, payload, repo, notificationSession);
     }
@@ -1620,7 +1673,9 @@ class MessageService with EventSubscriptionManager {
       } else {
         // 缓存过期或不存在，从数据库/网络获取
         // Cache expired or not exists, fetch from DB/network
-        g = await GroupDetailService().detail(gid: peerId);
+        g = GroupJournalTenureStore.hasMessageTenure(data)
+            ? await GroupRepo().findById(peerId)
+            : await GroupDetailService().detail(gid: peerId);
 
         // 更新缓存
         // Update cache

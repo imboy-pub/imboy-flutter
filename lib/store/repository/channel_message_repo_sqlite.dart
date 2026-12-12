@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:imboy/component/helper/func.dart' show iPrint;
+import 'package:imboy/service/migrations/channel_message_removal_v44.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/store/model/channel_message_model.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
@@ -137,6 +138,61 @@ class ChannelMessageRepo {
       tableName,
       where: '$id = ?',
       whereArgs: [messageId],
+    );
+  }
+
+  Future<void> editChannelMessage(
+    String ownerChannelId,
+    String messageId,
+    String newContent,
+    Transaction txn,
+  ) async {
+    final updated = await txn.update(
+      tableName,
+      {content: newContent},
+      where: '$channelId = ? AND $id = ?',
+      whereArgs: [ownerChannelId, messageId],
+    );
+    if (updated != 0) return;
+
+    final removed = await txn.query(
+      channelMessageRemovalTable,
+      columns: ['message_id'],
+      where: 'channel_id = ? AND message_id = ?',
+      whereArgs: [ownerChannelId, messageId],
+      limit: 1,
+    );
+    if (removed.isEmpty) {
+      throw StateError('Channel edit is waiting for its publication');
+    }
+  }
+
+  Future<bool> hasSeenPublication(
+    ChannelMessageModel message,
+    Transaction txn,
+  ) async {
+    final rows = await txn.rawQuery(
+      'SELECT 1 FROM $tableName WHERE $channelId = ? AND $id = ? '
+      'UNION ALL SELECT 1 FROM $channelMessageRemovalTable '
+      'WHERE channel_id = ? AND message_id = ? LIMIT 1',
+      [message.channelId, message.id, message.channelId, message.id],
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<void> deleteChannelMessage(
+    String ownerChannelId,
+    String messageId,
+    Transaction txn,
+  ) async {
+    await txn.insert(channelMessageRemovalTable, {
+      'channel_id': ownerChannelId,
+      'message_id': messageId,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    await txn.delete(
+      tableName,
+      where: '$channelId = ? AND $id = ?',
+      whereArgs: [ownerChannelId, messageId],
     );
   }
 
@@ -352,8 +408,12 @@ class ChannelMessageRepo {
   // ==================== 批量操作 ====================
 
   /// 删除频道的所有消息
-  Future<int> deleteMessagesByChannel(String channelId) async {
-    final count = await _db.delete(
+  Future<int> deleteMessagesByChannel(
+    String channelId, {
+    Transaction? txn,
+  }) async {
+    final delete = txn?.delete ?? _db.delete;
+    final count = await delete(
       tableName,
       where: '${ChannelMessageRepo.channelId} = ?',
       whereArgs: [channelId],

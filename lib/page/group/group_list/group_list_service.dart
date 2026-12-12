@@ -1,3 +1,4 @@
+import 'package:imboy/service/account_preferences.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
@@ -92,7 +93,7 @@ class GroupListService {
       }
       for (final item in page.list) {
         final group = await persistence.saveGroup(item, attr: attr);
-        acc.add(group);
+        if (group != null) acc.add(group);
       }
       token = page.nextCursor;
       if (token == null) break; // 终止页契约：空 next_cursor 收口
@@ -141,7 +142,7 @@ class GroupListService {
           }
           final json = Map<String, dynamic>.from(item);
           final group = await persistence.saveGroup(json, attr: attr);
-          merged[group.groupId] = group;
+          if (group != null) merged[group.groupId] = group;
         }
       } on GroupListIncompleteException catch (e) {
         persistence.checkCurrent();
@@ -215,8 +216,8 @@ class GroupListService {
           continue;
         }
         final json = Map<String, dynamic>.from(item);
-        await persistence.saveGroup(json, attr: normalizedAttr);
-        syncedCount += 1;
+        final group = await persistence.saveGroup(json, attr: normalizedAttr);
+        if (group != null) syncedCount += 1;
       }
 
       if (rows.length < pageSize) {
@@ -303,7 +304,8 @@ class GroupListService {
   ///   对空串渲染灰格（avatar_group.dart _buildAvatarTile）。
   Future<List<String>> computeAvatar(String gid) async {
     const limit = 9;
-    final String currentUid = UserRepoLocal.to.currentUid;
+    final owner = AccountPreferences.capture();
+    final currentUid = owner.owner.uid;
     Database? db = await SqliteService.to.db;
     if (db == null) {
       return [];
@@ -325,13 +327,13 @@ class GroupListService {
     if (payload == null || payload['list'] == null) {
       return [];
     }
-    final rows = <Map<String, dynamic>>[];
-    for (var item in IMBoyHttpResponse.payloadList(payload)) {
-      await GroupMemberRepo().save(item);
-      rows.add(item);
-    }
+    final saved = await GroupMemberRepo().savePage(
+      owner,
+      gid,
+      IMBoyHttpResponse.payloadList(payload),
+    );
     return serverRowsToAvatarList(
-      rows,
+      saved.map(GroupMemberRepo.toInsertMap).toList(),
       selfUid: currentUid,
       selfAvatar: UserRepoLocal.to.current.avatar,
     );
@@ -400,7 +402,8 @@ class GroupListService {
 
     const limit = 3;
     String title = '';
-    final String currentUid = UserRepoLocal.to.currentUid;
+    final owner = AccountPreferences.capture();
+    final currentUid = owner.owner.uid;
     // 原 SQL 以 contact 为驱动表 LEFT JOIN group_member，过滤条件
     // `gm.group_id = ?` 却落在被 join 的表上 —— 实际只能取到**同时是我好友**
     // 的群成员，非好友成员一个都出不来。
@@ -455,18 +458,16 @@ class GroupListService {
       if (payload != null &&
           payload['list'] != null &&
           payload['list'] is List) {
-        GroupMemberRepo repo = GroupMemberRepo();
-        final rows = <Map<String, dynamic>>[];
-
-        for (var item in IMBoyHttpResponse.payloadList(payload)) {
-          await repo.save(item);
-          // 与本地分支同一条约定：排除自己
-          if (item[GroupMemberRepo.userId]?.toString() == currentUid) {
-            continue;
-          }
-          rows.add(item);
-        }
-
+        final items = IMBoyHttpResponse.payloadList(payload);
+        final saved = await GroupMemberRepo().savePage(owner, gid, items);
+        final rows = [
+          for (var i = 0; i < saved.length; i++)
+            if (saved[i].userId != currentUid)
+              {
+                ...GroupMemberRepo.toInsertMap(saved[i]),
+                'remark': items[i]['remark'],
+              },
+        ];
         final names = pickMemberNames(rows);
         if (names.isNotEmpty) {
           title = names.join('、');
@@ -552,7 +553,8 @@ class GroupListService {
       return [];
     }
     for (var json in IMBoyHttpResponse.payloadList(payload)) {
-      list.add(await persistence.saveGroup(json, attr: normalizedAttr));
+      final group = await persistence.saveGroup(json, attr: normalizedAttr);
+      if (group != null) list.add(group);
     }
     persistence.checkCurrent();
     return list;

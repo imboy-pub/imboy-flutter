@@ -57,6 +57,24 @@ class PendingChatActions {
     return isCurrent() ? List<dynamic>.of(items) : [];
   });
 
+  Future<void> settleC2cRead(
+    String uid,
+    String requestId, {
+    required bool Function() isCurrent,
+  }) async {
+    if (uid.isEmpty || requestId.isEmpty) return;
+    await update(readReceiptsKey, (items) {
+      items.removeWhere(
+        (item) =>
+            item is Map &&
+            item['from'] == uid &&
+            item['id'] == requestId &&
+            item['type'].toString().toUpperCase() == 'C2C' &&
+            item['action'] == 'message_read',
+      );
+    }, isCurrent: isCurrent);
+  }
+
   Future<void> validateAccountRemoval(String uid) => _lock.synchronized(() {
     if (uid.isEmpty) throw ArgumentError.value(uid, 'uid');
     for (final key in _keys) {

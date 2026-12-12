@@ -19,9 +19,13 @@ import 'package:imboy/config/const.dart';
 import 'package:imboy/config/init.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/service/message_offline.dart';
+import 'package:imboy/service/message.dart';
+import 'package:imboy/service/channel_service.dart';
+import 'package:imboy/service/message_s2c.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
+import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 
 import '../../fixtures/sqlite_migration/migration_inventory.dart';
@@ -33,6 +37,27 @@ class _PagedAdapter implements HttpClientAdapter {
   bool stall = false;
   bool c2gMode = false;
   bool tiedTimestamps = false;
+  bool walMode = false;
+  bool channelRecoveryMode = false;
+  bool channelAvailable = false;
+  bool s2cInboxUnavailable = false;
+  bool c2gInboxUnavailable = false;
+  bool deferGroupLeave = false;
+  bool walDeleteMode = false;
+  bool walDeleteRetryRequired = false;
+  final deleteCursors = <String>[];
+  static final deleteId = 's2cdel:${List.filled(64, 'A').join()}';
+  bool walMutationMode = false;
+  bool walReadMode = false;
+  bool embeddedReadSource = false;
+  bool mutationSourceAvailable = false;
+  final mutationCursors = <String>[];
+  static final mutationId = 'c2cmut:${List.filled(64, 'B').join()}';
+  static const mutationSourceId = '116837000000000141';
+  int nextOfflineFailures = 0;
+  int channelReads = 0;
+  final walCursors = <String>[];
+
   final groupCursors = <String?>[];
   String? rejectAckId;
   void Function()? onTwentiethAck;
@@ -62,14 +87,199 @@ class _PagedAdapter implements HttpClientAdapter {
       }
       return response({'code': 0, 'payload': <String, dynamic>{}});
     }
+    if (channelRecoveryMode && options.path == '/api/v1/channel/300') {
+      channelReads++;
+      return response(
+        channelAvailable
+            ? {
+                'code': 0,
+                'payload': {'id': '300', 'name': 'Synthetic', 'user_role': 0},
+              }
+            : {'code': 503, 'msg': 'unavailable'},
+      );
+    }
     if (options.path != API.msgOffline) throw StateError('Unexpected request');
+    if (nextOfflineFailures > 0) {
+      nextOfflineFailures--;
+      return response({'code': 503, 'msg': 'transient'});
+    }
     final result = offlinePage(options);
     afterPull?.call();
     return result;
   }
 
   ResponseBody offlinePage(RequestOptions options) {
+    if (walMutationMode) {
+      final cursor = options.queryParameters['c2c_mutation_cursor'] as String;
+      mutationCursors.add(cursor);
+      final start = cursor == 'wal:start';
+      return response({
+        'code': 0,
+        'payload': {
+          if (start && mutationSourceAvailable)
+            'c2c': {
+              'list': [
+                {
+                  'msg_id': mutationSourceId,
+                  'from': walReadMode ? '995011' : '995012',
+                  'to': walReadMode ? '995012' : '995011',
+                  'msg_type': 'text',
+                  'created_at': 1750000000000,
+                  'payload': {'text': 'original'},
+                },
+              ],
+              'has_more': false,
+            },
+          'c2c_mutation': {
+            'list': [
+              if (!start && !acknowledged.contains(mutationId))
+                {
+                  'msg_id': mutationId,
+                  'from': '995012',
+                  'to': '995011',
+                  'action': 'c2c_mutation_committed',
+                  'payload': {
+                    'kind': walReadMode ? 'read' : 'edit',
+                    'actor': '995012',
+                    'peer': '995011',
+                    if (walReadMode)
+                      'msg_ids': [mutationSourceId]
+                    else
+                      'original_msg_id': mutationSourceId,
+                    if (embeddedReadSource)
+                      'source_messages': [
+                        {
+                          'id': mutationSourceId,
+                          'type': 'C2C',
+                          'conv_seq': 42,
+                          'from': '995011',
+                          'to': '995012',
+                          'msg_type': 'text',
+                          'created_at': 1750000000000,
+                          'payload': {'text': 'original'},
+                        },
+                      ],
+                    'request_id': 'edit-1',
+                    'accepted_at_ms': 1750000000001,
+                    'content': 'edited',
+                  },
+                },
+            ],
+            'has_more': start,
+            'next_cursor': start ? 'wal:20' : 'wal:start',
+          },
+        },
+      });
+    }
+    if (walDeleteMode) {
+      final cursor = options.queryParameters['s2c_delete_cursor'] as String;
+      deleteCursors.add(cursor);
+      final start = cursor == 'wal:start';
+      return response({
+        'code': 0,
+        'payload': {
+          's2c_delete': {
+            'list': [
+              if (!start && !acknowledged.contains(deleteId))
+                {
+                  'msg_id': deleteId,
+                  'from': '995011',
+                  'to': '995011',
+                  'action': 'C2G_DEL_FOR_ME',
+                  'payload': {'old_msg_id': 'source-delete', 'gid': '995013'},
+                },
+            ],
+            'has_more': start,
+            'next_cursor': start ? 'wal:20' : 'wal:start',
+            'retry_required': !start && walDeleteRetryRequired,
+          },
+        },
+      });
+    }
+    if (channelRecoveryMode) {
+      return response({
+        'code': 0,
+        'payload': {
+          if (c2gInboxUnavailable || s2cInboxUnavailable)
+            'unavailable_types': [
+              if (c2gInboxUnavailable) 'c2g',
+              if (s2cInboxUnavailable) 's2c',
+            ],
+          if (s2cInboxUnavailable) ...{
+            'c2c': {
+              'list': [
+                {
+                  'msg_id': '116837000000000124',
+                  'from': '995012',
+                  'to': '995011',
+                  'msg_type': 'text',
+                  'payload': {'text': 'available during S2C outage'},
+                  'created_at': 1750000000000,
+                },
+              ],
+              'has_more': false,
+              'next_last_msg_at': 1750000000000,
+            },
+          } else
+            's2c': {
+              'list': [
+                if (deferGroupLeave)
+                  {
+                    'msg_id': 's2cnotice:pending-leave',
+                    'from': '995011',
+                    'to': '995011',
+                    'action': 'group_member_leave',
+                    'payload': {
+                      'gid': 12,
+                      'leave_uid': 995011,
+                      'leave_epoch': 3,
+                      'leave_version': 2,
+                    },
+                    'created_at': 1750000000000,
+                  },
+                if (!acknowledged.contains('channel-recovery-1'))
+                  {
+                    'msg_id': 'channel-recovery-1',
+                    'from': '0',
+                    'to': '995011',
+                    'action': 'channel_admin_removed',
+                    'payload': {'channel_id': '300'},
+                    'created_at': 1750000000001,
+                  },
+              ],
+              'has_more': false,
+              'next_last_msg_at': 1750000000001,
+            },
+        },
+      });
+    }
     if (c2gMode) return groupPage(options);
+    if (walMode) {
+      final token = options.queryParameters['c2c_cursor'] as String;
+      walCursors.add(token);
+      final step = token == 'wal:start' ? 1 : int.parse(token.substring(4)) + 1;
+      return response({
+        'code': 0,
+        'payload': {
+          'c2c': {
+            'list': step == 23
+                ? [
+                    {
+                      'msg_id': '116837000000000123',
+                      'from': '995012',
+                      'to': '995011',
+                      'msg_type': 'text',
+                      'payload': {'text': 'late'},
+                      'created_at': 1749999999999,
+                    },
+                  ]
+                : <Map<String, dynamic>>[],
+            'has_more': step < 23,
+            'next_cursor': step < 23 ? 'wal:$step' : 'wal:start',
+          },
+        },
+      });
+    }
     final cursor =
         int.tryParse('${options.queryParameters['c2c_last_msg_at']}') ?? 0;
     cursors.add(cursor);
@@ -202,6 +412,406 @@ void main() {
     await AppFeatureRegistry.clear();
   });
 
+  testWidgets('channel 503 drains pending S2C after recovery without a nudge', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      MessageS2CService.resetS2CDedupForTest();
+      adapter.channelRecoveryMode = true;
+      final dio = ChannelService.to.api.dio;
+      final oldAdapter = dio.httpClientAdapter;
+      dio.httpClientAdapter = adapter;
+      addTearDown(() => dio.httpClientAdapter = oldAdapter);
+      final acked = Completer<void>();
+      adapter.afterAck = () async {
+        if (!acked.isCompleted) acked.complete();
+      };
+      expect(
+        await service.requestPull(source: 'channel_recovery_test'),
+        isFalse,
+      );
+      expect(adapter.channelReads, 1);
+      expect(adapter.acknowledged, isEmpty);
+      expect(MessageOfflineService.readStoredCursor(Keys.offlineCursorS2c), 0);
+
+      adapter.channelAvailable = true;
+      await acked.future.timeout(const Duration(seconds: 9));
+      await _waitForPullIdle(service);
+      expect(service.getPullStats()['last_result'], 'success');
+      expect(
+        MessageOfflineService.readStoredCursor(Keys.offlineCursorS2c),
+        1750000000001,
+      );
+      expect(adapter.channelReads, 2);
+      expect(adapter.acknowledged, {'channel-recovery-1'});
+      expect(
+        (await ChannelService.to.repo.getChannel('300'))?.userRole.toInt(),
+        0,
+      );
+    });
+  });
+
+  testWidgets('unavailable C2G stays incomplete and retries without a nudge', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      MessageS2CService.resetS2CDedupForTest();
+      adapter.channelRecoveryMode = true;
+      adapter.channelAvailable = true;
+      adapter.c2gInboxUnavailable = true;
+      final dio = ChannelService.to.api.dio;
+      final oldAdapter = dio.httpClientAdapter;
+      dio.httpClientAdapter = adapter;
+      addTearDown(() => dio.httpClientAdapter = oldAdapter);
+
+      expect(
+        await service.requestPull(source: 'unavailable_c2g_test'),
+        isFalse,
+      );
+      expect(adapter.acknowledged, {'channel-recovery-1'});
+      expect(service.getPullStats()['last_result'], 'partial');
+      adapter.c2gInboxUnavailable = false;
+      for (
+        var i = 0;
+        i < 90 && service.getPullStats()['last_result'] != 'success';
+        i++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(service.getPullStats()['last_result'], 'success');
+      expect(adapter.acknowledged, {'channel-recovery-1'});
+    });
+  });
+
+  testWidgets('unavailable S2C inbox retries without a server nudge', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      MessageS2CService.resetS2CDedupForTest();
+      adapter.channelRecoveryMode = true;
+      adapter.channelAvailable = true;
+      adapter.s2cInboxUnavailable = true;
+      final dio = ChannelService.to.api.dio;
+      final oldAdapter = dio.httpClientAdapter;
+      dio.httpClientAdapter = adapter;
+      addTearDown(() => dio.httpClientAdapter = oldAdapter);
+      final s2cAcked = Completer<void>();
+      var ackRequests = 0;
+      adapter.afterAck = () async {
+        ackRequests++;
+        if (adapter.acknowledged.contains('channel-recovery-1') &&
+            !s2cAcked.isCompleted) {
+          s2cAcked.complete();
+        }
+      };
+      expect(
+        await service.requestPull(source: 'unavailable_s2c_test'),
+        isFalse,
+      );
+      expect(adapter.channelReads, 0);
+      expect(adapter.acknowledged, {'116837000000000124'});
+      expect(ackRequests, 1);
+      expect(MessageOfflineService.readStoredCursor(Keys.offlineCursorS2c), 0);
+
+      adapter.s2cInboxUnavailable = false;
+      await s2cAcked.future.timeout(const Duration(seconds: 9));
+      await _waitForPullIdle(service);
+      expect(service.getPullStats()['last_result'], 'success');
+      expect(
+        MessageOfflineService.readStoredCursor(Keys.offlineCursorS2c),
+        1750000000001,
+      );
+      expect(adapter.channelReads, 1);
+      expect(adapter.acknowledged, {
+        '116837000000000124',
+        'channel-recovery-1',
+      });
+      expect(ackRequests, 2);
+      expect(
+        (await ChannelService.to.repo.getChannel('300'))?.userRole.toInt(),
+        0,
+      );
+    });
+  });
+
+  testWidgets('partial S2C ACK keeps the cursor and retries without a nudge', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      MessageS2CService.resetS2CDedupForTest();
+      adapter.channelRecoveryMode = true;
+      adapter.channelAvailable = true;
+      adapter.deferGroupLeave = true;
+      final dio = ChannelService.to.api.dio;
+      final oldAdapter = dio.httpClientAdapter;
+      dio.httpClientAdapter = adapter;
+      addTearDown(() => dio.httpClientAdapter = oldAdapter);
+
+      expect(await service.requestPull(source: 'partial_s2c_test'), isFalse);
+      expect(adapter.acknowledged, {'channel-recovery-1'});
+      expect(MessageOfflineService.readStoredCursor(Keys.offlineCursorS2c), 0);
+
+      // The server hides the old leave once a newer membership supersedes it.
+      adapter.deferGroupLeave = false;
+      final deadline = DateTime.now().add(const Duration(seconds: 9));
+      while (service.getPullStats()['last_result'] != 'success' &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(service.getPullStats()['last_result'], 'success');
+      expect(
+        MessageOfflineService.readStoredCursor(Keys.offlineCursorS2c),
+        1750000000001,
+      );
+      expect(adapter.acknowledged, {'channel-recovery-1'});
+    });
+  });
+
+  testWidgets('WAL commit hint drains during the normal idle cooldown', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      MessageS2CService.resetS2CDedupForTest();
+      MessageService.setProviderContainer(container);
+      final oldDid = deviceId;
+      deviceId = 'test-device';
+      addTearDown(() => deviceId = oldDid);
+      adapter.walMutationMode = true;
+      adapter.acknowledged.add(_PagedAdapter.mutationId);
+      service.onInit();
+      expect(await service.requestPull(source: 'initial', force: true), isTrue);
+      adapter.acknowledged.remove(_PagedAdapter.mutationId);
+      adapter.mutationSourceAvailable = true;
+
+      await MessageS2CService.switchS2C({
+        'id': 'wal-commit-hint',
+        'to': '995011',
+        'action': 'pull_offline_msg',
+        'payload': {'wal_committed': true},
+      }, propagateErrors: true);
+      await Future<void>.delayed(Duration.zero);
+      await _waitForPullIdle(service);
+      expect(adapter.acknowledged, contains(_PagedAdapter.mutationId));
+      expect(adapter.mutationCursors, [
+        'wal:start',
+        'wal:20',
+        'wal:start',
+        'wal:20',
+      ]);
+    });
+  });
+
+  testWidgets('WAL commit hint retries a failed HTTP pull without traffic', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      MessageS2CService.resetS2CDedupForTest();
+      MessageService.setProviderContainer(container);
+      final oldDid = deviceId;
+      deviceId = 'test-device';
+      addTearDown(() => deviceId = oldDid);
+      adapter.walMutationMode = true;
+      adapter.mutationSourceAvailable = true;
+      adapter.nextOfflineFailures = 1;
+      service.onInit();
+
+      await MessageS2CService.switchS2C({
+        'id': 'wal-commit-hint-retry',
+        'to': '995011',
+        'action': 'pull_offline_msg',
+        'payload': {'wal_committed': true},
+      }, propagateErrors: true);
+      final elapsed = Stopwatch()..start();
+      while (!adapter.acknowledged.contains(_PagedAdapter.mutationId) &&
+          elapsed.elapsed < const Duration(seconds: 9)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      await _waitForPullIdle(service);
+      expect(adapter.acknowledged, contains(_PagedAdapter.mutationId));
+      expect(adapter.mutationCursors, ['wal:start', 'wal:20']);
+      expect(service.getPullStats()['failed_total'], 1);
+    });
+  });
+
+  testWidgets('WAL C2C peer read waits for its local target before ACK', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      MessageS2CService.resetS2CDedupForTest();
+      MessageService.setProviderContainer(container);
+      final oldDid = deviceId;
+      deviceId = 'test-device';
+      addTearDown(() => deviceId = oldDid);
+      adapter.walMutationMode = true;
+      adapter.walReadMode = true;
+      await StorageService.setMap(Keys.currentUser, {
+        'id': '995011',
+        'nickname': 'Reader fixture',
+      });
+      expect(
+        await service.requestPull(source: 'wal_peer_read', force: true),
+        isFalse,
+      );
+      expect(adapter.acknowledged, isNot(contains(_PagedAdapter.mutationId)));
+      adapter.embeddedReadSource = true;
+      expect(
+        await service.requestPull(source: 'wal_peer_read', force: true),
+        isTrue,
+      );
+      final row = await MessageService.to
+          .getMessageRepo('C2C')
+          .find(_PagedAdapter.mutationSourceId);
+      expect(row?.status, IMBoyMessageStatus.seen);
+      expect(adapter.acknowledged, contains(_PagedAdapter.mutationId));
+    });
+  });
+
+  testWidgets('WAL C2C edit crosses an empty page and ACKs after local apply', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      MessageS2CService.resetS2CDedupForTest();
+      MessageService.setProviderContainer(container);
+      final oldDid = deviceId;
+      deviceId = 'test-device';
+      addTearDown(() => deviceId = oldDid);
+      adapter.walMutationMode = true;
+      expect(
+        await service.requestPull(source: 'mutation_wal', force: true),
+        isFalse,
+      );
+      expect(adapter.acknowledged, isNot(contains(_PagedAdapter.mutationId)));
+      expect(adapter.mutationCursors, ['wal:start', 'wal:20']);
+
+      adapter.mutationSourceAvailable = true;
+      expect(
+        await service.requestPull(source: 'mutation_wal', force: true),
+        isTrue,
+      );
+      expect(adapter.acknowledged, contains(_PagedAdapter.mutationId));
+      expect(adapter.mutationCursors, [
+        'wal:start',
+        'wal:20',
+        'wal:start',
+        'wal:20',
+      ]);
+      final message = await MessageService.to
+          .getMessageRepo('C2C')
+          .find(_PagedAdapter.mutationSourceId);
+      expect(message?.payload.toString(), contains('edited'));
+
+      await MessageS2CService.switchS2C({
+        'id': 'c2cmut:synthetic-revoke',
+        'from': '995012',
+        'to': '995011',
+        'action': 'c2c_mutation_committed',
+        'payload': {
+          'kind': 'revoke',
+          'actor': '995012',
+          'peer': '995011',
+          'original_msg_id': _PagedAdapter.mutationSourceId,
+          'request_id': 'revoke-1',
+          'accepted_at_ms': 1750000000002,
+        },
+      }, propagateErrors: true);
+      final revoked = await MessageService.to
+          .getMessageRepo('C2C')
+          .find(_PagedAdapter.mutationSourceId);
+      expect(revoked?.status, isNot(message?.status));
+
+      MessageS2CService.resetS2CDedupForTest();
+      adapter.acknowledged.remove(_PagedAdapter.mutationId);
+      adapter.mutationSourceAvailable = false;
+      expect(
+        await service.requestPull(source: 'mutation_retry', force: true),
+        isTrue,
+      );
+      expect(adapter.acknowledged, contains(_PagedAdapter.mutationId));
+      final afterReplay = await MessageService.to
+          .getMessageRepo('C2C')
+          .find(_PagedAdapter.mutationSourceId);
+      expect(afterReplay?.status, revoked?.status);
+    });
+  });
+
+  testWidgets('WAL deletes replay empty pages and retry an unconfirmed ACK', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      MessageS2CService.resetS2CDedupForTest();
+      final oldDid = deviceId;
+      deviceId = 'test-device';
+      addTearDown(() => deviceId = oldDid);
+      adapter.walDeleteMode = true;
+      adapter.rejectAckId = _PagedAdapter.deleteId;
+      expect(
+        await service.requestPull(source: 'delete_wal', force: true),
+        isFalse,
+      );
+      expect(adapter.acknowledged, isEmpty);
+      expect(adapter.deleteCursors, ['wal:start', 'wal:20']);
+      final local = await db.query(
+        'local_message_hide',
+        where: 'message_id = ?',
+        whereArgs: ['source-delete'],
+      );
+      expect(local, hasLength(1));
+      expect(
+        await service.requestPull(source: 'delete_wal_retry', force: true),
+        isTrue,
+      );
+      expect(adapter.deleteCursors, [
+        'wal:start',
+        'wal:20',
+        'wal:start',
+        'wal:20',
+      ]);
+      expect(adapter.acknowledged, {_PagedAdapter.deleteId});
+      expect(
+        await db.query(
+          'local_message_hide',
+          where: 'message_id = ?',
+          whereArgs: ['source-delete'],
+        ),
+        hasLength(1),
+      );
+    });
+  });
+
+  testWidgets(
+    'deferred S2C visibility keeps valid WAL ACKs and retries automatically',
+    (tester) async {
+      await tester.runAsync(() async {
+        MessageS2CService.resetS2CDedupForTest();
+        final oldDid = deviceId;
+        deviceId = 'test-device';
+        addTearDown(() => deviceId = oldDid);
+        adapter.walDeleteMode = true;
+        adapter.walDeleteRetryRequired = true;
+        service.onInit();
+        expect(
+          await service.requestPull(source: 'deferred_notice', force: true),
+          isFalse,
+        );
+        expect(adapter.acknowledged, {_PagedAdapter.deleteId});
+
+        adapter.walDeleteRetryRequired = false;
+        final deadline = DateTime.now().add(const Duration(seconds: 8));
+        while (adapter.deleteCursors.length < 4 &&
+            DateTime.now().isBefore(deadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        expect(adapter.deleteCursors, [
+          'wal:start',
+          'wal:20',
+          'wal:start',
+          'wal:20',
+        ]);
+        expect(adapter.acknowledged, {_PagedAdapter.deleteId});
+      });
+    },
+  );
+
   void registerSessionTest() {
     testWidgets('session change after ACK prevents cursor advancement', (
       tester,
@@ -329,6 +939,32 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+  testWidgets('WAL scan resumes across empty pages and ignores old clock', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(builder: AppLoading.init(), home: const SizedBox()),
+    );
+    await tester.runAsync(() async {
+      adapter.walMode = true;
+      await StorageService.to.setInt(Keys.offlineCursorC2c, 1750000000001);
+      service.onInit();
+      expect(
+        await service.requestPull(source: 'wal_cursor', force: true),
+        isTrue,
+      );
+      await _waitForPullIdle(service);
+      expect(adapter.walCursors, hasLength(23));
+      expect(adapter.walCursors[20], 'wal:20');
+      expect(adapter.acknowledged, {'116837000000000123'});
+      expect(await db.query('msg_c2c'), hasLength(1));
+      expect(
+        MessageOfflineService.readStoredCursor(Keys.offlineCursorC2c),
+        1750000000001,
+      );
+    });
+  });
+
   testWidgets('device ACK drains tied timestamps beyond 20 pages', (
     tester,
   ) async {

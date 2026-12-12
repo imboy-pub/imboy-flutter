@@ -669,7 +669,28 @@ class OfflineMessageWriter {
         );
       }
     } on Object catch (e, s) {
-      func_helper.iPrint('批量插入离线消息失败: ${e.runtimeType}');
+      final reason =
+          e is FormatException &&
+              const {
+                'Invalid group archive revoke',
+                'Invalid authenticated group edit',
+                'Invalid group edit source',
+                'Invalid group edit body',
+                'Invalid group edit target body',
+                'Group edit target type mismatch',
+                'Group edit target sender mismatch',
+                'Group edit target group mismatch',
+                'Group edit target encryption mismatch',
+                'Group edit does not follow its target',
+                'Unexpected group archive control',
+                'Duplicate group terminal delivery',
+                'Conflicting group terminal delivery',
+                'Repeated group edit delivery ID',
+                'Conflicting group edit delivery ID',
+              }.contains(e.message)
+          ? e.message
+          : e.runtimeType;
+      func_helper.iPrint('批量插入离线消息失败: $reason');
       Error.throwWithStackTrace(e, s);
     }
     return ackMsgIds;
