@@ -41,6 +41,8 @@ import 'package:imboy/modules/customer_service/domain/cs_presence_controller.dar
     show nextAckTarget;
 import 'package:imboy/modules/customer_service/domain/cs_seat_session_machine.dart';
 import 'package:imboy/modules/customer_service/infrastructure/cs_api.dart';
+import 'package:imboy/modules/customer_service/infrastructure/cs_wal_cache.dart';
+import 'package:imboy/modules/customer_service/infrastructure/cs_wal_history.dart';
 import 'package:imboy/modules/customer_service/infrastructure/cs_seat_events_stream.dart';
 import 'package:imboy/modules/enterprise/domain/enterprise_models.dart';
 import 'package:imboy/modules/enterprise/infrastructure/enterprise_api.dart';
@@ -49,6 +51,7 @@ import 'package:imboy/modules/enterprise/infrastructure/enterprise_store.dart';
 part 'cs_session_mutations.dart';
 part 'cs_session_assets.dart';
 part 'cs_session_events.dart';
+part 'cs_session_wal.dart';
 
 /// 坐席失败分类（A05：403 / 普通 409 / offboarding 409 各自语义分离）。
 enum CsSeatFailureKind { suspended, offboarding, conflict, other }
@@ -64,6 +67,17 @@ CsSeatFailureKind csClassifySeatFailure(CsApiException e) {
 class CsSessionFlow {
   final CsApi _csApi;
   final EnterpriseStore _store;
+  final Future<CsWalCache> Function()? _walCacheFactory;
+  String? _walScope;
+  CsWalCache? _walCache;
+  String? _walHydratedScope;
+  Future<List<EnterpriseMessage>>? _walRead;
+  Future<void>? _walAcks;
+  String? _walAckScope;
+  int _walAckAfter = 0;
+  CsApiException? walAckError;
+  Timer? _walRetry;
+  bool _walHasMore = false;
   final void Function()? onChanged;
   bool _disposed = false;
   bool _actionPending = false;
@@ -157,11 +171,13 @@ class CsSessionFlow {
     this.contactMaskedName = '',
     CsApi? csApi,
     EnterpriseStore? store,
+    Future<CsWalCache> Function()? walCache,
     this.onChanged,
     this.scopeCurrent,
     this.deliveryLedger,
     this.deliveryAuthScope,
   }) : _csApi = csApi ?? CsApi(),
+       _walCacheFactory = walCache,
        _store = store ?? EnterpriseStoreHolder.instance;
 
   // ==================== 会话状态同步 ====================
@@ -340,6 +356,12 @@ class CsSessionFlow {
     final scope = _scope();
     final generation = _historyGeneration;
     try {
+      if (await _discoverHistory(scope) == CsHistoryMode.wal) {
+        if (!_same(scope)) return const [];
+        return await _consumeWal(scope);
+      }
+      if (!_same(scope) || generation != _historyGeneration) return const [];
+      _walRetry?.cancel();
       final page = await fetchCsHistoryPage(
         _csApi,
         orgId: orgId,
@@ -364,6 +386,13 @@ class CsSessionFlow {
       if (_same(scope) && generation == _historyGeneration) {
         if (before != null) olderError = e;
         _historyFailure(e);
+        _scheduleWalCatchUp(scope);
+      }
+      return const [];
+    } catch (_) {
+      if (_same(scope) && generation == _historyGeneration) {
+        _historyFailure(const CsApiException(0, 'history-local-write-failed'));
+        _scheduleWalCatchUp(scope);
       }
       return const [];
     }
@@ -433,6 +462,7 @@ class CsSessionFlow {
     machine.revokeReadAuthority();
     if (transferredAway) machine.markTransferredAway();
     _events?.dispose();
+    _walRetry?.cancel();
     assetOperation?.cancel();
     detail = null;
     messages = const [];
@@ -464,10 +494,14 @@ class CsSessionFlow {
         if (!_same(scope) || readRevoked || !_refreshAgain) break;
       }
     } on CsApiException catch (e) {
-      if (_same(scope)) _historyFailure(e);
+      if (_same(scope)) {
+        _historyFailure(e);
+        _scheduleWalCatchUp(scope);
+      }
     } catch (_) {
       if (_same(scope)) {
         _historyFailure(const CsApiException(0, 'history-refresh-failed'));
+        _scheduleWalCatchUp(scope);
       }
     } finally {
       _historyRefresh = null;
@@ -489,6 +523,12 @@ class CsSessionFlow {
     }
     final scope = _scope();
     final generation = ++_historyGeneration;
+    if (await _discoverHistory(scope) == CsHistoryMode.wal) {
+      if (_same(scope)) await _consumeWal(scope);
+      return;
+    }
+    if (!_same(scope) || generation != _historyGeneration) return;
+    _walRetry?.cancel();
     final oldest = messages.isEmpty ? null : csMessageId(messages.first.id);
     final rows = <CsConversationMessage>[];
     final reads = <String, DateTime>{};
@@ -706,6 +746,7 @@ class CsSessionFlow {
     assetOperation?.cancel();
     _refreshTimer?.cancel();
     _refreshTimer = null;
+    _walRetry?.cancel();
     _events?.dispose();
     _events = null;
   }

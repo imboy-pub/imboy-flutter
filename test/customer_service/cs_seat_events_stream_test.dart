@@ -86,6 +86,47 @@ class _OpenerHarness {
 
 void main() {
   test(
+    'durable hint failure leaves both reconnect cursor and dedup unchanged',
+    () {
+      fakeAsync((clock) {
+        final ready = Completer<bool>();
+        final replay = Completer<bool>();
+        final opener = _OpenerHarness(
+          (_) async => bytesOf([frame(envelopeJson(eventId: '100'))]),
+        );
+        final stream = CsSeatEventsStream(
+          orgId: kOrgId,
+          workspaceId: kWsId,
+          opener: opener.open,
+        );
+        final seen = <String>[];
+        stream.start(
+          onEvent: (_) => fail('consumption must be awaited'),
+          consumeEvent: (event) {
+            seen.add(event.eventId);
+            return seen.length == 1 ? ready.future : replay.future;
+          },
+        );
+        clock.flushMicrotasks();
+        expect(seen, ['100']);
+        expect(stream.lastEventId, isEmpty);
+        ready.complete(false);
+        clock.flushMicrotasks();
+        expect(stream.lastEventId, isEmpty);
+        clock.elapse(const Duration(seconds: 2));
+        clock.flushMicrotasks();
+        expect(opener.lastEventIds, ['', '']);
+        expect(seen, ['100', '100']);
+        expect(stream.lastEventId, isEmpty);
+        replay.complete(true);
+        clock.flushMicrotasks();
+        expect(stream.lastEventId, '100');
+        stream.dispose();
+      });
+    },
+  );
+
+  test(
     'reconnect discards an unfinished frame and resumes the complete ID',
     () {
       fakeAsync((async) {

@@ -166,6 +166,7 @@ class CsSeatEventsStream {
   final CsSseDedupWindow _dedup;
 
   void Function(CsSseEnvelope envelope)? _onEvent;
+  Future<bool> Function(CsSseEnvelope envelope)? _consumeEvent;
   void Function(Object error)? _onError;
 
   CsSeatEventsStream({
@@ -210,11 +211,13 @@ class CsSeatEventsStream {
   /// 信封 payload 当业务真源。
   void start({
     required void Function(CsSseEnvelope envelope) onEvent,
+    Future<bool> Function(CsSseEnvelope envelope)? consumeEvent,
     void Function(Object error)? onError,
   }) {
     if (_disposed || _running) return;
     _running = true;
     _onEvent = onEvent;
+    _consumeEvent = consumeEvent;
     _onError = onError;
     _connect();
   }
@@ -352,18 +355,54 @@ class CsSeatEventsStream {
     }
     final sequence = BigInt.tryParse(id);
     if (sequence == null || sequence.isNegative) return;
+    if (!envelope.isResyncRequired) {
+      if (sequence == BigInt.zero && !envelope.isRevocation) return;
+      if (sequence != BigInt.zero && _dedup.contains(id)) return;
+    }
+    final consumer = _consumeEvent;
+    final sub = _sub;
+    if (consumer != null && sub != null) {
+      sub.pause();
+      unawaited(_consumeFrame(sub, consumer, envelope, sequence));
+    } else {
+      _recordFrame(envelope, sequence);
+      _onEvent?.call(envelope);
+    }
+  }
+
+  Future<void> _consumeFrame(
+    StreamSubscription<String> sub,
+    Future<bool> Function(CsSseEnvelope envelope) consumer,
+    CsSseEnvelope envelope,
+    BigInt sequence,
+  ) async {
+    var accepted = false;
+    try {
+      accepted = await consumer(envelope);
+    } on Object catch (error) {
+      _onError?.call(error);
+    }
+    if (!identical(_sub, sub) || _disposed) return;
+    if (accepted) {
+      _recordFrame(envelope, sequence);
+      sub.resume();
+    } else {
+      _onStreamClosed();
+      await sub.cancel();
+    }
+  }
+
+  void _recordFrame(CsSseEnvelope envelope, BigInt sequence) {
+    final id = envelope.eventId;
     if (envelope.isResyncRequired) {
       // The server's replacement snapshot may rewind an obsolete cursor.
       _dedup.clear();
       _lastEventId = id;
-    } else if (sequence == BigInt.zero) {
-      if (!envelope.isRevocation) return;
-    } else {
-      if (_dedup.seenAndAdd(id)) return;
+    } else if (sequence != BigInt.zero) {
+      _dedup.seenAndAdd(id);
       final previous = BigInt.tryParse(_lastEventId);
       if (previous == null || sequence > previous) _lastEventId = id;
     }
-    _onEvent?.call(envelope);
   }
 
   void _resetFrame() {

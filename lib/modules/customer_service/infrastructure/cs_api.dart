@@ -25,6 +25,7 @@ import 'dart:typed_data';
 import '../domain/cs_session_detail.dart';
 import 'cs_asset_put_transport.dart';
 import 'cs_asset_content.dart';
+import 'cs_wal_history.dart';
 export 'cs_asset_content.dart';
 import 'cs_asset_upload_operation.dart';
 export 'cs_asset_upload_operation.dart';
@@ -296,6 +297,90 @@ class CsApi extends HttpClient {
           (m) => CsConversationMessage.fromJson(Map<String, dynamic>.from(m)),
         )
         .toList(growable: false);
+  }
+
+  Future<CsHistoryMode> discoverConversationHistory(
+    String orgId,
+    String workspaceId,
+    String conversationId,
+  ) async {
+    final resp = await get(
+      '/api/v1/enterprise/organizations/$orgId/conversations/$conversationId/messages',
+      queryParameters: {
+        'workspace_id': workspaceId,
+        'history_mode': 'discover',
+      },
+    );
+    _ensureOk(resp);
+    final payload = resp.payload;
+    if (payload is Map) {
+      if (payload['history_mode'] == 'wal' &&
+          payload['cursor'] == 'after_seq') {
+        return CsHistoryMode.wal;
+      }
+      if (payload['history_mode'] == 'canonical' &&
+          payload['cursor'] == 'after_id') {
+        return CsHistoryMode.canonical;
+      }
+    }
+    throw const CsApiException(0, 'history-mode-unconfirmed');
+  }
+
+  Future<CsWalPage> conversationWalPage(
+    String orgId,
+    String workspaceId,
+    String conversationId, {
+    required int after,
+    int? through,
+  }) async {
+    final resp = await get(
+      '/api/v1/enterprise/organizations/$orgId/conversations/$conversationId/messages',
+      queryParameters: {
+        'workspace_id': workspaceId,
+        'after_seq': after.toString(),
+        'limit': csWalHistoryPageLimit,
+        if (through != null) 'through_seq': through.toString(),
+      },
+    );
+    _ensureOk(resp);
+    return parseCsWalPage(
+      resp.payload,
+      org: orgId,
+      workspace: workspaceId,
+      conversation: conversationId,
+      after: after,
+      through: through,
+    );
+  }
+
+  Future<void> ackWalDelivery(
+    String orgId,
+    String workspaceId,
+    String conversationId, {
+    required String identityId,
+    required CsWalAckTarget target,
+  }) async {
+    final messageId = target.messageId;
+    final resp = await post(
+      '/api/v1/enterprise/organizations/$orgId/conversations/$conversationId/messages/$messageId/ack',
+      data: {
+        'workspace_id': workspaceId,
+        'recipient_ref': 'identity:$identityId',
+        'target_event_id': target.eventId,
+        'target_partition_seq': target.sequence.toString(),
+      },
+    );
+    _ensureOk(resp);
+    final payload = resp.payload;
+    if (payload is! Map ||
+        payload['accepted'] != true ||
+        payload['delivery_only'] != true ||
+        payload['ack_event_id'] is! String ||
+        !RegExp(r'^cs-device-ack:[0-9a-fA-F]{64}$')
+            .hasMatch(payload['ack_event_id'] as String) ||
+        csWalSequence(payload['ack_partition_seq']) == 0) {
+      throw const CsApiException(0, 'wal-ack-unconfirmed');
+    }
   }
 
   /// 坐席出站消息（复用 EB 写真源端点，F-SEC-02：conversation.write）：

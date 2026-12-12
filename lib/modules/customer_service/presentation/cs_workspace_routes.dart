@@ -13,6 +13,10 @@ library;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:imboy/modules/customer_service/infrastructure/cs_api.dart';
+import 'package:imboy/modules/customer_service/infrastructure/cs_wal_cache.dart';
+import 'package:imboy/service/sqlite.dart';
 
 import 'package:imboy/store/model/workspace_model.dart' show EntityId;
 
@@ -52,6 +56,7 @@ List<RouteBase> csWorkspaceRoutes() => [
               identityId: query['identity_id'] ?? '',
               workspaceId: query['workspace_id'] ?? '',
               contactName: query['contact_name'] ?? '',
+              nativeWalCache: kIsWeb ? null : _openNativeWalCache,
             ),
           );
         },
@@ -67,3 +72,11 @@ List<RouteBase> csWorkspaceRoutes() => [
     ),
   ),
 ];
+
+Future<CsWalCache> _openNativeWalCache() async {
+  final db = await SqliteService.to.db;
+  if (db == null) {
+    throw const CsApiException(0, 'wal-local-storage-unavailable');
+  }
+  return CsSqliteWalCache.open(db);
+}

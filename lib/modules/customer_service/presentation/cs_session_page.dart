@@ -17,6 +17,7 @@ import 'package:imboy/modules/customer_service/presentation/cs_session_action_co
 import 'package:imboy/modules/customer_service/presentation/cs_session_attachment_preparation.dart';
 import 'package:imboy/modules/customer_service/domain/cs_session_flow.dart';
 import 'package:imboy/modules/customer_service/infrastructure/cs_api.dart';
+import 'package:imboy/modules/customer_service/infrastructure/cs_wal_cache.dart';
 import 'package:imboy/modules/customer_service/infrastructure/cs_seat_events_stream.dart';
 import 'package:imboy/modules/customer_service/presentation/cs_session_timeline.dart';
 import 'package:imboy/service/app_logger.dart';
@@ -60,6 +61,7 @@ class CsSessionPage extends StatefulWidget {
   final String workspaceId;
   final String contactName;
   final CsApi? csApi;
+  final Future<CsWalCache> Function()? nativeWalCache;
   final AuthSessionReader? authReader;
   final CsSessionAttachmentPreparation? attachmentPreparation;
   final CsAttachmentSave? attachmentSave;
@@ -73,6 +75,7 @@ class CsSessionPage extends StatefulWidget {
     this.workspaceId = '',
     this.contactName = '',
     this.csApi,
+    this.nativeWalCache,
     this.authReader,
     this.attachmentPreparation,
     this.attachmentSave,
@@ -185,6 +188,18 @@ class _CsSessionPageState extends State<CsSessionPage>
     _flow = CsSessionFlow(
       deliveryLedger: CsDeliveryAckLedger.forAuth(_auth),
       deliveryAuthScope: now,
+      walCache: widget.nativeWalCache == null
+          ? null
+          : () async {
+              if (binding != _binding || !_authCurrent()) {
+                throw const CsApiException(0, 'wal-local-storage-unavailable');
+              }
+              final cache = await widget.nativeWalCache!();
+              if (binding != _binding || !_authCurrent()) {
+                throw const CsApiException(0, 'wal-local-storage-unavailable');
+              }
+              return cache;
+            },
       orgId: widget.orgId,
       sessionId: widget.sessionId,
       conversationId: widget.conversationId,
@@ -238,11 +253,17 @@ class _CsSessionPageState extends State<CsSessionPage>
   Future<void> _bootstrap() async {
     final flow = _flow, binding = _binding;
     setState(() => _busy = true);
+    final walFirst = await flow.loadNativeWalFirst();
+    if (!_scopeAlive(flow, binding)) return;
+    if (walFirst) {
+      _busy = false;
+      _repaint(flow, binding);
+    }
     await flow.refreshSessionState();
     if (!mounted || !_scopeAlive(flow, binding)) return;
     await flow.resyncReadState();
     if (!mounted || !_scopeAlive(flow, binding)) return;
-    await flow.loadLatest();
+    if (!walFirst) await flow.loadLatest();
     if (_scopeAlive(flow, binding)) {
       _busy = false;
       _repaint(flow, binding);
@@ -251,11 +272,14 @@ class _CsSessionPageState extends State<CsSessionPage>
 
   Future<void> _refresh() async {
     final flow = _flow, binding = _binding;
+    final walFirst = await flow.loadNativeWalFirst();
+    if (!_refreshCurrent(flow, binding)) return;
+    if (walFirst) _repaint(flow, binding);
     await flow.refreshSessionState();
     if (!_refreshCurrent(flow, binding)) return;
     await flow.resyncReadState();
     if (!_refreshCurrent(flow, binding)) return;
-    await flow.refreshLoadedHistory();
+    if (!walFirst) await flow.refreshLoadedHistory();
     if (_refreshCurrent(flow, binding)) _repaint(flow, binding);
   }
 
