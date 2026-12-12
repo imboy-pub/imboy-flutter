@@ -184,6 +184,28 @@ class _LaunchChatPageState extends ConsumerState<LaunchChatPage> {
     );
   }
 
+  Future<String?> _promptGroupTitle() async {
+    final controller = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(t.organization.manage.createGroup),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 200,
+          decoration: InputDecoration(hintText: t.organization.manage.groupNameHint),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(t.common.buttonCancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(controller.text.trim()), child: Text(t.common.buttonAccomplish)),
+        ],
+      ),
+    );
+    controller.dispose();
+    return value?.trim();
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(launchChatProvider);
@@ -220,13 +242,15 @@ class _LaunchChatPageState extends ConsumerState<LaunchChatPage> {
                 ? null
                 : () async {
                     // 防抖：设置创建状态
+                    final title = await _promptGroupTitle();
+                    if (title == null || !context.mounted) return;
                     setState(() => _isCreatingGroup = true);
                     try {
                       AppLoading.show(status: t.common.loading);
                       int memberCount = state.selects.length;
                       GroupModel? m = await ref
                           .read(launchChatProvider.notifier)
-                          .groupAdd(state.selects);
+                          .groupAdd(state.selects, title: title);
                       if (m != null) {
                         AppLoading.dismiss();
                         ref.read(launchChatProvider.notifier).resetData();

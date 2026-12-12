@@ -127,6 +127,7 @@ void main() {
         reason: 'workspace_id 必须保字符串 TSID 精度',
       );
       expect(body['member_uids'], ['880101']);
+      expect(body['title'], isNull);
     });
 
     test('J01.a-2 成员集合：多人向量按所选原样、保序全量透传', () async {
@@ -148,11 +149,13 @@ void main() {
       final r = await GroupApi().createWorkspaceGroup(
         workspaceId: '120619900000000004',
         memberUserIds: members,
+        title: '工作区测试群',
       );
 
       expect(r.error, isNull);
       expect(r.gid, '130619900000000902');
       expect(body['member_uids'], members, reason: '成员集合必须按所选原样（不重排/不去重/不增删）');
+      expect(body['title'], '工作区测试群');
     });
 
     test('J01.a-3 客户端可观察面：成功提取 group.id；失败 error 原样、gid 空', () async {

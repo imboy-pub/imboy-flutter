@@ -251,6 +251,9 @@ void main() {
     await tester.tap(find.text('好友乙'));
     await tester.pump();
     await tester.tap(find.textContaining(t.common.buttonAccomplish));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '个人测试群');
+    await tester.tap(find.text(t.common.buttonAccomplish).last);
     await tester.pump();
 
     expect(spy.groupAddCalls, 1, reason: '首次点击应提交一次');
