@@ -257,6 +257,7 @@ class GroupApi extends HttpClient {
   Future<({String gid, String? error})> createWorkspaceGroup({
     required EntityId workspaceId,
     required List<String> memberUserIds,
+    String? title,
   }) async {
     final resp = await post(
       '/api/v1/group/add',
@@ -269,6 +270,7 @@ class GroupApi extends HttpClient {
         'member_uids': memberUserIds,
         'scope': 'workspace',
         'workspace_id': workspaceId,
+        if (title != null && title.isNotEmpty) 'title': title,
       },
     );
     if (!resp.ok) {
@@ -348,6 +350,7 @@ class GroupApi extends HttpClient {
 
   Future<Map<String, dynamic>?> groupAdd({
     required List<String> memberUserIds,
+    String? title,
   }) async {
     IMBoyHttpResponse resp = await post(
       API.groupAdd,
@@ -356,7 +359,10 @@ class GroupApi extends HttpClient {
           ChannelResponseShape.groupCreate,
         ),
       ),
-      data: {"member_uids": memberUserIds},
+      data: {
+        "member_uids": memberUserIds,
+        if (title != null && title.isNotEmpty) 'title': title,
+      },
     );
     return resp.ok
         ? (resp.payload is Map<String, dynamic>
