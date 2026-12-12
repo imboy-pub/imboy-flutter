@@ -1,7 +1,7 @@
 /// LK-APP-01：1:1 通话 LiveKit 迁移后的信令/建房时序测试
 ///
 /// A01 验收点：
-///   - 发起方 accept 前不碰媒体：invitePeer 只发邀请信令，joinRoom 零调用
+///   - 发起方 accept 前不建房：invitePeer 只发邀请信令，joinRoom 零调用
 ///   - 拒绝（busy）/取消/超时路径不建房：这些终态信令不触发 joinRoom
 ///   - 接听（accept）后才 joinRoom：被叫 answerInvite 后 connect 调用
 ///     joinRoom(kind=c2c, targetId=对端uid)，且两端因后端对称房间名同房
@@ -17,7 +17,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:imboy/component/webrtc/enum.dart';
 import 'package:imboy/component/webrtc/session.dart';
+
 import 'package:imboy/page/chat/p2p_call_screen/p2p_call_screen_provider.dart';
+
 import 'package:imboy/page/chat/p2p_call_screen/p2p_call_state_machine.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/api/rtc_room_api.dart';
@@ -58,6 +60,14 @@ void main() {
   ProviderContainer setupContainer(_FakeRtcRoomApi api) {
     final container = ProviderContainer();
     final notifier = container.read(p2pCallScreenProvider.notifier);
+    notifier.mediaAccess = (_) async => true;
+    notifier.signalSender = (
+      _,
+      payload, {
+      required msgId,
+      required to,
+      debug,
+    }) async => true;
     notifier.rtcApiOverride = api;
     // Room 连接替身：joinRoom 之后不做真实网络连接
     notifier.roomConnectOverride = (wsUrl, token) async => true;
@@ -84,7 +94,7 @@ void main() {
     );
   }
 
-  group('A01: accept 前不碰媒体（发起方纯信令等待）', () {
+  group('A01: accept 前不建房（发起方纯信令等待）', () {
     test('invitePeer 只发邀请信令，joinRoom 零调用', () async {
       final api = _FakeRtcRoomApi();
       final container = setupContainer(api);

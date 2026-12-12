@@ -18,6 +18,7 @@ import 'package:imboy/store/api/rtc_room_api.dart';
 import 'package:imboy/store/model/webrtc_signaling_model.dart';
 
 import 'p2p_call_screen_state.dart';
+import 'p2p_media_access.dart';
 
 export 'p2p_call_screen_state.dart'
     show
@@ -118,6 +119,10 @@ class P2pCallScreenNotifier extends _$P2pCallScreenNotifier {
   /// 测试注入：Room 连接替身（单测不触碰真实网络/平台通道）。
   @visibleForTesting
   Future<bool> Function(String wsUrl, String token)? roomConnectOverride;
+
+  /// Use real LiveKit transport with test-specified ICE options.
+  @visibleForTesting
+  ConnectOptions? roomConnectOptionsOverride;
 
   RtcRoomApi get _rtcApi => rtcApiOverride ?? RtcRoomApi();
 
@@ -233,51 +238,90 @@ class P2pCallScreenNotifier extends _$P2pCallScreenNotifier {
     }
   }
 
-  /// 主叫发起邀请：只发信令，不碰媒体。
-  ///
-  /// accept 前不调用 joinRoom、不连 Room、不获取媒体权限——
-  /// 发起方保持纯信令等待，拒绝/取消/超时不会在服务端留下房间。
-  Future<void> invitePeer({
+  @visibleForTesting
+  Future<bool> Function(MediaPermissionTarget) mediaAccess =
+      checkP2pMediaAccess;
+
+  @visibleForTesting
+  Future<bool> Function(
+    String,
+    Map<String, dynamic>, {
+    required String msgId,
+    required String to,
+    String? debug,
+  })
+  signalSender = sendWebRTCMsg;
+
+  bool get _active => ref.mounted && !_closing && !state.callStatus.isTerminal;
+
+  Future<bool> _admit(WebRTCSession current) async {
+    for (final target in [
+      MediaPermissionTarget.microphone,
+      if (media == 'video') MediaPermissionTarget.camera,
+    ]) {
+      if (!_active || current != session) return false;
+      var granted = false;
+      try {
+        granted = await mediaAccess(target);
+      } on Object catch (error) {
+        iPrint('> rtc media access failed: ${error.runtimeType}');
+      }
+      if (!_active || current != session) return false;
+      if (!granted) {
+        updateStateError(
+          t.common.permissionAcquisitionFailed,
+          permissionTarget: target,
+        );
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// 权限通过后才允许对端响铃。接听前不建房、不发布媒体。
+  Future<bool> invitePeer({
     required String msgId,
     required String peer,
     required String media,
   }) async {
-    final currentSession = session;
-    if (currentSession == null) {
-      iPrint('> rtc invitePeer: session is null, cannot invite');
-      return;
+    final current = session;
+    if (current == null ||
+        current.peerId != peer ||
+        this.msgId != msgId ||
+        this.media != media ||
+        !await _admit(current)) {
+      return false;
     }
-    iPrint("> rtc invitePeer $peer $media");
-    // 邀请沿用 webrtc_offer 消息类型（后端按 webrtc_ 前缀透传），
-    // payload 仅保留 media，SDP 字段随 P2P 媒体链路一并移除。
-    sendWebRTCMsg(
+    final sent = await signalSender(
       'offer',
       {'media': media},
       msgId: msgId,
-      to: currentSession.peerId,
+      to: current.peerId,
       debug: 'from_invitePeer',
     );
-    onCallStateChange?.call(currentSession, WebRTCCallState.callStateNew);
+    if (!sent || !_active || session != current) return false;
+    onCallStateChange?.call(current, WebRTCCallState.callStateNew);
+    return true;
   }
 
-  /// 被叫接听：回 answer 信令通知主叫。
-  /// 媒体接入由页面随后调用 [connect]（joinRoom → LiveKit Room）。
-  Future<void> answerInvite() async {
-    final currentSession = session;
-    if (currentSession == null) {
-      iPrint('> rtc answerInvite: session is null, skipping');
-      return;
+  Future<bool> answerInvite() async {
+    final current = session;
+    if (current == null) return false;
+    if (!await _admit(current)) {
+      if (_active && current == session) {
+        await signalSender('busy', {}, msgId: msgId, to: current.peerId);
+      }
+      return false;
     }
-    sendWebRTCMsg(
+    return signalSender(
       'answer',
       {'media': media},
       msgId: msgId,
-      to: currentSession.peerId,
+      to: current.peerId,
       debug: 'from_answerInvite',
     );
   }
 
-  /// 开启接通前本地预览（仅视频通话、未接房时；重复调用幂等入队）。
   void startLocalPreview() {
     if (media != 'video' ||
         _room != null ||
@@ -344,21 +388,33 @@ class P2pCallScreenNotifier extends _$P2pCallScreenNotifier {
   /// 两端因后端对称房间名（双 uid 排序）落到同一 room。
   /// 失败返回 false（不抛出），由页面走 failed 收尾。
   Future<bool> connect({required String peerId}) async {
-    if (_room != null || _connecting) return true;
+    final current = session;
+    if (current == null ||
+        current.peerId != peerId ||
+        !_active ||
+        _connecting) {
+      return false;
+    }
+    if (_room != null) return true;
     _connecting = true;
     try {
       // 先停掉房外预览轨：Room 建立后由 setCameraEnabled 重新采集，
       // 两路并发抢相机设备会黑屏/失败。
       await stopLocalPreview();
-      if (_closing) return false;
+      if (!_active || session != current) return false;
       final res = await _rtcApi.joinRoom(
         kind: 'c2c',
         targetId: peerId,
         did: deviceId,
       );
       // joinRoom 失败原因已由 RtcRoomApi 透出（后端中文 msg）
-      if (res == null) return false;
-      if (_closing) return false;
+      if (res == null) {
+        iPrint(
+          '> rtc connect: joinRoom returned null (grant rejected or empty fields)',
+        );
+        return false;
+      }
+      if (!_active || session != current) return false;
       final connectRoom = roomConnectOverride ?? _connectRoom;
       return await connectRoom(res['wsUrl'] ?? '', res['token'] ?? '');
     } finally {
@@ -366,15 +422,56 @@ class P2pCallScreenNotifier extends _$P2pCallScreenNotifier {
     }
   }
 
+  // flutter_webrtc 的 getUserMedia 会把 PlatformException 转为字符串。
+  bool _isMediaFailure(Object error) =>
+      error is Exception ||
+      (error is String && error.startsWith('Unable to getUserMedia:'));
+
+  @visibleForTesting
+  Future<bool> publishLocalMedia(LocalParticipant participant) async {
+    final current = session;
+    if (!_active || current == null) return false;
+    var target = MediaPermissionTarget.microphone;
+    try {
+      final mic = await participant.setMicrophoneEnabled(true);
+      if (!_active || current != session) return false;
+      if (mic == null || mic.muted) throw Exception('microphone unavailable');
+      if (media != 'video' || state.cameraOff) return true;
+      target = MediaPermissionTarget.camera;
+      final camera = await participant.setCameraEnabled(
+        true,
+        cameraCaptureOptions: CameraCaptureOptions(
+          cameraPosition: _cameraPosition,
+        ),
+      );
+      if (camera == null || camera.muted) throw Exception('camera unavailable');
+      return _active && current == session;
+    } on Object catch (e) {
+      if (!_isMediaFailure(e)) rethrow;
+      updateStateError(
+        t.common.permissionAcquisitionFailed,
+        permissionTarget: target,
+      );
+      return false;
+    }
+  }
+
   Future<bool> _connectRoom(String wsUrl, String token) async {
+    final current = session;
+    if (current == null || !_active) return false;
     final room = Room();
     // await 前先登记：connecting 中页面 pop 触发释放时才能拿到这个 room
     // 去取消连接，否则竞态窗口内释放流程摸到 null、connect 完成后反而
     // 把已释放的 Room 复活（同 rtc_room_provider 的教训）。
     _room = room;
     try {
-      await room.connect(wsUrl, token);
-      if (_closing) {
+      final options = roomConnectOptionsOverride;
+      if (options == null) {
+        await room.connect(wsUrl, token);
+      } else {
+        await room.connect(wsUrl, token, connectOptions: options);
+      }
+      if (!_active || session != current || _room != room) {
         await _disposeRoom(room);
         return false;
       }
@@ -398,38 +495,10 @@ class P2pCallScreenNotifier extends _$P2pCallScreenNotifier {
         });
       _listener = listener;
 
-      // 发布媒体：麦克风总是尝试；视频仅视频通话。权限/设备失败降级为
-      // 错误横幅提示（复用 errorMessage/permissionTarget 机制），不判死
-      // 整场通话——与群通话的降级策略一致。
-      try {
-        await room.localParticipant?.setMicrophoneEnabled(true);
-      } on Exception catch (e) {
-        iPrint('> rtc mic enable failed: $e');
-        updateStateError(
-          t.common.permissionAcquisitionFailed,
-          permissionTarget: MediaPermissionTarget.microphone,
-        );
-      }
-      if (media == 'video' && !state.cameraOff) {
-        // 接通前已关摄像头的（响铃期预览可关）尊重该选择，不强制开启。
-        // 响铃期 switchCamera 翻转过的方位延续到 Room 采集：接通瞬间
-        // 不得跳回默认前置。
-        try {
-          await room.localParticipant?.setCameraEnabled(
-            true,
-            cameraCaptureOptions: CameraCaptureOptions(
-              cameraPosition: _cameraPosition,
-            ),
-          );
-        } on Exception catch (e) {
-          iPrint('> rtc camera enable failed: $e');
-          updateStateError(
-            t.common.permissionAcquisitionFailed,
-            permissionTarget: MediaPermissionTarget.camera,
-          );
-        }
-      }
-      if (_closing) {
+      final participant = room.localParticipant;
+      if (participant == null ||
+          !await publishLocalMedia(participant) ||
+          !await _waitForPeerAudio(room, current)) {
         await _disposeRoom(room);
         return false;
       }
@@ -441,6 +510,35 @@ class P2pCallScreenNotifier extends _$P2pCallScreenNotifier {
       return false;
     }
   }
+
+  // 本端发布成功仍可能只有单边入房。只接受本通对端的麦克风轨。
+  Future<bool> _waitForPeerAudio(Room room, WebRTCSession current) async {
+    final timer = Stopwatch()..start();
+    while (_active &&
+        session == current &&
+        _room == room &&
+        timer.elapsed < const Duration(seconds: 20)) {
+      if (hasPeerAudio(room.remoteParticipants.values, current.peerId)) {
+        return true;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    return false;
+  }
+
+  @visibleForTesting
+  bool hasPeerAudio(Iterable<RemoteParticipant> participants, String peerId) =>
+      participants.any(
+        (peer) =>
+            peer.identity.startsWith('${peerId}_') &&
+            peer.audioTrackPublications.any(
+              (pub) =>
+                  pub.source == TrackSource.microphone &&
+                  pub.subscribed &&
+                  !pub.muted &&
+                  pub.track is RemoteAudioTrack,
+            ),
+      );
 
   void sendBusy(String msgId, String to) {
     sendWebRTCMsg('busy', {}, msgId: msgId, to: to);
@@ -479,6 +577,7 @@ class P2pCallScreenNotifier extends _$P2pCallScreenNotifier {
   }
 
   Future<void> _disposeRoom(Room room) async {
+    if (_room != room) return;
     await _listener?.dispose();
     _listener = null;
     if (_room == room) _room = null;
@@ -570,7 +669,8 @@ class P2pCallScreenNotifier extends _$P2pCallScreenNotifier {
     try {
       await lp.setMicrophoneEnabled(nextEnabled);
       if (ref.mounted) state = state.copyWith(micOff: !nextEnabled);
-    } on Exception catch (e) {
+    } on Object catch (e) {
+      if (!_isMediaFailure(e)) rethrow;
       iPrint('> rtc turnMicrophone failed: $e');
     }
   }
@@ -593,7 +693,8 @@ class P2pCallScreenNotifier extends _$P2pCallScreenNotifier {
     final muted = !state.cameraOff;
     try {
       await lp.setCameraEnabled(!muted);
-    } on Exception catch (e) {
+    } on Object catch (e) {
+      if (!_isMediaFailure(e)) rethrow;
       iPrint('> rtc turnCamera failed: $e');
       return;
     }
@@ -718,7 +819,8 @@ class P2pCallScreenNotifier extends _$P2pCallScreenNotifier {
           startLocalPreview();
         }
       }
-    } on Exception catch (e) {
+    } on Object catch (e) {
+      if (!_isMediaFailure(e)) rethrow;
       iPrint('> rtc onAppResumed: media retry failed: $e');
       recovered = false;
     }

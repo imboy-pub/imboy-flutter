@@ -22,6 +22,7 @@ import 'package:imboy/component/webrtc/session.dart';
 import 'package:imboy/page/chat/p2p_call_screen/p2p_call_constants.dart';
 import 'package:imboy/page/chat/p2p_call_screen/p2p_call_status_banners.dart';
 import 'package:imboy/page/chat/p2p_call_screen/p2p_call_state_machine.dart';
+
 import 'package:imboy/page/chat/p2p_call_screen/p2p_call_screen_provider.dart'
     show
         p2pCallScreenProvider,
@@ -29,6 +30,7 @@ import 'package:imboy/page/chat/p2p_call_screen/p2p_call_screen_provider.dart'
         P2pCallScreenNotifier,
         snapFloatingLeft,
         shouldSwapVideoLayout;
+
 import 'package:imboy/modules/messaging/public.dart';
 import 'package:imboy/service/event_bus.dart';
 import 'package:imboy/service/events/common_events.dart';
@@ -88,6 +90,7 @@ class _P2pCallScreenPageState extends ConsumerState<P2pCallScreenPage>
   /// 已通过挂断路径发过 bye 的闩：dispose 不再补发。旧实现每次本地挂断
   /// 双发 bye（按钮一次 + dispose 一次），冗余流量且迟到 bye 有干扰风险。
   bool _byeSent = false;
+  bool _offerSent = false;
 
   // 连接态头像“呼吸光环”动画
   late final AnimationController _pulse;
@@ -175,7 +178,7 @@ class _P2pCallScreenPageState extends ConsumerState<P2pCallScreenPage>
     // 在 dispose 之前发送 bye 消息通知对方（用缓存的 notifier，勿用 ref）；
     // 挂断按钮路径已发过（_byeSent）则跳过，避免双发。sendBye 同时释放
     // LiveKit Room（离开房间 + 释放 track/连接）。
-    if (msgId.isNotEmpty && !_byeSent) {
+    if (msgId.isNotEmpty && !_byeSent && (!widget.caller || _offerSent)) {
       _notifier.sendBye(msgId);
     }
     // 复位信令就绪标志，为下一通通话恢复 pending 排队语义。
@@ -217,14 +220,6 @@ class _P2pCallScreenPageState extends ConsumerState<P2pCallScreenPage>
       newMsgId: msgId,
     );
 
-    // 响铃等待期开本地预览（房外采集、不 joinRoom 不发布）：主叫确认
-    // 自己的摄像头已工作；被叫响铃页同样显示自视图，未接通即可切换
-    // 前后镜头（switchCamera 走预览轨分支）。接听 connect() / 挂断路径
-    // 统一经 stopLocalPreview 释放，不与 Room 相机采集并发抢设备。
-    if (media == 'video') {
-      notifier.startLocalPreview();
-    }
-
     // 设置回调
     notifier.onCallStateChange = (WebRTCSession? s1, WebRTCCallState s) async {
       switch (s) {
@@ -238,7 +233,7 @@ class _P2pCallScreenPageState extends ConsumerState<P2pCallScreenPage>
         case WebRTCCallState.callStateAnswered:
           // 被叫已接听：主叫此刻才 joinRoom 接入 LiveKit 媒体房
           // （accept 前保持纯信令等待，不发布媒体、不建房）。
-          await _joinRoomAfterAnswer();
+          if (widget.caller && _offerSent) await _joinRoomAfterAnswer();
           break;
         case WebRTCCallState.callStateBye:
           _applySignal(CallSignal.peerBye);
@@ -259,15 +254,16 @@ class _P2pCallScreenPageState extends ConsumerState<P2pCallScreenPage>
     // 悬挂态都由它兜底，页面不会永久停在“呼叫中”。
     notifier.startAnswerTimer(() => _applySignal(CallSignal.answerTimeout));
 
-    // 订阅信令消息。LiveKit 模式下无需先获取媒体权限/TURN 凭证，
-    // 订阅可立即建立（原 getUserMedia 窗口期的 pending 排队机制保留兜底）。
+    // 不让权限弹窗期间到达的旧 answer 占用本次通话的应答闩。
+    Future<void> receive(WebRTCSignalingModel signal) async {
+      if (signal.webRtcType == 'answer' && !_offerSent) return;
+      await notifier.onMessageP2P(widget.session, signal);
+    }
+
     subscription = AppEventBus.on<WebRTCSignalingEvent>().listen((
       WebRTCSignalingEvent obj,
     ) async {
-      await notifier.onMessageP2P(
-        widget.session,
-        WebRTCSignalingModel.fromJson(obj.data),
-      );
+      await receive(WebRTCSignalingModel.fromJson(obj.data));
     });
     // 订阅就绪：此后 handleWebRTC 不再排队信令。就绪前窗口期到达的
     // answer/bye 在此按序回放，此前它们会被 fire 到无监听者的事件总线
@@ -277,10 +273,7 @@ class _P2pCallScreenPageState extends ConsumerState<P2pCallScreenPage>
       widget.peer.peerId.toString(),
     )) {
       if (!mounted) return;
-      await notifier.onMessageP2P(
-        widget.session,
-        WebRTCSignalingModel.fromJson(data),
-      );
+      await receive(WebRTCSignalingModel.fromJson(data));
     }
     if (!mounted) return;
 
@@ -292,34 +285,42 @@ class _P2pCallScreenPageState extends ConsumerState<P2pCallScreenPage>
         msgId: msgId,
         peer: widget.peer,
       );
-      // 只发邀请信令；媒体接入等对端 answer（_joinRoomAfterAnswer）。
-      await notifier.invitePeer(
+      if (!mounted || _closeScheduled) return;
+      final sent = await notifier.invitePeer(
         msgId: msgId,
         peer: widget.peer.peerId.toString(),
         media: media,
       );
-    } else {
-      // 被叫已点接听：回 answer 信令（主叫收到后同样 joinRoom）→
-      // joinRoom(kind=c2c) 连 LiveKit → 两端落同一 room。
-      await notifier.answerInvite();
-      final ok = await notifier.connect(peerId: widget.peer.peerId.toString());
-      if (!mounted) return;
-      if (!ok) {
+      if (!mounted || _closeScheduled) return;
+      if (!sent) {
+        _byeSent = true;
         _applySignal(CallSignal.failed);
         return;
       }
-      // 视频通话默认扬声器、音频通话默认听筒：必须在 Room 接入后立刻
-      // 应用到硬件，否则 iOS 上 UI 显示“扩音开”而声音仍从听筒出。
-      notifier.setInitialSpeaker(media == 'video');
-      _applySignal(CallSignal.connected);
+      _offerSent = true;
+      if (media == 'video') notifier.startLocalPreview();
+    } else {
+      // 被叫已点接听：回 answer 信令（主叫收到后同样 joinRoom）→
+      // joinRoom(kind=c2c) 连 LiveKit → 两端落同一 room。
+      if (!await notifier.answerInvite()) {
+        if (!mounted || _closeScheduled) return;
+        _byeSent = true;
+        _applySignal(CallSignal.failed);
+        return;
+      }
+      await _joinRoomAfterAnswer();
     }
   }
 
-  /// accept 之后接入媒体房的统一入口（主叫经 answer 信令、被叫经接听动作）。
   Future<void> _joinRoomAfterAnswer() async {
+    if (!mounted || _closeScheduled) return;
     final ok = await _notifier.connect(peerId: widget.peer.peerId.toString());
-    if (!mounted) return;
+    if (!mounted || _closeScheduled) return;
     if (!ok) {
+      if (!_byeSent) {
+        _byeSent = true;
+        _notifier.sendBye(msgId);
+      }
       _applySignal(CallSignal.failed);
       return;
     }
@@ -375,7 +376,7 @@ class _P2pCallScreenPageState extends ConsumerState<P2pCallScreenPage>
   }
 
   void _hangUp({bool sendBye = true, int callState = 0, int endAt = 0}) {
-    if (sendBye) {
+    if (sendBye && !_byeSent && (!widget.caller || _offerSent)) {
       _byeSent = true;
       _notifier.sendBye(msgId);
     }

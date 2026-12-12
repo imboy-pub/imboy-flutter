@@ -14,6 +14,10 @@
 /// 平台相机通道。
 library;
 
+import 'dart:async';
+
+import 'package:imboy/page/chat/p2p_call_screen/p2p_call_state_machine.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:livekit_client/livekit_client.dart';
@@ -21,7 +25,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:imboy/component/webrtc/media_permission.dart';
 import 'package:imboy/component/webrtc/session.dart';
+
 import 'package:imboy/page/chat/p2p_call_screen/p2p_call_screen_provider.dart';
+
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/api/rtc_room_api.dart';
 
@@ -69,6 +75,65 @@ class _FakeRtcRoomApi extends RtcRoomApi {
   }
 }
 
+class _Mic extends Fake implements LocalTrackPublication {
+  @override
+  bool get muted => false;
+}
+
+class _DeniedCamera extends Fake implements LocalParticipant {
+  _DeniedCamera(this.error);
+
+  final Object error;
+  bool microphoneEnabled = false;
+
+  @override
+  Future<LocalTrackPublication?> setMicrophoneEnabled(
+    bool enabled, {
+    AudioCaptureOptions? audioCaptureOptions,
+  }) async {
+    microphoneEnabled = enabled;
+    return _Mic();
+  }
+
+  @override
+  Future<LocalTrackPublication?> setCameraEnabled(
+    bool enabled, {
+    CameraCaptureOptions? cameraCaptureOptions,
+  }) => Future.error(error);
+}
+
+class _MissingMic extends Fake implements LocalParticipant {
+  @override
+  Future<LocalTrackPublication?> setMicrophoneEnabled(
+    bool enabled, {
+    AudioCaptureOptions? audioCaptureOptions,
+  }) async => null;
+}
+
+class _Audio extends Fake implements RemoteAudioTrack {}
+
+class _Publication extends Fake
+    implements RemoteTrackPublication<RemoteAudioTrack> {
+  @override
+  TrackSource get source => TrackSource.microphone;
+  @override
+  bool get subscribed => true;
+  @override
+  bool get muted => false;
+  @override
+  RemoteAudioTrack get track => _Audio();
+}
+
+class _Peer extends Fake implements RemoteParticipant {
+  _Peer(this.identity);
+  @override
+  String identity;
+  @override
+  List<RemoteTrackPublication<RemoteAudioTrack>> get audioTrackPublications => [
+    _Publication(),
+  ];
+}
+
 void main() {
   const peerId = '52278';
 
@@ -97,6 +162,138 @@ void main() {
     );
     return container;
   }
+
+  test('相机采集被拒时禁止接通并标明权限目标', () async {
+    final container = setupContainer(_FakeRtcRoomApi());
+    addTearDown(container.dispose);
+    final notifier = container.read(p2pCallScreenProvider.notifier);
+    final participant = _DeniedCamera(
+      'Unable to getUserMedia: NotAllowedError',
+    );
+    expect(await notifier.publishLocalMedia(participant), isFalse);
+    expect(participant.microphoneEnabled, isTrue);
+    final state = container.read(p2pCallScreenProvider);
+    expect(state.permissionTarget, MediaPermissionTarget.camera);
+    expect(state.errorMessage, isNotEmpty);
+  });
+
+  test('媒体采集不能把编程错误当作权限失败', () async {
+    final container = setupContainer(_FakeRtcRoomApi());
+    addTearDown(container.dispose);
+    final notifier = container.read(p2pCallScreenProvider.notifier);
+    await expectLater(
+      notifier.publishLocalMedia(_DeniedCamera(StateError('unexpected'))),
+      throwsStateError,
+    );
+  });
+
+  for (final caller in [true, false]) {
+    for (final denied in MediaPermissionTarget.values) {
+      test('拒绝权限 $denied 时不建房，caller=$caller', () async {
+        final api = _FakeRtcRoomApi();
+        final container = setupContainer(api, isCaller: caller);
+        addTearDown(container.dispose);
+        final notifier = container.read(p2pCallScreenProvider.notifier);
+        final signals = <String>[];
+        notifier.mediaAccess = (target) async => target != denied;
+        notifier.signalSender =
+            (event, payload, {required msgId, required to, debug}) async {
+              signals.add(event);
+              return true;
+            };
+        final ok = caller
+            ? await notifier.invitePeer(
+                msgId: 'mid-lk-pv-1',
+                peer: peerId,
+                media: 'video',
+              )
+            : await notifier.answerInvite();
+        expect(ok, isFalse);
+        expect(signals, caller ? isEmpty : ['busy']);
+        expect(container.read(p2pCallScreenProvider).permissionTarget, denied);
+        expect(api.joinCalls, 0);
+      });
+    }
+  }
+
+  test('音频通话不申请相机权限', () async {
+    final container = setupContainer(_FakeRtcRoomApi(), media: 'audio');
+    addTearDown(container.dispose);
+    final notifier = container.read(p2pCallScreenProvider.notifier);
+    final checks = <MediaPermissionTarget>[];
+    notifier.mediaAccess = (target) async {
+      checks.add(target);
+      return true;
+    };
+    notifier.signalSender = (
+      event,
+      payload, {
+      required msgId,
+      required to,
+      debug,
+    }) async => event == 'offer';
+    expect(
+      await notifier.invitePeer(
+        msgId: 'mid-lk-pv-1',
+        peer: peerId,
+        media: 'audio',
+      ),
+      isTrue,
+    );
+    expect(checks, [MediaPermissionTarget.microphone]);
+  });
+
+  test('权限检查期间对端已挂断，不补发 answer 或 busy', () async {
+    final container = setupContainer(_FakeRtcRoomApi(), isCaller: false);
+    addTearDown(container.dispose);
+    final notifier = container.read(p2pCallScreenProvider.notifier);
+    final permission = Completer<bool>();
+    notifier.mediaAccess = (_) => permission.future;
+    final signals = <String>[];
+    notifier.signalSender =
+        (event, payload, {required msgId, required to, debug}) async {
+          signals.add(event);
+          return true;
+        };
+    final pending = notifier.answerInvite();
+    notifier.applySignal(CallSignal.peerBye);
+    permission.complete(true);
+    expect(await pending, isFalse);
+    expect(signals, isEmpty);
+  });
+
+  test('接通时麦克风未发布不进入通话', () async {
+    final container = setupContainer(_FakeRtcRoomApi(), media: 'audio');
+    addTearDown(container.dispose);
+    final notifier = container.read(p2pCallScreenProvider.notifier);
+    expect(await notifier.publishLocalMedia(_MissingMic()), isFalse);
+    expect(
+      container.read(p2pCallScreenProvider).permissionTarget,
+      MediaPermissionTarget.microphone,
+    );
+  });
+
+  test('只有当前对端的已订阅麦克风轨允许启动计时', () {
+    final container = setupContainer(_FakeRtcRoomApi());
+    addTearDown(container.dispose);
+    final notifier = container.read(p2pCallScreenProvider.notifier);
+    expect(notifier.hasPeerAudio([], peerId), isFalse);
+    expect(
+      notifier.hasPeerAudio([_Peer('${peerId}0_device')], peerId),
+      isFalse,
+    );
+    expect(notifier.hasPeerAudio([_Peer('${peerId}_device')], peerId), isTrue);
+  });
+
+  test('通话已终止时禁止开启麦克风', () async {
+    final container = setupContainer(_FakeRtcRoomApi());
+    addTearDown(container.dispose);
+    final notifier = container.read(p2pCallScreenProvider.notifier);
+    notifier.applySignal(CallSignal.peerBye);
+    final local = _DeniedCamera(StateError('must not capture'));
+    expect(await notifier.publishLocalMedia(local), isFalse);
+    expect(local.microphoneEnabled, isFalse);
+  });
 
   test('localPreviewReady copyWith 契约', () {
     const s = P2pCallScreenState();
