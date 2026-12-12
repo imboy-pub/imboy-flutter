@@ -78,6 +78,81 @@ Lock _intentLock(String key) => _intentLocks.putIfAbsent(key, Lock.new);
 Future<T> withCreationIntentLock<T>(String key, Future<T> Function() action) =>
     _intentLock('flow:$key').synchronized(action);
 
+class PendingRequestConflict implements Exception {
+  const PendingRequestConflict();
+}
+
+/// Preserve the identity of an uncertain mutation across manual retries.
+Future<T> dispatchSavedRequest<T>({
+  required String account,
+  required String operation,
+  required String scopeId,
+  required Map<String, Object> payload,
+  required Future<T> Function(String requestId) dispatch,
+  required bool Function(T result) isConfirmed,
+  required void Function() guard,
+  String? requestId,
+}) {
+  final endpoint = Env().apiBaseUrl;
+  final key = creationIntentStorageKey(
+    account,
+    operation,
+    scopeId,
+    endpoint: endpoint,
+  );
+  void requireOwner() {
+    guard();
+    if (Env().apiBaseUrl != endpoint) {
+      throw StateError('pending request endpoint changed');
+    }
+  }
+
+  return withCreationIntentLock(key, () async {
+    requireOwner();
+    final previous = await loadCreationIntent(
+      account: account,
+      operation: operation,
+      scopeId: scopeId,
+      endpoint: endpoint,
+      guard: requireOwner,
+    );
+    if (previous != null &&
+        ((requestId != null && previous.requestId != requestId) ||
+            jsonEncode(previous.payload) != jsonEncode(payload))) {
+      throw const PendingRequestConflict();
+    }
+    final id = previous?.requestId ?? requestId ?? generateCreationRequestId();
+    if (previous == null) {
+      await saveCreationIntent(
+        account: account,
+        operation: operation,
+        scopeId: scopeId,
+        endpoint: endpoint,
+        intent: CreationIntent(
+          requestId: id,
+          createdAtMs: DateTime.now().millisecondsSinceEpoch,
+          payload: payload,
+        ),
+        guard: requireOwner,
+      );
+    }
+    requireOwner();
+    final result = await dispatch(id);
+    requireOwner();
+    if (isConfirmed(result)) {
+      await clearCreationIntent(
+        account: account,
+        operation: operation,
+        scopeId: scopeId,
+        endpoint: endpoint,
+        expectedRequestId: id,
+        guard: requireOwner,
+      );
+    }
+    return result;
+  });
+}
+
 String creationIntentStorageKey(
   String account,
   String operation,

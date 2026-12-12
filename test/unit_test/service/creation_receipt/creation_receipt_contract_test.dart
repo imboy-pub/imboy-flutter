@@ -109,6 +109,32 @@ void main() {
         );
   });
 
+  test('group control retries keep the original ID until confirmed', () async {
+    final sent = <String>[];
+    var confirmed = false;
+    Future<bool> dispatch(int role) => dispatchSavedRequest(
+      account: 'group-control-retry-test',
+      operation: 'group_member_role',
+      scopeId: '10:20',
+      payload: {'role': role},
+      guard: () {},
+      dispatch: (id) async {
+        sent.add(id);
+        return confirmed;
+      },
+      isConfirmed: (result) => result,
+    );
+
+    expect(await dispatch(3), isFalse);
+    await expectLater(dispatch(1), throwsA(isA<PendingRequestConflict>()));
+    expect(sent, hasLength(1));
+    confirmed = true;
+    expect(await dispatch(3), isTrue);
+    expect(sent[1], sent[0]);
+    expect(await dispatch(1), isTrue);
+    expect(sent[2], isNot(sent[0]));
+  });
+
   group('createReceiptContractEnabled（J27.d/e 门精度）', () {
     test('恰为整数 1 才启用', () {
       expect(createReceiptContractEnabled(null), isFalse);
