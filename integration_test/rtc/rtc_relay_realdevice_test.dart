@@ -189,7 +189,7 @@ Future<PollOutcome> _pollStatsUntilPass(
   final timeout = Duration(seconds: _statsTimeoutSeconds);
   final deadline = DateTime.now().add(timeout);
   while (DateTime.now().isBefore(deadline)) {
-    final frame = await _sampleFrame(room);
+    final frame = await sampleRtcRelayFrame(room);
     frames.add(frame);
     flowLog('[relay-sampling] frame $runId ${jsonEncode(frame.toJson())}');
     final frameVerdict = evaluateFrame(
@@ -210,62 +210,4 @@ Future<PollOutcome> _pollStatsUntilPass(
     requireTls: _requireTls,
     timeout: timeout,
   );
-}
-
-/// 采样 publisher/subscriber 两条 pc 的 getStats 快照。
-/// 采不到（pc 未建立/对象缺失/getStats 抛错）记 missing 原因，不编造。
-Future<StatsPollFrame> _sampleFrame(Room room) async {
-  final collectedAt = DateTime.now();
-  // ignore: invalid_use_of_internal_member
-  final engine = room.engine;
-  final samples = <PcStatsSample>[];
-
-  Future<void> sampleOne(String role, Object? transport) async {
-    if (transport == null) {
-      samples.add(
-        PcStatsSample.unavailable(
-          pcRole: role,
-          sampledAt: collectedAt,
-          reason: 'transport not established yet',
-        ),
-      );
-      return;
-    }
-    final pc = (transport as dynamic).pc as dynamic;
-    if (pc == null) {
-      samples.add(
-        PcStatsSample.unavailable(
-          pcRole: role,
-          sampledAt: collectedAt,
-          reason: 'peer connection object unavailable on transport',
-        ),
-      );
-      return;
-    }
-    try {
-      final reports = await pc.getStats() as List<dynamic>;
-      samples.add(
-        parseStatsReports(
-          pcRole: role,
-          reports: reports,
-          sampledAt: collectedAt,
-        ),
-      );
-    } catch (e) {
-      samples.add(
-        PcStatsSample.unavailable(
-          pcRole: role,
-          sampledAt: collectedAt,
-          reason: 'getStats() failed: $e',
-        ),
-      );
-    }
-  }
-
-  // engine.subscriber/publisher 为 livekit_client @internal 成员，测试显式 ignore。
-  // ignore: invalid_use_of_internal_member
-  await sampleOne('subscriber', engine.subscriber);
-  // ignore: invalid_use_of_internal_member
-  await sampleOne('publisher', engine.publisher);
-  return StatsPollFrame(collectedAt: collectedAt, pcSamples: samples);
 }

@@ -9,22 +9,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
 /// Keep real native storage, isolated from the user's preferences and secrets.
-Future<Directory> isolateMacosStorage() async {
+Future<Directory> isolateMacosStorage({
+  bool usesDataProtectionKeychain = true,
+}) async {
   if (!Platform.isMacOS) throw StateError('macOS only');
   final root = await Directory.systemTemp.createTemp(
     'imboy-enterprise-native-',
   );
-  await _installMacosStorage(root);
+  await _installMacosStorage(
+    root,
+    usesDataProtectionKeychain: usesDataProtectionKeychain,
+  );
   return root;
 }
 
 Directory? _installedMacosStorageRoot;
 
-Future<void> _installMacosStorage(Directory root) async {
+Future<void> _installMacosStorage(
+  Directory root, {
+  bool usesDataProtectionKeychain = true,
+}) async {
   final namespace =
       'imboy-enterprise-native-${root.uri.pathSegments.lastWhere((s) => s.isNotEmpty)}';
   SharedPreferences.setPrefix('$namespace.');
-  FlutterSecureStoragePlatform.instance = _ScopedKeychain(namespace);
+  FlutterSecureStoragePlatform.instance = _ScopedKeychain(
+    namespace,
+    usesDataProtectionKeychain: usesDataProtectionKeychain,
+  );
   PathProviderPlatform.instance = _ScopedPaths(root.path);
   // ignore: deprecated_member_use
   await databaseFactory.setDatabasesPath(root.path);
@@ -224,6 +235,18 @@ FlutterSecureStoragePlatform androidScopedSecureStorage(String namespace) {
 
 /// Call after disposing the app and closing its database; keep scope installed.
 Future<void> clearMacosStorage(Directory root) async {
+  final keychain = FlutterSecureStoragePlatform.instance;
+  final paths = PathProviderPlatform.instance;
+  final namespace =
+      'imboy-enterprise-native-${root.uri.pathSegments.lastWhere((s) => s.isNotEmpty)}';
+  if (_installedMacosStorageRoot?.path != root.path ||
+      keychain is! _ScopedKeychain ||
+      keychain.service != namespace ||
+      keychain.androidNamespace ||
+      paths is! _ScopedPaths ||
+      paths.path != root.path) {
+    throw StateError('Cleanup requires its installed macOS storage scope');
+  }
   await const FlutterSecureStorage().deleteAll();
   await (await SharedPreferences.getInstance()).clear();
   await root.delete(recursive: true);
@@ -247,23 +270,38 @@ class _ScopedPaths extends PathProviderPlatform {
 }
 
 class _ScopedKeychain extends MethodChannelFlutterSecureStorage {
-  _ScopedKeychain(this.service, {this.androidNamespace = false});
+  _ScopedKeychain(
+    this.service, {
+    this.androidNamespace = false,
+    this.usesDataProtectionKeychain = true,
+  });
   final bool androidNamespace;
+  final bool usesDataProtectionKeychain;
   final String service;
+  final _freshLoginKeychainItems = <String, Map<String, String>>{};
   Map<String, String> scoped(Map<String, String> options) => {
     ...options,
     if (androidNamespace) ...{
       'storageNamespace': service,
       'preferencesKeyPrefix': service,
-    } else
+    } else ...{
       'accountName': service,
+      if (!usesDataProtectionKeychain) 'usesDataProtectionKeychain': 'false',
+    },
   };
   @override
   Future<void> write({
     required String key,
     required String value,
     required Map<String, String> options,
-  }) => super.write(key: key, value: value, options: scoped(options));
+  }) async {
+    final itemOptions = scoped(options);
+    if (!usesDataProtectionKeychain) {
+      _freshLoginKeychainItems[key] = itemOptions;
+    }
+    await super.write(key: key, value: value, options: itemOptions);
+  }
+
   @override
   Future<String?> read({
     required String key,
@@ -278,11 +316,41 @@ class _ScopedKeychain extends MethodChannelFlutterSecureStorage {
   Future<void> delete({
     required String key,
     required Map<String, String> options,
-  }) => super.delete(key: key, options: scoped(options));
+  }) async {
+    await super.delete(
+      key: key,
+      options: _freshLoginKeychainItems[key] ?? scoped(options),
+    );
+    _freshLoginKeychainItems.remove(key);
+  }
+
   @override
-  Future<Map<String, String>> readAll({required Map<String, String> options}) =>
-      super.readAll(options: scoped(options));
+  Future<Map<String, String>> readAll({
+    required Map<String, String> options,
+  }) async {
+    if (usesDataProtectionKeychain) {
+      return super.readAll(options: scoped(options));
+    }
+    // The login Keychain rejects the plugin's bulk attribute+data query.
+    // This opt-in service starts in a new random namespace on every run.
+    final result = <String, String>{};
+    for (final item in _freshLoginKeychainItems.entries.toList()) {
+      final value = await super.read(key: item.key, options: item.value);
+      if (value != null) result[item.key] = value;
+    }
+    return result;
+  }
+
   @override
-  Future<void> deleteAll({required Map<String, String> options}) =>
-      super.deleteAll(options: scoped(options));
+  Future<void> deleteAll({required Map<String, String> options}) async {
+    if (usesDataProtectionKeychain) {
+      await super.deleteAll(options: scoped(options));
+      return;
+    }
+    await Future.wait(
+      _freshLoginKeychainItems.keys.toList().map(
+        (key) => delete(key: key, options: options),
+      ),
+    );
+  }
 }

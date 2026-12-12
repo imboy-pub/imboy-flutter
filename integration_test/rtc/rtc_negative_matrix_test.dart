@@ -175,18 +175,25 @@ void main() {
 
     // ── N2 主叫取消（sendBye → cleanUpP2P；joinRoom 恰一次）──────────────
     flowLog('[N2] begin');
-    notifier.initSession(
+    // A new call uses a fresh provider after the preceding busy terminal state.
+    container.invalidate(p2pCallScreenProvider);
+    final cancelListener = container.listen(p2pCallScreenProvider, (_, _) {});
+    addTearDown(cancelListener.close);
+    final cancelNotifier = container.read(p2pCallScreenProvider.notifier)
+      ..rtcApiOverride = api
+      ..roomConnectOverride = (wsUrl, token) async => true;
+    cancelNotifier.initSession(
       newSession: session,
       newMedia: 'video',
       isCaller: true,
       newMsgId: 'neg-m3',
     );
-    final connectOk = await notifier.connect(peerId: _peerUid);
+    final connectOk = await cancelNotifier.connect(peerId: _peerUid);
     expect(connectOk, isTrue, reason: '替身 joinRoom+connect 应返回成功');
-    notifier.sendBye('neg-m3');
-    await notifier.cleanUpP2P();
+    cancelNotifier.sendBye('neg-m3');
+    await cancelNotifier.cleanUpP2P();
     expect(
-      notifier.room,
+      cancelNotifier.room,
       isNull,
       reason: '取消挂断后 room 必须为空（替身路径本就不置位，真实释放归 c2c 矩阵）',
     );
