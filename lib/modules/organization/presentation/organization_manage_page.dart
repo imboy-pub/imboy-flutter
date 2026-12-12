@@ -458,6 +458,7 @@ class _OrganizationManagePageState extends State<OrganizationManagePage> {
       final created = await _groupApi.createWorkspaceGroup(
         workspaceId: workspaceId,
         memberUserIds: const [],
+        title: title,
       );
       if (!_isGroupActionCurrent(account, generation) ||
           actionGeneration != _groupActionGeneration) {
