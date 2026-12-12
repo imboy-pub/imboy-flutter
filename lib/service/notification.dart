@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'browser_notification_stub.dart'
+    if (dart.library.js_interop) 'browser_notification_web.dart';
+
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -49,7 +52,9 @@ class NotificationService {
     }
 
     // Android 初始化设置
-    const androidSettings = AndroidInitializationSettings('@mipmap/logo');
+    const androidSettings = AndroidInitializationSettings(
+      'ic_imboy_notification',
+    );
 
     // iOS 初始化设置
     const iosSettings = DarwinInitializationSettings(
@@ -200,6 +205,48 @@ class NotificationService {
         operation: showOwned,
       );
     }
+  }
+
+  /// A schedule must stay pending until the selected platform accepts it.
+  Future<void> showScheduleReminder({
+    required String title,
+    required String body,
+    required String eventId,
+    required AuthSessionScope session,
+    required AccountLocalTaskOwner owner,
+  }) async {
+    final digest = sha256.convert(utf8.encode(eventId));
+    if (!kIsWeb) {
+      final bytes = digest.bytes;
+      final id =
+          (bytes[0] & 0x7f) << 24 | bytes[1] << 16 | bytes[2] << 8 | bytes[3];
+      await show(
+        title: title,
+        body: body,
+        id: id,
+        session: session,
+        owner: owner,
+      );
+      return;
+    }
+    await AccountLocalTaskRegistry.instance.run<void>(
+      owner,
+      operation: (task) => _notificationLock.synchronized(() async {
+        await showBrowserNotification(
+          title: title,
+          body: body,
+          group: _accountGroup(owner),
+          id: digest.toString(),
+          requireCurrent: () {
+            task.throwIfCancelled();
+            if (!authSessionReader.isCurrent(session) ||
+                owner != AccountLocalTaskOwner.capture()) {
+              throw const AccountLocalTaskCancelledException();
+            }
+          },
+        );
+      }),
+    );
   }
 
   Future<void> _showOwned(
@@ -425,18 +472,30 @@ class NotificationService {
 
   Future<void> cancelAccount(AccountLocalTaskOwner owner) =>
       _notificationLock.synchronized(() async {
-        if (!_supportsActiveNotifications) return;
         final group = _accountGroup(owner);
+        if (kIsWeb) {
+          closeBrowserNotifications(group);
+          return;
+        }
+        if (!_supportsActiveNotifications) return;
         for (final item in await _plugin.getActiveNotifications()) {
           if (item.groupKey != group) continue;
           if (item.id == null) throw const AccountLocalDataOwnershipException();
           await _plugin.cancel(id: item.id!, tag: item.tag);
         }
-        if ((await _plugin.getActiveNotifications()).any(
-          (item) => item.groupKey == group,
-        )) {
-          throw StateError('Account notifications could not be removed');
+        // Android acknowledges cancel before its active-notification list
+        // necessarily reflects the removal. Verify within a bounded window.
+        for (var attempt = 0; attempt < 10; attempt++) {
+          if (!(await _plugin.getActiveNotifications()).any(
+            (item) => item.groupKey == group,
+          )) {
+            return;
+          }
+          if (attempt < 9) {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
         }
+        throw StateError('Account notifications could not be removed');
       });
 
   /// 获取平台支持的活跃通知列表（Android / iOS / macOS）。
