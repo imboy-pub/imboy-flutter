@@ -24,7 +24,12 @@ class CocoaPodsSourcePolicyTest(unittest.TestCase):
             with self.subTest(platform=platform):
                 podfile = (ROOT / platform / "Podfile").read_bytes()
                 lockfile = (ROOT / platform / "Podfile.lock").read_text(encoding="utf-8")
-                self.assertIn(f"  {CDN}:\n", lockfile)
+                # CocoaPods 1.16 serializes the official CDN-backed Specs
+                # source under its canonical local repo alias, `trunk`, rather
+                # than repeating the CDN URL in SPEC REPOS. The Podfile above
+                # is the URL source of truth; the lockfile must retain that
+                # canonical source entry and must not point at the retired mirror.
+                self.assertIn("SPEC REPOS:\n  trunk:\n", lockfile)
                 self.assertNotIn(LEGACY_HOST, lockfile)
                 checksum = hashlib.sha1(podfile).hexdigest()
                 self.assertIn(f"PODFILE CHECKSUM: {checksum}", lockfile)
