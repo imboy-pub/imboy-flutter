@@ -35,6 +35,8 @@ class StorageService {
   // SharedPreferences 实例
   static SharedPreferences? _prefs;
 
+  static bool get initialized => _prefs != null;
+
   /// 获取单例实例
   /// Get singleton instance
   static StorageService get to {

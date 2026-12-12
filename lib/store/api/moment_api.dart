@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart' show Options;
+import 'package:imboy/component/http/channel_id_response_decoder.dart';
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/component/ui/app_loading.dart';
@@ -22,6 +24,24 @@ class MomentPageResult<T> {
         nextCursor: null,
         hasMore: false,
       );
+
+  /// 本地待刷新标记只能由结构完整的时间线响应清除。
+  static MomentPageResult<Map<String, dynamic>> fromFeedPayload(
+    Object? payload, {
+    required int limit,
+  }) {
+    final rows = payload is Map<String, dynamic> ? payload['list'] : null;
+    if (payload is! Map<String, dynamic> ||
+        rows is! List ||
+        rows.any(
+          (row) =>
+              row is! Map<String, dynamic> ||
+              parseModelString(row['id']).isEmpty,
+        )) {
+      throw const FormatException('Invalid moment feed page');
+    }
+    return fromPayload(payload, limit: limit);
+  }
 
   /// 从后端分页 payload 解析出一页数据。
   ///
@@ -85,7 +105,15 @@ class MomentApi extends HttpClient {
       body['at_uids'] = atUids;
     }
 
-    final resp = await post(API.momentCreate, data: body);
+    final resp = await post(
+      API.momentCreate,
+      data: body,
+      options: Options(
+        responseDecoder: channelIdResponseDecoder(
+          ChannelResponseShape.momentDetail,
+        ),
+      ),
+    );
     if (!resp.ok) {
       // fail-open 改造：发布页无 catch 分支，不能抛异常；
       // 透出后端错误消息（如敏感词/限流），null 由页面转通用「发布失败」。
@@ -103,7 +131,14 @@ class MomentApi extends HttpClient {
   }
 
   Future<Map<String, dynamic>?> getPost(String momentId) async {
-    final resp = await get(API.momentDetail(momentId));
+    final resp = await get(
+      API.momentDetail(momentId),
+      options: Options(
+        responseDecoder: channelIdResponseDecoder(
+          ChannelResponseShape.momentDetail,
+        ),
+      ),
+    );
     if (!resp.ok ||
         resp.payload == null ||
         resp.payload is! Map<String, dynamic>) {
@@ -130,18 +165,20 @@ class MomentApi extends HttpClient {
     if (cursor != null && cursor.isNotEmpty) {
       params['cursor'] = cursor;
     }
-    final resp = await get(API.momentsFeed, queryParameters: params);
+    final resp = await get(
+      API.momentsFeed,
+      queryParameters: params,
+      options: Options(
+        responseDecoder: channelIdResponseDecoder(
+          ChannelResponseShape.momentFeed,
+        ),
+      ),
+    );
     // 失败必须抛出（fail-open 改造）：return empty 会把网络失败压成
     // 「空时间线」并清掉已展示缓存；feed 页 _fetchFirstPage/_loadMore
     // 均有 catch，失败时回退缓存并提示。
     resp.throwIfFailed();
-    if (resp.payload is! Map<String, dynamic>) {
-      return MomentPageResult.empty;
-    }
-    return MomentPageResult.fromPayload(
-      Map<String, dynamic>.from(resp.payload as Map<dynamic, dynamic>),
-      limit: limit,
-    );
+    return MomentPageResult.fromFeedPayload(resp.payload, limit: limit);
   }
 
   Future<MomentPageResult<Map<String, dynamic>>> getUserPostsPage(
@@ -153,7 +190,15 @@ class MomentApi extends HttpClient {
     if (cursor != null && cursor.isNotEmpty) {
       params['cursor'] = cursor;
     }
-    final resp = await get(API.momentsUser(uid), queryParameters: params);
+    final resp = await get(
+      API.momentsUser(uid),
+      queryParameters: params,
+      options: Options(
+        responseDecoder: channelIdResponseDecoder(
+          ChannelResponseShape.momentFeed,
+        ),
+      ),
+    );
     // 同 getFeedPage：失败必须抛出，由调用方 catch 渲染失败态。
     resp.throwIfFailed();
     if (resp.payload is! Map<String, dynamic>) {

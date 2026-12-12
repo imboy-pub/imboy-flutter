@@ -19,6 +19,7 @@ import 'package:imboy/component/ui/ios_settings_ui.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/modules/moment_social/application/moment_facade.dart';
 import 'package:imboy/service/event_bus.dart';
+import 'package:imboy/service/moment_feed_refresh.dart';
 import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:imboy/theme/default/app_colors.dart';
@@ -48,6 +49,8 @@ class _MomentDetailPageState extends State<MomentDetailPage> {
 
   static const int _commentsPageSize = 20;
 
+  final _owner = MomentFeedRefresh.captureOwner();
+  bool _deleted = false;
   Map<String, dynamic>? _moment;
   List<Map<String, dynamic>> _comments = [];
   String? _commentsCursor;
@@ -68,7 +71,19 @@ class _MomentDetailPageState extends State<MomentDetailPage> {
   @override
   void initState() {
     super.initState();
+    _deleted = MomentFeedRefresh.deletedIds(_owner).contains(widget.momentId);
     _momentSub = AppEventBus.on<MomentTimelineChangedEvent>().listen((event) {
+      if (!_active) return;
+      if (event.action == momentActionDeleted &&
+          event.momentId == widget.momentId &&
+          MomentFeedRefresh.deletedIds(_owner).contains(widget.momentId)) {
+        setState(() {
+          _deleted = true;
+          _moment = null;
+          _comments = [];
+        });
+        return;
+      }
       if (shouldRefreshDetailOnEvent(
         action: event.action,
         eventMomentId: event.momentId,
@@ -89,8 +104,10 @@ class _MomentDetailPageState extends State<MomentDetailPage> {
     super.dispose();
   }
 
+  bool get _active => mounted && !_deleted && _owner?.isCurrent != false;
+
   Future<void> _loadAll() async {
-    if (!mounted) return;
+    if (!_active) return;
     setState(() {
       _loading = true;
       _loadError = false;
@@ -100,7 +117,7 @@ class _MomentDetailPageState extends State<MomentDetailPage> {
         _api.getPost(widget.momentId),
         _api.listComments(widget.momentId, limit: _commentsPageSize),
       ]);
-      if (!mounted) return;
+      if (!_active) return;
 
       final rawPost = results[0] as Map<String, dynamic>?;
       final page = results[1] as dynamic;
@@ -110,7 +127,7 @@ class _MomentDetailPageState extends State<MomentDetailPage> {
           ? await enrichPostWithAuthor(rawPost)
           : null;
       final enrichedComments = await enrichCommentsWithUser(rawComments);
-      if (!mounted) return;
+      if (!_active) return;
 
       setState(() {
         _moment = enrichedPost;
@@ -153,6 +170,7 @@ class _MomentDetailPageState extends State<MomentDetailPage> {
       );
       if (!mounted) return;
       final enriched = await enrichCommentsWithUser(page.list);
+      if (!_active) return;
       setState(() {
         _comments = appendCommentsPage(_comments, enriched);
         _commentsCursor = page.nextCursor;
@@ -186,9 +204,9 @@ class _MomentDetailPageState extends State<MomentDetailPage> {
       final ok = liked
           ? await _api.unlikePost(momentId)
           : await _api.likePost(momentId);
-      if (!ok && mounted) setState(() => _moment = oldMoment);
+      if (!ok && _active) setState(() => _moment = oldMoment);
     } on Exception catch (_) {
-      if (mounted) setState(() => _moment = oldMoment);
+      if (_active) setState(() => _moment = oldMoment);
     } finally {
       _isLiking = false;
     }
@@ -463,6 +481,9 @@ class _MomentDetailPageState extends State<MomentDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_deleted) {
+      return MomentDetailStateView(loadFailed: false, onRetry: _loadAll);
+    }
     final post = _moment;
     if (_loading) {
       return Scaffold(

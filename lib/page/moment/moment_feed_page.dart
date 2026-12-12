@@ -20,6 +20,7 @@ import 'package:imboy/component/ui/ios_settings_ui.dart';
 import 'package:imboy/config/routes.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/service/asset_url_resolver.dart';
+import 'package:imboy/service/moment_feed_refresh.dart';
 import 'package:imboy/service/event_bus.dart';
 import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
@@ -64,17 +65,28 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
   bool _isStale = false;
 
   StreamSubscription<MomentTimelineChangedEvent>? _momentSub;
+  final _owner = MomentFeedRefresh.captureOwner();
+  final _deletedIds = <String>{};
+  Timer? _refreshRetry;
+  int _feedRevision = 0;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    _deletedIds.addAll(MomentFeedRefresh.deletedIds(_owner));
     _momentSub = AppEventBus.on<MomentTimelineChangedEvent>().listen((event) {
+      if (!mounted || _owner?.isCurrent == false) return;
+      if (event.action == momentActionDeleted &&
+          MomentFeedRefresh.deletedIds(_owner).contains(event.momentId)) {
+        _deletedIds.add(event.momentId);
+        setState(() => _items = removeMomentById(_items, event.momentId));
+      }
       if (shouldRefreshFeedOnEvent(event.action)) {
         // 发布新帖后刷新并滚到顶部（让用户立刻看到自己刚发的帖）
         final isNewPost = event.action == 'moment_new';
-        _refresh().then((_) {
-          if (isNewPost && mounted) _scrollToTop();
+        _fetchFirstPage().then((ok) {
+          if (ok == true && isNewPost && mounted) _scrollToTop();
         });
       }
     });
@@ -83,6 +95,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
 
   @override
   void dispose() {
+    _refreshRetry?.cancel();
     _momentSub?.cancel();
     _scrollController.dispose();
     super.dispose();
@@ -110,7 +123,7 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
   Future<void> _refresh() async {
     final ok = await _fetchFirstPage();
     // 下拉刷新失败时：若已有数据（非首屏），toast 提示而非突兀 banner
-    if (!ok && mounted && _items.isNotEmpty) {
+    if (ok == false && mounted && _items.isNotEmpty) {
       AppLoading.showError(t.common.loadError);
     }
   }
@@ -127,8 +140,15 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
     });
   }
 
-  /// 返回 true 表示拉取成功，false 表示失败（用于下拉刷新反馈）。
-  Future<bool> _fetchFirstPage() async {
+  bool _visible(Map<String, dynamic> item) =>
+      !_deletedIds.contains(parseModelString(item['id']));
+
+  /// 被新请求取代时返回 null，不弹出网络失败提示。
+  Future<bool?> _fetchFirstPage() async {
+    _refreshRetry?.cancel();
+    final revision = ++_feedRevision;
+    final owner = _owner;
+    final pending = owner == null ? null : MomentFeedRefresh.pending(owner);
     List<Map<String, dynamic>>? remoteEnriched;
     String? nextCursor;
     bool? hasMore;
@@ -140,10 +160,12 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
     } on Exception {
       remoteEnriched = null;
     }
-    if (!mounted) return false;
+    if (!mounted || revision != _feedRevision || owner?.isCurrent == false) {
+      return null;
+    }
     final snapshot = pickFeedSnapshot(remote: remoteEnriched, cached: _items);
     setState(() {
-      _items = snapshot.items;
+      _items = snapshot.items.where(_visible).toList();
       _isStale = snapshot.isStale;
       if (!snapshot.isStale) {
         _cursor = nextCursor;
@@ -151,11 +173,28 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
       }
       _isLoading = false;
     });
+    if (owner != null && pending != null) {
+      if (!snapshot.isStale && snapshot.items.every(_visible)) {
+        try {
+          await MomentFeedRefresh.complete(owner, pending);
+        } on Object catch (error) {
+          debugPrint('Moment refresh persistence failed: ${error.runtimeType}');
+        }
+      }
+      if (mounted &&
+          revision == _feedRevision &&
+          MomentFeedRefresh.pending(owner) != null) {
+        _refreshRetry = Timer(const Duration(seconds: 15), () {
+          if (mounted && owner.isCurrent) unawaited(_fetchFirstPage());
+        });
+      }
+    }
     return !snapshot.isStale;
   }
 
   Future<void> _loadMore() async {
     if (_cursor == null || _cursor!.isEmpty || _isLoadingMore) return;
+    final revision = _feedRevision;
     setState(() {
       _isLoadingMore = true;
       _loadMoreError = false;
@@ -164,8 +203,13 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
       final page = await _api.getFeedPage(cursor: _cursor, limit: 20);
       if (!mounted) return;
       final enriched = await enrichItemsWithAuthor(page.list);
+      if (!mounted) return;
+      if (revision != _feedRevision || _owner?.isCurrent == false) {
+        setState(() => _isLoadingMore = false);
+        return;
+      }
       setState(() {
-        _items = [..._items, ...enriched];
+        _items = [..._items, ...enriched.where(_visible)];
         _cursor = page.nextCursor;
         _hasMore = page.hasMore;
         _isLoadingMore = false;
@@ -175,7 +219,8 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
       if (mounted) {
         setState(() {
           _isLoadingMore = false;
-          _loadMoreError = true;
+          _loadMoreError =
+              revision == _feedRevision && _owner?.isCurrent != false;
         });
       }
     }
@@ -205,9 +250,11 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
       final ok = liked
           ? await _api.unlikePost(momentId)
           : await _api.likePost(momentId);
-      if (!ok && mounted) setState(() => _items = oldItems);
+      if (!ok && mounted) {
+        setState(() => _items = oldItems.where(_visible).toList());
+      }
     } on Exception catch (_) {
-      if (mounted) setState(() => _items = oldItems);
+      if (mounted) setState(() => _items = oldItems.where(_visible).toList());
     } finally {
       _likingMomentIds.remove(momentId);
     }
@@ -237,11 +284,11 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
           ),
         );
       } else if (mounted) {
-        setState(() => _items = oldItems);
+        setState(() => _items = oldItems.where(_visible).toList());
         AppLoading.showError(t.common.momentsDeleteFailed);
       }
     } on Exception catch (_) {
-      if (mounted) setState(() => _items = oldItems);
+      if (mounted) setState(() => _items = oldItems.where(_visible).toList());
     }
   }
 
