@@ -46,7 +46,7 @@ class _RawJsonAdapter implements HttpClientAdapter {
 
 void main() {
   group('resilience response contract', () {
-    for (final status in [429, 503]) {
+    for (final status in [429, 502, 503, 504]) {
       for (final code in [0, 1, '1']) {
         test('HTTP $status is authoritative over envelope $code', () {
           final response = Response<dynamic>(
@@ -111,7 +111,7 @@ void main() {
       expect(malformed.retryAfterMs, isNull);
     });
 
-    for (final status in [429, 503]) {
+    for (final status in [429, 502, 503, 504]) {
       test('Dio HTTP $status keeps authoritative status and metadata', () {
         final options = RequestOptions(path: '/synthetic');
         final parsed = handleException(

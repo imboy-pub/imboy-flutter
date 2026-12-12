@@ -49,13 +49,15 @@ IMBoyHttpResponse handleResponse(
     // 安全访问响应数据
     final data = response.data;
     final status = response.statusCode;
-    // Overload status is authoritative even when the envelope uses code 0/1.
-    final code = status == 429 || status == 503
+    // Proxy failures and overload are authoritative even with a generic envelope.
+    final retryableStatus =
+        status == 429 || status == 502 || status == 503 || status == 504;
+    final code = retryableStatus
         ? status
         : data is Map
         ? _normalizeErrorCode(data['code'], status)
         : (status ?? 1);
-    final msg = status == 429 || status == 503
+    final msg = retryableStatus
         ? _getErrorMessageForStatusCode(status)
         : data is Map
         ? '${data['msg'] ?? _getErrorMessageForStatusCode(status)}'
@@ -177,6 +179,7 @@ String _getErrorMessageForStatusCode(int? statusCode) {
       return t.common.errorInternalServer;
     case ErrorCode.BAD_GATEWAY:
       return t.common.errorInvalidRequest;
+    case 504:
     case ErrorCode.SERVICE_UNAVAILABLE:
       return t.common.errorServerDown;
     default:
@@ -254,6 +257,7 @@ HttpException _parseException(Exception error) {
                 message: t.common.errorInvalidRequest,
                 code: errCode,
               );
+            case 504:
             case ErrorCode.SERVICE_UNAVAILABLE:
               // 服务器挂了
               return BadServiceException(
