@@ -29,6 +29,8 @@ enum ChannelResponseShape {
   fts,
   messageResult,
   conversation,
+  momentFeed,
+  momentDetail,
   login,
 }
 
@@ -131,11 +133,12 @@ class _Scanner {
       var index = 0;
       final isOfflineList =
           shape == ChannelResponseShape.offline &&
-          _matches(path, const ['payload', 's2c', 'list']);
+          (_matches(path, const ['payload', 's2c', 'list']) ||
+              _matches(path, const ['payload', 's2c_delete', 'list']));
       final dynamic payload = isOfflineList && decoded is Map
           ? decoded['payload']
           : null;
-      final dynamic s2c = payload is Map ? payload['s2c'] : null;
+      final dynamic s2c = payload is Map ? payload[path[1]] : null;
       final dynamic rows = s2c is Map ? s2c['list'] : null;
       while (true) {
         if (isOfflineList && rows is List && index < rows.length) {
@@ -191,7 +194,25 @@ class _Scanner {
       // 在解码前保真，否则读侧 _requireReadOwner 因 V8 舍入 mismatch
       // 丢弃同步帧（未读不收敛）。
       final offlineReadSync = offlineAction == 'message_read_sync';
-      final selected = shape == ChannelResponseShape.groupQuotePayload
+      const feedActions = {'moment_new', 'moment_deleted', 'moment_at'};
+      final offlineMoment = feedActions.contains(offlineAction);
+      final offlineLane = path.length > 1 && path[1] == 's2c_delete'
+          ? 's2c_delete'
+          : 's2c';
+      final offlineSchedule = offlineAction == 'schedule_remind';
+      final socketAction = decoded is Map
+          ? decoded['action']?.toString()
+          : null;
+      final socketChannelAdmin =
+          socketAction?.startsWith('channel_admin_') ?? false;
+      final selected = shape == ChannelResponseShape.momentFeed
+          ? _matches(path, const ['payload', 'cursor']) ||
+                _matches(path, const ['payload', 'list', '*', 'id']) ||
+                _matches(path, const ['payload', 'list', '*', 'author_uid'])
+          : shape == ChannelResponseShape.momentDetail
+          ? _matches(path, const ['payload', 'id']) ||
+                _matches(path, const ['payload', 'author_uid'])
+          : shape == ChannelResponseShape.groupQuotePayload
           ? _matches(path, const ['quote_msg', 'id'])
           : shape == ChannelResponseShape.e2eeGroupHistoryGrant
           ? _matches(path, const ['payload', 'gid'])
@@ -271,11 +292,13 @@ class _Scanner {
                         offlineFriend ||
                         offlineTrust ||
                         offlineDeviceKey ||
-                        offlineReadSync) &&
+                        offlineReadSync ||
+                        offlineMoment ||
+                        offlineSchedule) &&
                     (['from', 'to', 'msg_id', 'id'].any(
                           (key) => _matches(path, [
                             'payload',
-                            's2c',
+                            offlineLane,
                             'list',
                             '*',
                             key,
@@ -284,11 +307,15 @@ class _Scanner {
                         [
                           if (offlineTrust) ...['actor_uid', 'target_uid'],
                           if (offlineDeviceKey) 'uid',
+                          if (offlineMoment) ...['moment_id', 'author_uid'],
+                          if (offlineAction == 'moment_deleted') 'deleted_by',
                           if (offlineGroup) ...[
                             'gid',
                             'group_id',
                             'user_id',
                             'leave_uid',
+                            'leave_epoch',
+                            'leave_version',
                             'from_owner_uid',
                             'to_owner_uid',
                             'notice_id',
@@ -313,7 +340,7 @@ class _Scanner {
                           (key) =>
                               _matches(path, [
                                 'payload',
-                                's2c',
+                                offlineLane,
                                 'list',
                                 '*',
                                 'payload',
@@ -358,16 +385,29 @@ class _Scanner {
           // 读侧 _requireReadOwner 与 owner.uid 不等 → StateError 被吞 →
           // markAsRead 永不执行（未读不收敛）。解码前保真 top-level
           // from/to（c2c_revoke/c2c_del_everyone 的 `from as String` 消费
-          // 亦按 TSID 契约期待字符串）；payload 内字段由各 action 自行
-          // 解释，本形状不触碰（只动这条 S2C 解码路径）。
+          // 亦按 TSID 契约期待字符串）。新持久事件还需要保留帧和业务 ID。
           : shape == ChannelResponseShape.s2cSocket
-          ? _matches(path, const ['from']) || _matches(path, const ['to'])
+          ? _matches(path, const ['from']) ||
+                _matches(path, const ['to']) ||
+                ((socketChannelAdmin ||
+                        feedActions.contains(socketAction) ||
+                        socketAction == 'schedule_remind') &&
+                    _matches(path, const ['id'])) ||
+                (socketChannelAdmin &&
+                    _matches(path, const ['payload', 'channel_id'])) ||
+                (feedActions.contains(socketAction) &&
+                    (_matches(path, const ['payload', 'moment_id']) ||
+                        _matches(path, const ['payload', 'author_uid']))) ||
+                (socketAction == 'moment_deleted' &&
+                    _matches(path, const ['payload', 'deleted_by']))
           : shape == ChannelResponseShape.groupSocket
           ? [
                   'gid',
                   'group_id',
                   'user_id',
                   'leave_uid',
+                  'leave_epoch',
+                  'leave_version',
                   'from_owner_uid',
                   'to_owner_uid',
                   'notice_id',

@@ -49,6 +49,73 @@ class _Adapter implements HttpClientAdapter {
 }
 
 void main() {
+  test('moment feed and detail retain the exact WAL deletion target', () {
+    const id = '9007199254740993';
+    const post = '{"id":$id,"author_uid":$id,"like_count":2,"extra":{"id":3}}';
+    final feed = jsonDecode(
+      rewriteChannelIds(
+        '{"payload":{"list":[$post],"cursor":$id}}',
+        ChannelResponseShape.momentFeed,
+      ),
+    )['payload'];
+    final detail = jsonDecode(
+      rewriteChannelIds('{"payload":$post}', ChannelResponseShape.momentDetail),
+    )['payload'];
+    final deletion = jsonDecode(
+      rewriteChannelIds(
+        '{"type":"S2C","action":"moment_deleted","payload":{"moment_id":$id}}',
+        ChannelResponseShape.s2cSocket,
+      ),
+    )['payload'];
+    expect(deletion['moment_id'], id);
+    expect(feed['cursor'], id);
+    for (final row in [feed['list'].single, detail]) {
+      expect(row['id'], deletion['moment_id']);
+      expect(row['author_uid'], id);
+      expect(row['like_count'], 2);
+      expect(row['extra']['id'], 3);
+    }
+  });
+
+  test('durable S2C exact identities match on websocket and offline HTTP', () {
+    const id = '9007199254740993';
+    for (final (action, key) in [
+      ('channel_admin_added', 'channel_id'),
+      ('moment_at', 'moment_id'),
+      ('moment_new', 'moment_id'),
+      ('moment_new', 'author_uid'),
+      ('moment_deleted', 'moment_id'),
+      ('moment_deleted', 'deleted_by'),
+      ('schedule_remind', 'author_uid'),
+    ]) {
+      final payload = action == 'schedule_remind'
+          ? '{"schedule_id":"sched_0123456789ABCDEF0123456789ABCDEF"}'
+          : '{"$key":$id}';
+      final row =
+          '{"action":"$action","type":"S2C","id":$id,"to":$id,"payload":$payload}';
+      final live = parseWebSocketMessage(row);
+      final offline = jsonDecode(
+        rewriteChannelIds(
+          '{"payload":{"s2c":{"list":[$row]}}}',
+          ChannelResponseShape.offline,
+        ),
+      )['payload']['s2c']['list'][0];
+      expect(live['id'], id);
+      expect(live['to'], id);
+      expect(offline, live);
+      if (action == 'moment_new' || action == 'moment_deleted') {
+        final replay = jsonDecode(
+          rewriteChannelIds(
+            '{"payload":{"s2c_delete":{"list":[$row]}}}',
+            ChannelResponseShape.offline,
+          ),
+        )['payload']['s2c_delete']['list'][0];
+        expect(replay, live);
+      }
+      if (action != 'schedule_remind') expect(live['payload'][key], id);
+    }
+  });
+
   test('group quotes keep exact source ID across cached and wire paths', () {
     const sourceId = '1817128709888509001';
     const payload =
