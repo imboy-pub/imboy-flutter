@@ -153,14 +153,17 @@ class LaunchChatNotifier extends _$LaunchChatNotifier {
   }
 
   /// 创建群组
-  Future<GroupModel?> groupAdd(List<ContactModel> items) async {
+  Future<GroupModel?> groupAdd(
+    List<ContactModel> items, {
+    String? title,
+  }) async {
     if (items.isEmpty) {
       return null;
     }
 
     final memberUserIds = items.map((item) => item.peerId.toString()).toList();
     final service = LaunchChatService();
-    return await service.groupAdd(memberUserIds);
+    return await service.groupAdd(memberUserIds, title: title);
   }
 
   /// 加入群组
@@ -215,7 +218,10 @@ class LaunchChatNotifier extends _$LaunchChatNotifier {
 
 /// 发起聊天服务
 class LaunchChatService {
-  Future<GroupModel?> groupAdd(List<String> memberUserIds) async {
+  Future<GroupModel?> groupAdd(
+    List<String> memberUserIds, {
+    String? title,
+  }) async {
     // W04.d.g：受理合同路径（manifest 能力门开启时启用）。个人域语义
     // 不变——成员载荷同旧路径，仅按合同附加 request_id/recover_only；
     // 恢复重放一律原键原载荷。capabilityMissing 且无未知意图时回落既有
@@ -224,13 +230,17 @@ class LaunchChatService {
       account: UserRepoLocal.to.currentUid,
       workspaceId: null,
       memberUserIds: memberUserIds,
+      title: title,
     );
     Map<String, dynamic>? payload;
     if (receipt.ok) {
       payload = receipt.payload;
     } else if (receipt.failure == CreationFlowFailure.capabilityMissing &&
         !receipt.pendingIntentBlocked) {
-      payload = await GroupApi().groupAdd(memberUserIds: memberUserIds);
+      payload = await GroupApi().groupAdd(
+        memberUserIds: memberUserIds,
+        title: title,
+      );
     } else {
       // conflict/notAccepted/unknownPending：意图保留，重试继续恢复；
       // expired/unavailable：意图已清，可重新发起（新键）。
