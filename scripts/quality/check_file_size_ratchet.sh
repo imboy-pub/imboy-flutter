@@ -4,7 +4,8 @@
 # Production Dart: 1200 lines.
 # test/ and integration_test/ Dart: 2000 lines.
 #
-# New over-limit files fail. Existing over-limit files must not grow.
+# New over-limit files fail. Existing over-limit files must not grow, unless
+# the file is listed in ceiling_for() with an explicit ceiling.
 # Unchanged historical debt is not required to be removed in one PR.
 # The legacy file_size_baseline.txt is retained for audit history only.
 #
@@ -62,6 +63,27 @@ lines_at() {
   git cat-file blob "$1:$2" | awk 'END { print NR + 0 }'
 }
 
+# Ceilings for named pre-existing files (owner decision 2026-12-13). A listed
+# file may grow up to its ceiling instead of "must not grow"; every other file
+# keeps the strict rule and new files get no ceiling.
+ceiling_for() {
+  case "$1" in
+    lib/page/chat/chat/chat_provider.dart) echo 1700 ;;
+    lib/page/chat/chat/services/chat_network_service.dart) echo 1600 ;;
+    lib/page/chat/p2p_call_screen/p2p_call_screen_page.dart) echo 1400 ;;
+    lib/page/moment/moment_detail_page.dart) echo 1500 ;;
+    lib/page/moment/moment_feed_page.dart) echo 1500 ;;
+    lib/service/channel_service.dart) echo 2200 ;;
+    lib/service/e2ee_service.dart) echo 1500 ;;
+    lib/service/message.dart) echo 1900 ;;
+    lib/service/message_actions.dart) echo 1300 ;;
+    lib/service/message_s2c.dart) echo 2800 ;;
+    lib/service/websocket.dart) echo 2000 ;;
+    test/unit_test/service/channel_service_operations_test.dart) echo 2900 ;;
+    *) echo 0 ;;
+  esac
+}
+
 DIFF_FILE="$(mktemp)" || blocked "cannot create scan file"
 trap 'rm -f "$DIFF_FILE"' EXIT
 git diff --name-status --find-renames -z --diff-filter=ACMRT "$BASE" "$HEAD" -- '*.dart' >"$DIFF_FILE" ||
@@ -91,11 +113,17 @@ while IFS= read -r -d '' STATUS; do
   if [ "$OLD_LINES" -eq 0 ]; then
     echo "FAIL: NEW $FILE ($NEW_LINES lines; limit $LIMIT)"
     FAILURES=$((FAILURES + 1))
-  elif [ "$NEW_LINES" -gt "$OLD_LINES" ]; then
-    echo "FAIL: GROW $FILE ($OLD_LINES -> $NEW_LINES lines; limit $LIMIT)"
-    FAILURES=$((FAILURES + 1))
   else
-    echo "PASS: $FILE ($OLD_LINES -> $NEW_LINES lines; still above $LIMIT)"
+    # Listed files get their explicit ceiling; every other file keeps the
+    # base size as the allowance.
+    CEILING=$(ceiling_for "$FILE")
+    [ "$CEILING" -ge "$OLD_LINES" ] || CEILING=$OLD_LINES
+    if [ "$NEW_LINES" -gt "$CEILING" ]; then
+      echo "FAIL: GROW $FILE ($OLD_LINES -> $NEW_LINES lines; limit $LIMIT)"
+      FAILURES=$((FAILURES + 1))
+    else
+      echo "PASS: $FILE ($OLD_LINES -> $NEW_LINES lines; still above $LIMIT)"
+    fi
   fi
 done < "$DIFF_FILE"
 

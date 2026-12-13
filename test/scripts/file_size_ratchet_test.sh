@@ -57,6 +57,8 @@ write_lines "$TMP/test/unit_boundary_test.dart" 2000
 write_lines "$TMP/integration_test/integration_boundary_test.dart" 2000
 write_lines "$TMP/lib/legacy.dart" 1300
 write_lines "$TMP/test/legacy_test.dart" 2100
+# Real ceiling_for() paths: one carries debt at base, one is absent.
+write_lines "$TMP/lib/service/websocket.dart" 1905
 commit_all "base"
 BASE="$(git -C "$TMP" rev-parse HEAD)"
 run_expect 0 "$BASE"
@@ -97,6 +99,26 @@ reset_base
 write_lines "$TMP/test/legacy_test.dart" 2101
 commit_all "grow historical test debt"
 run_expect 1 "$BASE"
+
+# A file named in ceiling_for() may grow up to its explicit ceiling and no further.
+reset_base
+write_lines "$TMP/lib/service/websocket.dart" 2000
+commit_all "listed legacy file reaches its ceiling"
+run_expect 0 "$BASE"
+grep -Fq 'PASS: lib/service/websocket.dart (1905 -> 2000 lines; still above 1200)' "$OUT"
+
+reset_base
+write_lines "$TMP/lib/service/websocket.dart" 2001
+commit_all "listed legacy file passes its ceiling"
+run_expect 1 "$BASE"
+grep -Fq 'GROW lib/service/websocket.dart (1905 -> 2001 lines; limit 1200)' "$OUT"
+
+# A ceiling never admits a new file, even at a listed path.
+reset_base
+write_lines "$TMP/lib/service/message_s2c.dart" 2744
+commit_all "new file at a listed path"
+run_expect 1 "$BASE"
+grep -Fq 'NEW lib/service/message_s2c.dart (2744 lines; limit 1200)' "$OUT"
 
 # Both branch tips fit separately; the actual two-parent checkout exceeds 1200.
 reset_base
@@ -239,4 +261,4 @@ for operation in diff cat-file; do
   PATH="$TMP/shim:$PATH" REAL_GIT="$real_git" FAIL_SUBCOMMAND="$operation" run_expect 2 HEAD^1
 done
 
-echo "PASS: file-size boundaries, parallel reductions, identity, conflicts, rename and scan failures"
+echo "PASS: file-size boundaries, ceilings, parallel reductions, identity, conflicts, rename and scan failures"
