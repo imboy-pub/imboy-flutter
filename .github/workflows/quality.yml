@@ -149,6 +149,114 @@ jobs:
           path: build/sqlite-migration-gate/
 
   # ----------------------------------------------------------------
+  # 0.6) Messaging reliability gate（APP-02 / APP-08，issue #189 伞卡硬项：
+  #      P0 messaging gates must be separately visible from generic
+  #      Flutter Analyze）。显式文件清单（可审计）：与 ci.yml 的
+  #      `PR tests (platform, suite)` unit 腿互补——矩阵腿覆盖同一批文件，
+  #      但 suite 归属会随目录证据漂移；本 job 提供稳定命名的 P0 check，
+  #      消息可靠性文件的新增/移除必须在 diff review 中同步维护此清单。
+  # ----------------------------------------------------------------
+  messaging-reliability-gate:
+    name: "Messaging reliability gate (APP-02/APP-08)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.50.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Install sqlite3 for sqflite_common_ffi
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
+      - name: Verify SDK compatibility
+        run: python3 scripts/check_sdk_compatibility.py
+
+      - name: Get dependencies
+        run: bash .github/scripts/ci_retry_build_downloads.sh flutter pub get
+
+      - name: Materialize CI environment
+        run: bash .github/scripts/ci_gen_env.sh
+
+      - name: Run messaging P0 tests (explicit auditable file list)
+        run: |
+          flutter test \
+            test/unit_test/service/websocket_reconnect_strategy_test.dart \
+            test/unit_test/service/websocket_reconnect_idempotency_test.dart \
+            test/unit_test/service/websocket_lease_lifecycle_test.dart \
+            test/unit_test/service/websocket_reinit_test.dart \
+            test/unit_test/service/websocket_heartbeat_test.dart \
+            test/unit_test/service/websocket_handshake_timeout_test.dart \
+            test/unit_test/service/websocket_device_ack_route_test.dart \
+            test/unit_test/service/websocket_message_queue_enhanced_test.dart \
+            test/unit_test/service/websocket_queue_non_destructive_suspend_test.dart \
+            test/unit_test/service/websocket_queue_persistence_test.dart \
+            test/unit_test/service/websocket_send_session_test.dart \
+            test/unit_test/service/websocket_server_ack_test.dart \
+            test/unit_test/service/websocket_v2_test.dart \
+            test/unit_test/service/websocket_v2_e2e_test.dart \
+            test/unit_test/service/ws_ack_forward_policy_test.dart \
+            test/unit_test/service/ws_fl02_local_recovery_test.dart \
+            test/unit_test/service/ws_action_error_handling_test.dart \
+            test/unit_test/service/message_s2c_test.dart \
+            test/unit_test/service/message_s2c_dedup_test.dart \
+            test/unit_test/service/message_s2c_concurrent_test.dart \
+            test/unit_test/service/message_s2c_failure_retry_test.dart \
+            test/unit_test/service/message_s2c_web_handoff_test.dart \
+            test/unit_test/service/message_offline_cursor_test.dart \
+            test/unit_test/service/message_offline_pagination_test.dart \
+            test/unit_test/service/message_offline_failure_test.dart \
+            test/unit_test/service/message_delivery_durability_test.dart \
+            test/unit_test/service/message_duplicate_delivery_terminal_test.dart \
+            test/unit_test/service/message_retry_queue_test.dart \
+            test/unit_test/service/message_retry_state_test.dart \
+            test/unit_test/service/message_retry_terminal_state_test.dart \
+            test/unit_test/service/message_retry_remove_session_test.dart \
+            test/unit_test/service/message_id_wire_preservation_test.dart \
+            test/unit_test/service/ack_manager_enhanced_test.dart
+
+  # ----------------------------------------------------------------
+  # 0.7) E2EE reliability gate（APP-04，issue #189）。跑
+  #      test/unit_test/service/e2ee/ 下的真协议测试（vodozemac 原生库）。
+  #      setup 照抄 ci.yml crypto-ffi 腿：flutter pub get → ci_gen_env.sh
+  #      → ci_build_vod.sh（cargo 构建宿主 FFI 并经
+  #      FRB_DART_LOAD_EXTERNAL_LIBRARY_NATIVE_LIB_DIR 注入加载路径）。
+  # ----------------------------------------------------------------
+  e2ee-reliability-gate:
+    name: "E2EE reliability gate (APP-04)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.50.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Install sqlite3 for sqflite_common_ffi
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
+      - name: Verify SDK compatibility
+        run: python3 scripts/check_sdk_compatibility.py
+
+      - name: Get dependencies
+        run: bash .github/scripts/ci_retry_build_downloads.sh flutter pub get
+
+      - name: Materialize CI environment
+        run: bash .github/scripts/ci_gen_env.sh
+
+      - name: Build vodozemac host FFI library (crypto-ffi leg setup)
+        run: bash .github/scripts/ci_build_vod.sh
+
+      - name: Run E2EE protocol reliability tests
+        run: flutter test test/unit_test/service/e2ee/
+
+  # ----------------------------------------------------------------
   # 1) Flutter analyze（APP-02 (2026-08-29) 起全仓清零 159→0；2026-11-28 起
   #    severity 门同步收紧至 0/0/0 且 infos 升硬门，实测 No issues found；
   #    指纹级零基线门由 1.5) scripts/quality/check_analyzer_ratchet.sh 把关。）
@@ -254,7 +362,10 @@ jobs:
         run: dart run tool/check_riverpod_lifecycle.dart
 
       - name: Riverpod runtime resource release tests
-        run: flutter test test/unit_test/tooling/riverpod_runtime_resource_release_test.dart
+        run: |
+          flutter test \
+            test/unit_test/tooling/riverpod_runtime_resource_release_test.dart \
+            test/unit_test/tooling/riverpod_runtime_resource_release_matrix_test.dart
 
       # ----------------------------------------------------------------
       # 1.6a) i18n 审计门（FL07 / PREP-21）：结构门（重复/空值/null/
