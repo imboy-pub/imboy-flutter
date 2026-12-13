@@ -1,3 +1,4 @@
+import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/component/ui/app_loading.dart';
 import 'package:imboy/config/const.dart';
@@ -24,16 +25,25 @@ class RtcRoomApi extends HttpClient {
     final resp = await post(API.rtcRoomJoin, data: data);
     if (!resp.ok) {
       // 透出后端中文原因（如"不是群成员，无法加入通话"），调用方不再叠兜底文案
+      iPrint(
+        '> rtc joinRoom business error: code=${resp.code} msg=${resp.msg} did=$did',
+      );
       AppLoading.showBackendError(resp.msg);
       return null;
     }
+    iPrint('> rtc joinRoom resp payload type=${resp.payload.runtimeType}');
     if (resp.payload is! Map) return null;
 
     final payload = resp.payload as Map;
     final wsUrl = '${payload['ws_url'] ?? ''}';
     final token = '${payload['token'] ?? ''}';
     final roomName = '${payload['room_name'] ?? ''}';
-    if (wsUrl.isEmpty || token.isEmpty) return null;
+    if (wsUrl.isEmpty || token.isEmpty) {
+      iPrint(
+        '> rtc joinRoom empty fields: wsUrlEmpty=${wsUrl.isEmpty} tokenLen=${token.length} room=$roomName',
+      );
+      return null;
+    }
 
     return {'wsUrl': wsUrl, 'token': token, 'roomName': roomName};
   }
