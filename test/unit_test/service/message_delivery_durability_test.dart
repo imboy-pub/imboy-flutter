@@ -21,6 +21,7 @@ import 'package:imboy/service/channel_service.dart';
 import 'package:imboy/service/events/events.dart';
 import 'package:imboy/service/message.dart';
 import 'package:imboy/service/message_actions.dart';
+import 'package:imboy/service/message_offline.dart';
 import 'package:imboy/service/message_retry.dart';
 import 'package:imboy/service/message_s2c.dart';
 import 'package:imboy/service/sqlite.dart';
@@ -868,6 +869,12 @@ void main() {
           '${encode({'alg': 'none'})}.${encode({'exp': 4102444800, 'uid': 100})}.test',
     });
     addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+    // The 503 answers below make the channel-role refresh arm the S2C recovery
+    // timer. It must not outlive this test: once a later test has dropped its
+    // HttpClient registration, the timer fails there and the runner blames
+    // this test. Nothing in this file reads the offline cursors, so resetting
+    // them only cancels that timer.
+    addTearDown(MessageOfflineService.resetLocalCursors);
     final service = ChannelService.to;
     final interceptor = InterceptorsWrapper(
       onRequest: (options, handler) {
