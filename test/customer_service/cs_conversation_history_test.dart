@@ -140,6 +140,7 @@ class HintStream extends CsSeatEventsStream {
   @override
   void start({
     required void Function(CsSseEnvelope) onEvent,
+    Future<bool> Function(CsSseEnvelope envelope)? consumeEvent,
     void Function(Object)? onError,
   }) {
     callback = onEvent;

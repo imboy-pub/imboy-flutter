@@ -523,7 +523,10 @@ class CsSessionFlow {
     }
     final scope = _scope();
     final generation = ++_historyGeneration;
-    if (await _discoverHistory(scope) == CsHistoryMode.wal) {
+    // Only a WAL-capable flow pays the discovery hop; a canonical-only flow
+    // keeps dispatching its page request synchronously, as it always has.
+    if (_walCacheFactory != null &&
+        await _discoverHistory(scope) == CsHistoryMode.wal) {
       if (_same(scope)) await _consumeWal(scope);
       return;
     }
