@@ -60,6 +60,9 @@ const _tables = {
   'channel_inbox_preference',
   'device_sync_cursor',
   'enterprise_notice_inbox',
+  // PG30 WAL：频道角色水位（v44）与频道消息移除标记（v45）
+  'channel_role_revision',
+  'channel_message_removal',
   '_imboy_schema_meta',
 };
 
@@ -69,7 +72,7 @@ Future<List<Map<String, Object?>>> _objects(common.Database db) => db.rawQuery(
 );
 
 Future<void> _verifyProductionSchema(common.Database db) async {
-  expect(await db.getVersion(), 43);
+  expect(await db.getVersion(), 45);
   final objects = await _objects(db);
   final tables = {
     for (final row in objects)
@@ -103,20 +106,25 @@ Future<void> _verifyProductionSchema(common.Database db) async {
       'idx_attachment_upload_task_user_stage',
     ]),
   );
+  final triggers = {
+    for (final row in objects)
+      if (row['type'] == 'trigger') row['name'] as String,
+  };
   expect(
-    objects.where((row) => row['type'] == 'trigger'),
-    isEmpty,
+    triggers,
+    {'channel_message_removed_insert_guard'},
     reason:
-        'Fresh sqlite must not silently activate the unregistered v38 draft',
+        'Fresh sqlite must only carry the registered v45 removal guard, '
+        'never the unregistered v38 draft triggers',
   );
   final idColumn = (await db.rawQuery('PRAGMA table_info(msg_c2c)'))
       .singleWhere((row) => row['name'] == 'id');
   expect(idColumn['type'], 'TEXT');
-  expect(await SchemaContract.verifyInvariants(db, version: 43), isEmpty);
+  expect(await SchemaContract.verifyInvariants(db, version: 45), isEmpty);
   final meta = await ImboySchemaMeta.readAll(db);
-  expect(meta['schema_version'], '43');
+  expect(meta['schema_version'], '45');
   expect(meta['migration_state'], 'ok');
-  expect(meta['last_migration_id'], 'baseline_create_v43');
+  expect(meta['last_migration_id'], 'baseline_create_v45');
   expect(meta['schema_hash'], matches(RegExp(r'^[0-9a-f]{64}$')));
   expect(
     (await db.rawQuery('PRAGMA application_id')).single.values.single,

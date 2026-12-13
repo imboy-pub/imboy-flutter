@@ -3,7 +3,7 @@ import 'package:imboy/service/migration_manifest.dart';
 const channelMessageRemovalTable = 'channel_message_removal';
 const _guard = 'channel_message_removed_insert_guard';
 
-final kChannelMessageRemovalUpgradeV44 = MigrationEdge(
+final kChannelMessageRemovalUpgradeV45 = MigrationEdge(
   id: 'upgrade_v45_channel_message_removal',
   fromVersion: 44,
   toVersion: 45,
@@ -34,7 +34,7 @@ PRAGMA user_version = 45;
 ''',
 );
 
-final kChannelMessageRemovalDowngradeV44 = MigrationEdge(
+final kChannelMessageRemovalDowngradeV45 = MigrationEdge(
   id: 'downgrade_v45_channel_message_removal',
   fromVersion: 45,
   toVersion: 44,

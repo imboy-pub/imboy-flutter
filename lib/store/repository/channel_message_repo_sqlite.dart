@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:imboy/component/helper/func.dart' show iPrint;
-import 'package:imboy/service/migrations/channel_message_removal_v44.dart';
+import 'package:imboy/service/migrations/channel_message_removal_v45.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/store/model/channel_message_model.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';

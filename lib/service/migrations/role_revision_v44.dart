@@ -2,7 +2,7 @@ import 'package:imboy/service/migration_manifest.dart';
 
 const channelRoleRevisionTable = 'channel_role_revision';
 
-final kChannelRoleUpgradeV43 = MigrationEdge(
+final kChannelRoleUpgradeV44 = MigrationEdge(
   id: 'upgrade_v44_channel_role_revision',
   fromVersion: 43,
   toVersion: 44,
@@ -26,7 +26,7 @@ PRAGMA user_version = 44;
 ''',
 );
 
-final kChannelRoleDowngradeV43 = MigrationEdge(
+final kChannelRoleDowngradeV44 = MigrationEdge(
   id: 'downgrade_v44_channel_role_revision',
   fromVersion: 44,
   toVersion: 43,

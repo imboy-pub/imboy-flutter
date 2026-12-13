@@ -1,6 +1,6 @@
 import 'package:imboy/component/helper/func.dart' show iPrint;
 import 'package:imboy/service/sqlite.dart';
-import 'package:imboy/service/migrations/role_revision_v43.dart';
+import 'package:imboy/service/migrations/role_revision_v44.dart';
 import 'package:imboy/store/model/channel_model.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:imboy/store/model/channel_subscription_model.dart';

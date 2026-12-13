@@ -10,7 +10,7 @@ import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/service/websocket.dart';
 import 'package:imboy/service/channel_service.dart';
-import 'package:imboy/service/migrations/role_revision_v43.dart';
+import 'package:imboy/service/migrations/role_revision_v44.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'rtc_e2e_helpers.dart' show flowLog, pollUntil;

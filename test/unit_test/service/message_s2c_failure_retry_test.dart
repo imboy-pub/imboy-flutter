@@ -8,7 +8,7 @@ import 'package:imboy/service/events/events.dart';
 import 'package:imboy/service/embedded_schema_scripts.dart';
 import 'package:imboy/service/message_s2c.dart';
 import 'package:imboy/service/moment_feed_refresh.dart';
-import 'package:imboy/service/migrations/channel_message_removal_v44.dart';
+import 'package:imboy/service/migrations/channel_message_removal_v45.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -521,7 +521,7 @@ void main() {
 }
 
 Future<void> _installChannelRemovalMigration(Database db) async {
-  for (final sql in kChannelMessageRemovalUpgradeV44.sqlStatements) {
+  for (final sql in kChannelMessageRemovalUpgradeV45.sqlStatements) {
     await db.execute(sql);
   }
 }
