@@ -3309,6 +3309,343 @@
         "Actual group SFU connect, microphone publish and remote track assertions require two concurrent distinct synthetic members in one owned group."
       ]
     },
+    "integration_test/rtc/pg30_c2c_mutation_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "dependencies": [
+        "isolated-backend",
+        "isolated-accounts",
+        "business-writes",
+        "backend-ws"
+      ],
+      "required_env": [
+        "TEST_TOKEN",
+        "TEST_EXPECTED_UID"
+      ],
+      "basis": [
+        "PG30 real-device driver: one qualified Android device signed in to the isolated QA backend; the host driver flips backend/network state and the client-visible result is asserted through --dart-define inputs and log markers.",
+        "Business writes stay inside the isolated QA tenant; no peer device or LiveKit room is involved."
+      ]
+    },
+    "integration_test/rtc/pg30_c2c_replay_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "required_env": [],
+      "basis": [
+        "PG30 real-device offline driver: operates on rows already synced to the qualified Android device while the isolated backend is stopped; the client-visible result is asserted through --dart-define inputs and log markers.",
+        "No network peer or LiveKit room is involved; it runs after its online driver on the same device."
+      ]
+    },
+    "integration_test/rtc/pg30_c2g_batch_read_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "dependencies": [
+        "isolated-backend",
+        "isolated-accounts",
+        "business-writes",
+        "backend-ws"
+      ],
+      "required_env": [
+        "TEST_TOKEN",
+        "TEST_EXPECTED_UID"
+      ],
+      "basis": [
+        "PG30 real-device driver: one qualified Android device signed in to the isolated QA backend; the host driver flips backend/network state and the client-visible result is asserted through --dart-define inputs and log markers.",
+        "Business writes stay inside the isolated QA tenant; no peer device or LiveKit room is involved."
+      ]
+    },
+    "integration_test/rtc/pg30_channel_add_update_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "dependencies": [
+        "isolated-backend",
+        "isolated-accounts",
+        "business-writes",
+        "backend-ws"
+      ],
+      "required_env": [
+        "TEST_TOKEN",
+        "TEST_EXPECTED_UID"
+      ],
+      "basis": [
+        "PG30 real-device driver: one qualified Android device signed in to the isolated QA backend; the host driver flips backend/network state and the client-visible result is asserted through --dart-define inputs and log markers.",
+        "Business writes stay inside the isolated QA tenant; no peer device or LiveKit room is involved."
+      ]
+    },
+    "integration_test/rtc/pg30_channel_delete_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "required_env": [],
+      "basis": [
+        "PG30 real-device offline driver: operates on rows already synced to the qualified Android device while the isolated backend is stopped; the client-visible result is asserted through --dart-define inputs and log markers.",
+        "No network peer or LiveKit room is involved; it runs after its online driver on the same device."
+      ]
+    },
+    "integration_test/rtc/pg30_channel_publication_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "required_env": [],
+      "basis": [
+        "PG30 real-device offline driver: operates on rows already synced to the qualified Android device while the isolated backend is stopped; the client-visible result is asserted through --dart-define inputs and log markers.",
+        "No network peer or LiveKit room is involved; it runs after its online driver on the same device."
+      ]
+    },
+    "integration_test/rtc/pg30_channel_role_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "required_env": [],
+      "basis": [
+        "PG30 real-device offline driver: operates on rows already synced to the qualified Android device while the isolated backend is stopped; the client-visible result is asserted through --dart-define inputs and log markers.",
+        "No network peer or LiveKit room is involved; it runs after its online driver on the same device."
+      ]
+    },
+    "integration_test/rtc/pg30_friend_wal_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "dependencies": [
+        "isolated-backend",
+        "isolated-accounts",
+        "business-writes",
+        "backend-ws"
+      ],
+      "required_env": [
+        "TEST_TOKEN",
+        "TEST_EXPECTED_UID"
+      ],
+      "basis": [
+        "PG30 real-device driver: one qualified Android device signed in to the isolated QA backend; the host driver flips backend/network state and the client-visible result is asserted through --dart-define inputs and log markers.",
+        "Business writes stay inside the isolated QA tenant; no peer device or LiveKit room is involved."
+      ]
+    },
+    "integration_test/rtc/pg30_group_dissolve_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "dependencies": [
+        "isolated-backend",
+        "isolated-accounts",
+        "business-writes",
+        "backend-ws"
+      ],
+      "required_env": [
+        "TEST_TOKEN",
+        "TEST_EXPECTED_UID"
+      ],
+      "basis": [
+        "PG30 real-device driver: one qualified Android device signed in to the isolated QA backend; the host driver flips backend/network state and the client-visible result is asserted through --dart-define inputs and log markers.",
+        "Business writes stay inside the isolated QA tenant; no peer device or LiveKit room is involved."
+      ]
+    },
+    "integration_test/rtc/pg30_group_notice_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "required_env": [],
+      "basis": [
+        "PG30 real-device offline driver: operates on rows already synced to the qualified Android device while the isolated backend is stopped; the client-visible result is asserted through --dart-define inputs and log markers.",
+        "No network peer or LiveKit room is involved; it runs after its online driver on the same device."
+      ]
+    },
+    "integration_test/rtc/pg30_group_role_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "dependencies": [
+        "isolated-backend",
+        "isolated-accounts",
+        "business-writes",
+        "backend-ws"
+      ],
+      "required_env": [
+        "TEST_TOKEN",
+        "TEST_EXPECTED_UID"
+      ],
+      "basis": [
+        "PG30 real-device driver: one qualified Android device signed in to the isolated QA backend; the host driver flips backend/network state and the client-visible result is asserted through --dart-define inputs and log markers.",
+        "Business writes stay inside the isolated QA tenant; no peer device or LiveKit room is involved."
+      ]
+    },
+    "integration_test/rtc/pg30_moment_comment_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "dependencies": [
+        "isolated-backend",
+        "isolated-accounts",
+        "business-writes",
+        "backend-ws"
+      ],
+      "required_env": [
+        "TEST_TOKEN",
+        "TEST_EXPECTED_UID"
+      ],
+      "basis": [
+        "PG30 real-device driver: one qualified Android device signed in to the isolated QA backend; the host driver flips backend/network state and the client-visible result is asserted through --dart-define inputs and log markers.",
+        "Business writes stay inside the isolated QA tenant; no peer device or LiveKit room is involved."
+      ]
+    },
+    "integration_test/rtc/pg30_moment_feed_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "dependencies": [
+        "isolated-backend",
+        "isolated-accounts",
+        "business-writes",
+        "backend-ws"
+      ],
+      "required_env": [
+        "TEST_TOKEN",
+        "TEST_EXPECTED_UID"
+      ],
+      "basis": [
+        "PG30 real-device driver: one qualified Android device signed in to the isolated QA backend; the host driver flips backend/network state and the client-visible result is asserted through --dart-define inputs and log markers.",
+        "Business writes stay inside the isolated QA tenant; no peer device or LiveKit room is involved."
+      ]
+    },
+    "integration_test/rtc/pg30_moment_mention_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "required_env": [],
+      "basis": [
+        "PG30 real-device offline driver: operates on rows already synced to the qualified Android device while the isolated backend is stopped; the client-visible result is asserted through --dart-define inputs and log markers.",
+        "No network peer or LiveKit room is involved; it runs after its online driver on the same device."
+      ]
+    },
+    "integration_test/rtc/pg30_rtc_history_restore_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "required_env": [],
+      "basis": [
+        "PG30 real-device offline driver: operates on rows already synced to the qualified Android device while the isolated backend is stopped; the client-visible result is asserted through --dart-define inputs and log markers.",
+        "No network peer or LiveKit room is involved; it runs after its online driver on the same device.",
+        "Restores prior call-history rows only; it never joins a LiveKit room."
+      ]
+    },
+    "integration_test/rtc/pg30_schedule_notification_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "required_env": [],
+      "basis": [
+        "PG30 real-device offline driver: operates on rows already synced to the qualified Android device while the isolated backend is stopped; the client-visible result is asserted through --dart-define inputs and log markers.",
+        "No network peer or LiveKit room is involved; it runs after its online driver on the same device."
+      ]
+    },
+    "integration_test/rtc/pg30_transfer_native_test.dart": {
+      "suite": "device-single",
+      "runner": "flutter-device",
+      "platforms": [
+        "android"
+      ],
+      "products": [
+        "full-selected"
+      ],
+      "dependencies": [
+        "isolated-backend",
+        "isolated-accounts",
+        "business-writes",
+        "backend-ws"
+      ],
+      "required_env": [
+        "TEST_TOKEN",
+        "TEST_EXPECTED_UID"
+      ],
+      "basis": [
+        "PG30 real-device driver: one qualified Android device signed in to the isolated QA backend; the host driver flips backend/network state and the client-visible result is asserted through --dart-define inputs and log markers.",
+        "Business writes stay inside the isolated QA tenant; no peer device or LiveKit room is involved."
+      ]
+    },
     "integration_test/full_acceptance/billing/plan_list_device_test.dart": {
       "suite": "device-single",
       "runner": "flutter-device",

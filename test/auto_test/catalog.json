@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "generated_from": {
-    "app_head": "d23b95e7f2180686059204ce01fac63bdb5a6f82",
-    "backend_head": "NOT_A_GIT_REPO",
-    "integration_test_count": 213,
+    "app_head": "93210cabb7390b7acfc50c6f06db0773c9a1da7c",
+    "backend_head": "c991c4e3f7ae9d1cbd87c0d0310b2f2fae3a7730",
+    "integration_test_count": 231,
     "lib_page_count": 174,
     "module_page_count": 41,
     "route_page_component_count": 167,
@@ -991,6 +991,20 @@
       "id": "test:integration_test/customer_service/cs_workbench_e2e_test.dart",
       "target": "integration_test/customer_service/cs_workbench_e2e_test.dart",
       "target_sha256": "556d3559187009c5d098ca98026da695370a877c1a463f70bfe12cd5812e9d2c",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "customer_service"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/customer_service/pg30_cs_wal_native_test.dart",
+      "target": "integration_test/customer_service/pg30_cs_wal_native_test.dart",
+      "target_sha256": "0a3b0f1e957ff1f6b7f771b48724ba2e9b66f52916f5a174307b16c7ea07df2c",
       "sources": [],
       "dependencies": [],
       "risk": "device-readonly",
@@ -2355,7 +2369,7 @@
     {
       "id": "test:integration_test/rtc/c2c_call_matrix_a_side_test.dart",
       "target": "integration_test/rtc/c2c_call_matrix_a_side_test.dart",
-      "target_sha256": "feaf93fa6fb0b497be6ead540d8b3c745a1757a4761726e4b91c70f964fd2ead",
+      "target_sha256": "b284beea2ddda300b14ca3b05cb999e3f9ffec9d486b234f39da1d26fee2cc4c",
       "sources": [],
       "dependencies": [],
       "risk": "device-readonly",
@@ -2369,7 +2383,245 @@
     {
       "id": "test:integration_test/rtc/c2c_call_matrix_b_side_test.dart",
       "target": "integration_test/rtc/c2c_call_matrix_b_side_test.dart",
-      "target_sha256": "dbdab804118b09316dbb72068c382b44e6e25bb40420f91cd192362a9faa3582",
+      "target_sha256": "ec8b7d65aab44d2e7f46cd83e6c1b153d9e037ee81e7e531433333b36fec917e",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_c2c_mutation_native_test.dart",
+      "target": "integration_test/rtc/pg30_c2c_mutation_native_test.dart",
+      "target_sha256": "a58aa4cbc6d0a9d9b73f0673b182031a4cdadc21b43c1d09a5a658a43f6c2aab",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_c2c_replay_native_test.dart",
+      "target": "integration_test/rtc/pg30_c2c_replay_native_test.dart",
+      "target_sha256": "806e85e3ca961ac1e0c4a3bc88492d5fd2080083180564866880498fd735ede8",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_c2g_batch_read_native_test.dart",
+      "target": "integration_test/rtc/pg30_c2g_batch_read_native_test.dart",
+      "target_sha256": "09a0ca560737dd8febb7f1671ab6c0cef1626c9a427745a0b60a964b2eafb373",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_channel_add_update_native_test.dart",
+      "target": "integration_test/rtc/pg30_channel_add_update_native_test.dart",
+      "target_sha256": "bcdda99a6eb4887fd765512097ba88e2663046588dbc3386ab039386dc523ff9",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_channel_delete_native_test.dart",
+      "target": "integration_test/rtc/pg30_channel_delete_native_test.dart",
+      "target_sha256": "319ceed3128e4a42e8b8a9582ebf2762f2ef2e6cde0e9c13711fb95397936d37",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_channel_publication_native_test.dart",
+      "target": "integration_test/rtc/pg30_channel_publication_native_test.dart",
+      "target_sha256": "85c09af3ffff7ef4957e037beac1fc4bd376b06e40762d7ce9e1b5cd1af2e382",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_channel_role_native_test.dart",
+      "target": "integration_test/rtc/pg30_channel_role_native_test.dart",
+      "target_sha256": "03f82352a12fbfaa9276ee2de1e6f3db0a4b540b22e12c52ab86300331d99e23",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_friend_wal_native_test.dart",
+      "target": "integration_test/rtc/pg30_friend_wal_native_test.dart",
+      "target_sha256": "6c007579c920f6ed9120c170b280765d1067ed18e681d4d4df12603e0d83cacd",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_group_dissolve_native_test.dart",
+      "target": "integration_test/rtc/pg30_group_dissolve_native_test.dart",
+      "target_sha256": "60acffceb3d744cff09233dcf1e9733b0ed3d23e2fe98536cce87e824b7ee699",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_group_notice_native_test.dart",
+      "target": "integration_test/rtc/pg30_group_notice_native_test.dart",
+      "target_sha256": "98b3a43a5b5ab8b72acbeb3925a46beb2a6ac4d895ee28f1a59956911a206741",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_group_role_native_test.dart",
+      "target": "integration_test/rtc/pg30_group_role_native_test.dart",
+      "target_sha256": "0a02d5d8677ab5ccdd701afb63f572381a3096b70760199a939d253eebaf90b7",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_moment_comment_native_test.dart",
+      "target": "integration_test/rtc/pg30_moment_comment_native_test.dart",
+      "target_sha256": "9fabfc0597dc394764585e86bbcb567868b2b8662ae06eb412ebd5d20c502f73",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_moment_feed_native_test.dart",
+      "target": "integration_test/rtc/pg30_moment_feed_native_test.dart",
+      "target_sha256": "7a6c19aba1ce3cd47a0cf441d44df2f66e99dc26c8f7f3f46c776f30bb49b31e",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_moment_mention_native_test.dart",
+      "target": "integration_test/rtc/pg30_moment_mention_native_test.dart",
+      "target_sha256": "049c32309971c99b094edebcbc0809914a895c53831a55665d740ab00d54eb27",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_rtc_history_restore_test.dart",
+      "target": "integration_test/rtc/pg30_rtc_history_restore_test.dart",
+      "target_sha256": "c4acf0f2e98c7a8c0cc507d88ef575bac7dce04dcaf46003585a34f885e1a580",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_schedule_notification_native_test.dart",
+      "target": "integration_test/rtc/pg30_schedule_notification_native_test.dart",
+      "target_sha256": "e8250aef58c5f36a010eb8a0dbd9f0f7555c2b835f051fb0c533e41990bd09ef",
+      "sources": [],
+      "dependencies": [],
+      "risk": "device-readonly",
+      "requirements": [],
+      "tags": [
+        "rtc"
+      ],
+      "enabled": false,
+      "oracle_hint": true
+    },
+    {
+      "id": "test:integration_test/rtc/pg30_transfer_native_test.dart",
+      "target": "integration_test/rtc/pg30_transfer_native_test.dart",
+      "target_sha256": "9aa4ff6c9e1aa197e7bbc658a5a3f6bfd00f5db170ee6f0252af524e77810447",
       "sources": [],
       "dependencies": [],
       "risk": "device-readonly",
@@ -2397,7 +2649,7 @@
     {
       "id": "test:integration_test/rtc/rtc_negative_matrix_test.dart",
       "target": "integration_test/rtc/rtc_negative_matrix_test.dart",
-      "target_sha256": "fcdb01466a1178a2fede5b1b39efad3372567306cf16f8f00f84d4e41fd10caf",
+      "target_sha256": "cb591d09e4659588d26c43c383dbdb39d3c5cc40edd083bdf7e12aa356645e3f",
       "sources": [],
       "dependencies": [],
       "risk": "device-readonly",
@@ -2411,7 +2663,7 @@
     {
       "id": "test:integration_test/rtc/rtc_relay_realdevice_test.dart",
       "target": "integration_test/rtc/rtc_relay_realdevice_test.dart",
-      "target_sha256": "1a769a3393b60c910bb83c50a0c2a4ea20e931ca41ae8bd9b21323dc4da0a45d",
+      "target_sha256": "a404d85eac340d801940538798033af932b3687349f29b0a877e228fd9060ddb",
       "sources": [],
       "dependencies": [],
       "risk": "device-readonly",
