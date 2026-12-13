@@ -6,38 +6,12 @@ import 'dart:js_interop_unsafe';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/service/browser_notification_web.dart';
-import 'package:web/web.dart' as web;
 
+// Only the deterministic case runs here: the PR runner blocks any skipped
+// test, so an opt-in real-browser permission probe cannot live in this file.
+// Real-browser schedule evidence comes from the PG30 schedule notification
+// device driver under integration_test/rtc/.
 void main() {
-  test(
-    'real browser reports schedule presentation',
-    () async {
-      final deadline = DateTime.now().add(const Duration(seconds: 35));
-      while (web.Notification.permission != 'granted' &&
-          DateTime.now().isBefore(deadline)) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      }
-      expect(
-        web.Notification.permission,
-        'granted',
-        reason: 'test origin ${web.window.location.origin}',
-      );
-      const group = 'pg30-real-browser-schedule';
-      addTearDown(() => closeBrowserNotifications(group));
-      for (var attempt = 0; attempt < 2; attempt++) {
-        await showBrowserNotification(
-          title: 'PG30 synthetic schedule',
-          body: 'PG30 local browser presentation probe',
-          group: group,
-          id: 'stable-retry',
-          requireCurrent: () {},
-        );
-      }
-    },
-    timeout: const Timeout(Duration(seconds: 50)),
-    skip: !const bool.fromEnvironment('PG30_REAL_BROWSER_NOTIFICATIONS'),
-  );
-
   test(
     'browser presentation controls confirmation and scoped cleanup',
     () async {
