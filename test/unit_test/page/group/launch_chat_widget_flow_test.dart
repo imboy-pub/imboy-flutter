@@ -58,7 +58,7 @@ class SpyLaunchChatNotifier extends LaunchChatNotifier {
   LaunchChatState build() => const LaunchChatState();
 
   @override
-  Future<GroupModel?> groupAdd(items) async {
+  Future<GroupModel?> groupAdd(items, {String? title}) async {
     groupAddCalls++;
     lastMemberIds = items.map((e) => e.peerId).toList();
     if (gate != null) return gate!.future;
@@ -254,6 +254,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '个人测试群');
     await tester.tap(find.text(t.common.buttonAccomplish).last);
+    // Let the dialog finish its exit transition. The loading overlay shown by
+    // the submit keeps animating, so pumpAndSettle cannot be used here.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
 
     expect(spy.groupAddCalls, 1, reason: '首次点击应提交一次');

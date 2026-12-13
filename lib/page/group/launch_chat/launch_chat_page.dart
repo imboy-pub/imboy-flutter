@@ -185,24 +185,10 @@ class _LaunchChatPageState extends ConsumerState<LaunchChatPage> {
   }
 
   Future<String?> _promptGroupTitle() async {
-    final controller = TextEditingController();
     final value = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(t.organization.manage.createGroup),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 200,
-          decoration: InputDecoration(hintText: t.organization.manage.groupNameHint),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(t.common.buttonCancel)),
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(controller.text.trim()), child: Text(t.common.buttonAccomplish)),
-        ],
-      ),
+      builder: (context) => const _GroupTitleDialog(),
     );
-    controller.dispose();
     return value?.trim();
   }
 
@@ -657,4 +643,46 @@ class _QuickEntryTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 建群名称输入框。控制器随对话框路由一起销毁：路由 pop 后的退场动画期间
+/// 输入框仍在重建，提前 dispose 会触发 "used after being disposed"。
+class _GroupTitleDialog extends StatefulWidget {
+  const _GroupTitleDialog();
+
+  @override
+  State<_GroupTitleDialog> createState() => _GroupTitleDialogState();
+}
+
+class _GroupTitleDialogState extends State<_GroupTitleDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(t.organization.manage.createGroup),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      maxLength: 200,
+      decoration: InputDecoration(
+        hintText: t.organization.manage.groupNameHint,
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: Text(t.common.buttonCancel),
+      ),
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+        child: Text(t.common.buttonAccomplish),
+      ),
+    ],
+  );
 }
