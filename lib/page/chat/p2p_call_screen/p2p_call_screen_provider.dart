@@ -389,13 +389,12 @@ class P2pCallScreenNotifier extends _$P2pCallScreenNotifier {
   /// 失败返回 false（不抛出），由页面走 failed 收尾。
   Future<bool> connect({required String peerId}) async {
     final current = session;
-    if (current == null ||
-        current.peerId != peerId ||
-        !_active ||
-        _connecting) {
+    if (current == null || current.peerId != peerId || !_active) {
       return false;
     }
-    if (_room != null) return true;
+    // A repeat trigger while connecting or already in the room is a success:
+    // the page tears the call down on false, so it must never mean "in flight".
+    if (_room != null || _connecting) return true;
     _connecting = true;
     try {
       // 先停掉房外预览轨：Room 建立后由 setCameraEnabled 重新采集，
