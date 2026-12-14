@@ -31,6 +31,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/config/const.dart';
 import 'package:imboy/config/env.dart';
 import 'package:imboy/config/init.dart' show currentEnv;
+import 'package:imboy/service/events/events.dart' show AppEventBus;
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/service/websocket.dart';
 import 'package:imboy/service/websocket_events.dart';
@@ -389,13 +390,13 @@ void main() {
       messageId: 'idempotency-ack-1',
       dispatchClaimed: true,
     );
-    svc.handleSendRequestForTest(event);
+    AppEventBus.fire(event);
     await pumpEventQueue();
     expect(channel.sinkState.sent, hasLength(1));
 
     // 敏感性对照：同一事件故意重复派发 4 次 → 4 帧副作用（计数器有效）。
     for (var i = 0; i < 4; i++) {
-      svc.handleSendRequestForTest(event);
+      AppEventBus.fire(event);
     }
     await pumpEventQueue();
     expect(channel.sinkState.sent, hasLength(5));
