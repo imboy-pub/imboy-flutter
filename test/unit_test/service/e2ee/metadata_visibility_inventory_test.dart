@@ -344,7 +344,7 @@ void main() {
   // 5. Olm/Megolm protocol_metadata 外露键（源码合同）
   // ─────────────────────────────────────────────────────────────────────
 
-  test('Olm protocol_metadata 键集合 == 白名单（7 键）', () {
+  test('Olm protocol_metadata 键集合 == 白名单（8 键）', () {
     final source = readLib('service/e2ee/olm_protocol.dart');
     final keys = mapLiteralKeys(
       source,
@@ -360,11 +360,16 @@ void main() {
         'peer_device_id',
         'message_type',
         'session_id',
+        // 条件键：组织密钥域 id，域为空时不写入（olm_protocol.dart 同址 if 守卫）
+        'session_scope',
       },
       reason:
           'Olm 信封的 protocol_metadata 以明文随帧传输：含 peer_uid/'
-          'peer_device_id（身份与设备关联）与 session_id（会话连续性）。'
-          '变更需同步 privacy-profile.md §会话标识',
+          'peer_device_id（身份与设备关联）与 session_id（会话连续性）；'
+          'session_scope 是组织密钥域 id（不透明的域标识，服务端本就持有该'
+          '组织绑定），接收端在解密前据此选域定位 Olm 存储，域为空时不写入。'
+          '原 privacy-profile.md 已移出产品源码仓（236b8e354）；变更本清单须'
+          '在设计说明与本守护的 reason 里同步说明每个键的含义',
     );
   });
 
