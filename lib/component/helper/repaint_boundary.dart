@@ -10,6 +10,8 @@ import 'dart:ui';
 import 'package:imboy/component/ui/app_loading.dart';
 import 'package:imboy/i18n/strings.g.dart';
 
+import 'browser_image_save.dart';
+
 import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -71,6 +73,18 @@ class RepaintBoundaryHelper {
     if (img == null) {
       AppLoading.showError(t.common.saveFailedRetry);
       return {"isSuccess": false, "errorMessage": t.common.saveFailedRetry};
+    }
+
+    if (kIsWeb) {
+      final fileName = name.toLowerCase().endsWith('.png') ? name : '$name.png';
+      try {
+        await saveImageBytesToBrowser(img, fileName);
+        return {"isSuccess": true, "filePath": fileName};
+      } on Object catch (e) {
+        if (kDebugMode) debugPrint("savePhoto web error: ${e.runtimeType}");
+        AppLoading.showError(t.common.saveFailedRetry);
+        return {"isSuccess": false, "errorMessage": t.common.saveFailedRetry};
+      }
     }
 
     try {

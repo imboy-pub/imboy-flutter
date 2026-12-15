@@ -1,11 +1,10 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
-import 'package:ic_storage_space/ic_storage_space.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/config/init.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+import 'storage_space_platform.dart';
 
 part 'storage_space_provider.g.dart';
 
@@ -69,17 +68,7 @@ class StorageSpaceNotifier extends _$StorageSpaceNotifier {
   Future<void> initData() async {
     state = state.copyWith(isLoading: true);
     try {
-      final freeDiskSpace = await IcStorageSpace.getFreeDiskSpaceInBytes;
-      final totalDiskSpace = await IcStorageSpace.getTotalDiskSpaceInBytes;
-      final usedDiskSpace = await IcStorageSpace.getUsedDiskSpaceInBytes;
-
-      state = state.copyWith(
-        freeDiskSpace: freeDiskSpace,
-        totalDiskSpace: totalDiskSpace,
-        usedDiskSpace: usedDiskSpace,
-      );
-
-      await storageStats();
+      await _refreshSnapshot();
 
       if (kDebugMode) {
         final path = await SqliteService.to.dbPath();
@@ -96,7 +85,7 @@ class StorageSpaceNotifier extends _$StorageSpaceNotifier {
     if (state.isLoading) return false;
     state = state.copyWith(isLoading: true);
     try {
-      bool res = await IcStorageSpace.clearAllCache();
+      bool res = await clearStoragePlatformCache();
       if (res) {
         try {
           await cacheManager.emptyCache();
@@ -106,15 +95,7 @@ class StorageSpaceNotifier extends _$StorageSpaceNotifier {
         }
         // 清理后磁盘空间也变了，需重新拉取 free/total/used，
         // 否则页面剩余空间停留在 initData 时的陈旧值。
-        final freeDiskSpace = await IcStorageSpace.getFreeDiskSpaceInBytes;
-        final totalDiskSpace = await IcStorageSpace.getTotalDiskSpaceInBytes;
-        final usedDiskSpace = await IcStorageSpace.getUsedDiskSpaceInBytes;
-        state = state.copyWith(
-          freeDiskSpace: freeDiskSpace,
-          totalDiskSpace: totalDiskSpace,
-          usedDiskSpace: usedDiskSpace,
-        );
-        await storageStats();
+        await _refreshSnapshot();
       }
       return res;
     } finally {
@@ -122,39 +103,18 @@ class StorageSpaceNotifier extends _$StorageSpaceNotifier {
     }
   }
 
-  /// 获取存储统计信息
-  Future<void> storageStats() async {
-    Map<dynamic, dynamic> stats = await IcStorageSpace.storageStats;
-    if (kDebugMode) iPrint("StorageSpaceProvider storageStats loaded");
-
-    final appBytes = stats['appBytes'] ?? 0;
-    final cacheBytes = stats['cacheBytes'] ?? 0;
-    var dataBytes = stats['dataBytes'] ?? 0;
-
-    if (Platform.isAndroid) {
-      dataBytes = dataBytes - cacheBytes;
-    }
-
-    final appAllBytes = appBytes + cacheBytes + dataBytes;
-
+  /// 获取存储统计信息（原生走磁盘统计；Web 走浏览器 StorageManager 配额）。
+  Future<void> _refreshSnapshot() async {
+    final snapshot = await readStorageSpaceSnapshot();
     state = state.copyWith(
-      appBytes: appBytes as int?,
-      cacheBytes: cacheBytes as int?,
-      dataBytes: dataBytes as int?,
-      appAllBytes: appAllBytes as int?,
+      totalDiskSpace: snapshot.totalDiskSpace,
+      freeDiskSpace: snapshot.freeDiskSpace,
+      usedDiskSpace: snapshot.usedDiskSpace,
+      appBytes: snapshot.appBytes,
+      cacheBytes: snapshot.cacheBytes,
+      dataBytes: snapshot.dataBytes,
+      appAllBytes: snapshot.appAllBytes,
     );
-  }
-
-  /// 获取路径列表（调试用）
-  Future<void> pathList() async {
-    String home = await IcStorageSpace.homeDirectory();
-    List<Object?> items2 = await IcStorageSpace.pathList(home);
-    if (kDebugMode) iPrint("StorageSpaceProvider pathList loaded");
-    int? size = await IcStorageSpace.pathBytes(home);
-    if (kDebugMode) {
-      iPrint(
-        "StorageSpaceProvider pathList size: ${formatBytes(size ?? 0, num: 1000)} ; len ${items2.length} ",
-      );
-    }
+    if (kDebugMode) iPrint("StorageSpaceProvider storageStats loaded");
   }
 }

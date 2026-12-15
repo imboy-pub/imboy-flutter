@@ -119,6 +119,26 @@ void main() {
     }
   });
 
+  test(
+    'Web feedback and appeal routes use private method-specific aliases',
+    () {
+      for (final (method, path, wrongMethod) in [
+        ('GET', '/api/v1/feedback/page', 'POST'),
+        ('POST', '/api/v1/feedback/add', 'GET'),
+        ('POST', '/api/v1/feedback/remove', 'GET'),
+        ('GET', '/api/v1/feedback/page_reply', 'POST'),
+        ('GET', '/api/v1/appeal/actions', 'POST'),
+        ('GET', '/api/v1/appeal/my', 'POST'),
+        ('POST', '/api/v1/appeal/create', 'GET'),
+      ]) {
+        final alias = path.replaceFirst('/api/v1/', '/api/v1/web/');
+        expect(map(method, path).path, alias);
+        expect(webHumanPublicPaths, isNot(contains(alias)));
+        expect(() => map(wrongMethod, path), throwsFormatException);
+      }
+    },
+  );
+
   test('self region selection is a private loopback-only exact Web POST', () {
     final local = Uri.parse('http://127.0.0.1:9814');
     final route = Uri.parse(webSelfRegionSelectionPath);
