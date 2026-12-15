@@ -96,6 +96,13 @@ class _EmptyDirectoryApi extends WorkspaceApi {
   final allGroupWorkspaces = <EntityId>[];
   final channelWorkspaces = <EntityId>[];
   final memberWorkspaces = <EntityId>[];
+  final detailWorkspaces = <EntityId>[];
+
+  @override
+  Future<WorkspaceModel> detail(EntityId workspaceId) async {
+    detailWorkspaces.add(workspaceId);
+    return WorkspaceModel.fromJson({'id': workspaceId});
+  }
 
   // 合成另一个工作区群：当前用户未加入，不应出现在成员群目录。
   final otherWorkspaceGroups = <GroupModel>[
@@ -234,6 +241,7 @@ void main() {
           .workspaceId,
       '100',
     );
+    expect(api.detailWorkspaces, ['100']);
     expect(api.memberWorkspaces, ['100']);
     expect(api.groupWorkspaces, ['100']);
     expect(api.allGroupWorkspaces, isEmpty);
