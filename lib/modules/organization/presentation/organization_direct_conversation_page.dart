@@ -9,11 +9,13 @@ import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_chat_core/flutter_chat_core.dart' show Message;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_message_item.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_read_state.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_api.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_cache.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_message_service.dart';
@@ -71,6 +73,7 @@ class _OrganizationDirectConversationPageState
   String? _error;
   final Set<String> _markedReadIds = <String>{};
   bool _markingRead = false;
+  bool _markReadQueued = false;
 
   bool _searchActive = false;
   bool _searching = false;
@@ -103,7 +106,7 @@ class _OrganizationDirectConversationPageState
           final data = event.data;
           if (data is Map &&
               '${data['conversation_id']}' == widget.conversationId) {
-            unawaited(_loadLocal());
+            unawaited(_onLocalSaved());
           }
           return;
         }
@@ -150,16 +153,27 @@ class _OrganizationDirectConversationPageState
     await _markVisibleRead();
   }
 
+  /// A row saved by the realtime path is on screen at once: reload the local
+  /// rows and mark it read instead of waiting for the next history refresh.
+  Future<void> _onLocalSaved() async {
+    await _loadLocal();
+    await _markVisibleRead();
+  }
+
   Future<void> _markVisibleRead() async {
-    if (_markingRead || !mounted) return;
-    final uid = _uid;
-    if (uid.isEmpty) return;
-    final pending = <String>[];
-    for (final row in _history) {
-      if (row.msgId.isEmpty || row.to != uid) continue;
-      if (_markedReadIds.contains(row.msgId)) continue;
-      pending.add(row.msgId);
+    if (!mounted) return;
+    // A row that lands while a batch is in flight is picked up by the rerun.
+    if (_markingRead) {
+      _markReadQueued = true;
+      return;
     }
+    final uid = _uid;
+    final pending = pendingOrganizationDirectReadIds(
+      uid: uid,
+      history: _history,
+      local: _local,
+      markedReadIds: _markedReadIds,
+    );
     if (pending.isEmpty) return;
     _markingRead = true;
     try {
@@ -187,6 +201,10 @@ class _OrganizationDirectConversationPageState
       // state is never touched by organization direct failures.
     } finally {
       _markingRead = false;
+      if (_markReadQueued && mounted) {
+        _markReadQueued = false;
+        unawaited(_markVisibleRead());
+      }
     }
   }
 
@@ -643,13 +661,13 @@ class _OrganizationDirectConversationPageState
     if (_loading && _history.isEmpty && _local.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
-    final items = <_MessageItem>[];
+    final items = <OrganizationDirectMessageItem>[];
     final historyIds = <String>{};
     for (final row in _history) {
       historyIds.add(row.msgId);
       final local = _localText[row.msgId];
       items.add(
-        _MessageItem(
+        OrganizationDirectMessageItem(
           id: row.msgId,
           mine: row.from == _uid,
           createdAt: row.createdAt,
@@ -661,7 +679,7 @@ class _OrganizationDirectConversationPageState
     for (final row in _local) {
       if (historyIds.contains(row.id)) continue;
       items.add(
-        _MessageItem(
+        OrganizationDirectMessageItem(
           id: row.id,
           mine: row.isAuthor == 1,
           createdAt: row.createdAt,
@@ -770,22 +788,4 @@ class _OrganizationDirectConversationPageState
       ),
     );
   }
-}
-
-class _MessageItem {
-  const _MessageItem({
-    required this.id,
-    required this.mine,
-    required this.createdAt,
-    required this.text,
-    this.failed = false,
-    this.pending,
-  });
-
-  final String id;
-  final bool mine;
-  final int createdAt;
-  final String text;
-  final bool failed;
-  final MessageModel? pending;
 }

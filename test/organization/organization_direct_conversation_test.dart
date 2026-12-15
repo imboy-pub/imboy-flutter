@@ -11,11 +11,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_read_state.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_api.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_cache.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_message_service.dart';
 import 'package:imboy/page/chat/chat/attachment_handler.dart';
 import 'package:imboy/service/storage.dart';
+import 'package:imboy/store/model/message_model.dart';
 
 const String _orgId = '7266418340025468930';
 const String _peerId = '7266418340025468931';
@@ -509,6 +511,86 @@ void main() {
       expect(decoded.text, 'hello org');
       expect(decoded.encrypted, isFalse);
       expect(decoded.failed, isFalse);
+    });
+  });
+
+  group('read state', () {
+    const uid = '7266418340025468932';
+
+    MessageModel localRow(String id, Object to, {int isAuthor = 0}) =>
+        MessageModel(
+          id,
+          autoId: 0,
+          type: 'C2C',
+          status: 2,
+          fromId: _peerId,
+          toId: to,
+          payload: const {'text': 'hi'},
+          isAuthor: isAuthor,
+          conversationUk3: '$_orgId:$_convId',
+        );
+
+    test('a realtime inbound row that only exists locally is pending', () {
+      // Regression (T22 device window step 4): a message that arrived while the
+      // page was open was never marked read until the page was reopened.
+      final pending = pendingOrganizationDirectReadIds(
+        uid: uid,
+        history: const [],
+        local: [localRow('m-rt-1', uid)],
+        markedReadIds: const {},
+      );
+      expect(pending, ['m-rt-1']);
+    });
+
+    test('history and local rows are merged without duplicates', () {
+      final pending = pendingOrganizationDirectReadIds(
+        uid: uid,
+        history: const [
+          OrganizationDirectHistoryMessage(
+            msgId: 'm-rt-1',
+            conversationId: _convId,
+            to: uid,
+          ),
+          OrganizationDirectHistoryMessage(
+            msgId: 'm-hist-2',
+            conversationId: _convId,
+            to: uid,
+          ),
+        ],
+        local: [localRow('m-rt-1', uid), localRow('m-rt-3', uid)],
+        markedReadIds: const {'m-hist-2'},
+      );
+      expect(pending, ['m-rt-1', 'm-rt-3']);
+    });
+
+    test('own rows, other recipients and unknown ids are never marked', () {
+      final pending = pendingOrganizationDirectReadIds(
+        uid: uid,
+        history: const [
+          OrganizationDirectHistoryMessage(
+            msgId: 'mine',
+            conversationId: _convId,
+            to: _peerId,
+          ),
+          OrganizationDirectHistoryMessage(
+            msgId: '',
+            conversationId: _convId,
+            to: uid,
+          ),
+        ],
+        local: [localRow('own-echo', _peerId, isAuthor: 1), localRow('', uid)],
+        markedReadIds: const {},
+      );
+      expect(pending, isEmpty);
+      expect(
+        pendingOrganizationDirectReadIds(
+          uid: '',
+          history: const [],
+          local: [localRow('m-rt-1', uid)],
+          markedReadIds: const {},
+        ),
+        isEmpty,
+      );
     });
   });
 }
