@@ -167,7 +167,7 @@ void main() {
   group('意见反馈', () {
     final api = FeedbackApi();
     mustThrowOnFailure('page', () => api.page());
-    mustThrowOnFailure('pageReply', () => api.pageReply(1));
+    mustThrowOnFailure('pageReply', () => api.pageReply('1'));
   });
 
   // service 层是第二道吞噬点：API 抛了，service 里一句 `return null` 就能

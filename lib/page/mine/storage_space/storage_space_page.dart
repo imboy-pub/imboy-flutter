@@ -13,6 +13,7 @@ import 'package:imboy/theme/default/app_spacing.dart';
 import 'package:imboy/theme/default/font_types.dart';
 
 import 'storage_space_provider.dart';
+import 'storage_space_snapshot.dart';
 
 import 'package:imboy/modules/attachments/personal_attachments_page.dart';
 
@@ -150,7 +151,12 @@ class _StorageSpacePageState extends ConsumerState<StorageSpacePage> {
               final appBytes = state.appAllBytes;
 
               final usedRatio = totalSpace > 0 ? usedSpace / totalSpace : 0.0;
-              final appRatio = usedSpace > 0
+              final isQuota = state.kind == StorageSpaceKind.browserQuota;
+              // 配额语义下 used 即本站占用，没有原生端“系统/其他”橙色段；
+              // 原生的蓝段占比逻辑保持不动。
+              final appRatio = isQuota
+                  ? 1.0
+                  : usedSpace > 0
                   ? (appBytes / usedSpace).clamp(0.01, 1.0)
                   : 0.01;
               double freeWidth = totalSpace > 0
@@ -162,37 +168,45 @@ class _StorageSpacePageState extends ConsumerState<StorageSpacePage> {
                 child: SizedBox(
                   width: totalWidth,
                   height: 12,
-                  child: Stack(
-                    children: [
-                      SizedBox(
-                        height: 12,
-                        width: totalWidth * usedRatio,
-                        child: LinearProgressIndicator(
-                          value: appRatio,
-                          backgroundColor: AppColors.iosOrange.withValues(
-                            alpha: 0.5,
-                          ),
+                  child: isQuota
+                      ? LinearProgressIndicator(
+                          value: usedRatio.clamp(0.0, 1.0),
+                          backgroundColor: AppColors.iosGray5,
                           valueColor: const AlwaysStoppedAnimation<Color>(
                             AppColors.primary,
                           ),
-                        ),
-                      ),
-                      Positioned(
-                        right: 0,
-                        child: SizedBox(
-                          height: 12,
-                          width: freeWidth,
-                          child: LinearProgressIndicator(
-                            value: 1,
-                            backgroundColor: AppColors.iosGray5,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              AppColors.iosGray5,
+                        )
+                      : Stack(
+                          children: [
+                            SizedBox(
+                              height: 12,
+                              width: totalWidth * usedRatio,
+                              child: LinearProgressIndicator(
+                                value: appRatio,
+                                backgroundColor: AppColors.iosOrange.withValues(
+                                  alpha: 0.5,
+                                ),
+                                valueColor: const AlwaysStoppedAnimation<Color>(
+                                  AppColors.primary,
+                                ),
+                              ),
                             ),
-                          ),
+                            Positioned(
+                              right: 0,
+                              child: SizedBox(
+                                height: 12,
+                                width: freeWidth,
+                                child: LinearProgressIndicator(
+                                  value: 1,
+                                  backgroundColor: AppColors.iosGray5,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    AppColors.iosGray5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
                 ),
               );
             },
@@ -207,16 +221,24 @@ class _StorageSpacePageState extends ConsumerState<StorageSpacePage> {
                 AppColors.primary,
                 '$appName: ${formatBytes(state.appAllBytes, num: 1000)}',
               ),
-              _buildLegendItem(
-                context,
-                AppColors.iosOrange,
-                '${t.account.deviceUsedSpace}: ${formatBytes(state.usedDiskSpace, num: 1000)}',
-              ),
-              _buildLegendItem(
-                context,
-                AppColors.iosGray,
-                '${t.account.deviceAvailableSpace}: ${formatBytes(state.freeDiskSpace, num: 1000)}',
-              ),
+              if (state.kind == StorageSpaceKind.browserQuota)
+                _buildLegendItem(
+                  context,
+                  AppColors.iosGray,
+                  '${t.account.siteQuotaRemaining}: ${formatBytes(state.freeDiskSpace, num: 1000)}',
+                )
+              else ...[
+                _buildLegendItem(
+                  context,
+                  AppColors.iosOrange,
+                  '${t.account.deviceUsedSpace}: ${formatBytes(state.usedDiskSpace, num: 1000)}',
+                ),
+                _buildLegendItem(
+                  context,
+                  AppColors.iosGray,
+                  '${t.account.deviceAvailableSpace}: ${formatBytes(state.freeDiskSpace, num: 1000)}',
+                ),
+              ],
             ],
           ),
         ],
@@ -283,13 +305,21 @@ class _StorageSpacePageState extends ConsumerState<StorageSpacePage> {
           ),
           const SizedBox(height: AppSpacing.tiny),
           Text(
-            t.common.tipDeviceSpace(
-              param1: state.totalDiskSpace > 0
-                  ? ((state.appAllBytes / state.totalDiskSpace) * 100)
-                        .toStringAsFixed(1)
-                  : '0',
-              param2: formatBytes(state.totalDiskSpace, num: 1000),
-            ),
+            state.kind == StorageSpaceKind.browserQuota
+                ? t.common.tipSiteQuota(
+                    param1: state.totalDiskSpace > 0
+                        ? ((state.appAllBytes / state.totalDiskSpace) * 100)
+                              .toStringAsFixed(1)
+                        : '0',
+                    param2: formatBytes(state.totalDiskSpace, num: 1000),
+                  )
+                : t.common.tipDeviceSpace(
+                    param1: state.totalDiskSpace > 0
+                        ? ((state.appAllBytes / state.totalDiskSpace) * 100)
+                              .toStringAsFixed(1)
+                        : '0',
+                    param2: formatBytes(state.totalDiskSpace, num: 1000),
+                  ),
             style: context.textStyle(
               FontSizeType.footnote,
               color: AppColors.iosGray,
@@ -305,6 +335,12 @@ class _StorageSpacePageState extends ConsumerState<StorageSpacePage> {
     StorageSpaceState state,
     Translations t,
   ) {
+    // Web 配额语义：浏览器不提供 app/cache/data 的可信拆分，也不存在
+    // APK/原生库；只保留与清理按钮语义一致的缓存操作卡，避免伪造 0 B
+    // 或把总用量重复标成“应用大小”。
+    if (state.kind == StorageSpaceKind.browserQuota) {
+      return _buildQuotaCacheActionCard(context, state, t);
+    }
     return Column(
       children: [
         _buildStorageCard(
@@ -351,6 +387,82 @@ class _StorageSpacePageState extends ConsumerState<StorageSpacePage> {
           iconColor: AppColors.iosGreen,
         ),
       ],
+    );
+  }
+
+  /// Web 端缓存清理卡：不展示未经浏览器证实的容量数字。
+  Widget _buildQuotaCacheActionCard(
+    BuildContext context,
+    StorageSpaceState state,
+    Translations t,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.regular),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: AppRadius.borderRadiusCell,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppColors.iosOrange,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  CupertinoIcons.arrow_clockwise,
+                  color: AppColors.onPrimary,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.medium),
+              Expanded(
+                child: Text(
+                  appName + t.main.cache,
+                  style: context.textStyle(
+                    FontSizeType.body,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.regular),
+          Text(
+            t.common.cacheTips,
+            style: context.textStyle(
+              FontSizeType.footnote,
+              color: AppColors.iosGray,
+            ),
+          ),
+          AppSpacing.verticalMedium,
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: CupertinoButton(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.regular,
+                vertical: AppSpacing.tiny,
+              ),
+              color: AppColors.getIosBlue(Theme.of(context).brightness),
+              borderRadius: BorderRadius.circular(20),
+              onPressed: state.isLoading ? null : _confirmClearCache,
+              child: Text(
+                t.attachmentManager.cacheAction,
+                style: context.textStyle(
+                  FontSizeType.footnote,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.onPrimary,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

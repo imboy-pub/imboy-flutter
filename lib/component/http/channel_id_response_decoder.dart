@@ -32,6 +32,8 @@ enum ChannelResponseShape {
   momentFeed,
   momentDetail,
   login,
+  feedbackPage,
+  feedbackReply,
 }
 
 /// Opt-in Dio response decoder. Set it on a JSON request for the matching
@@ -242,6 +244,18 @@ class _Scanner {
                 )
           : shape == ChannelResponseShape.login
           ? ['uid', 'user_id'].any((key) => _matches(path, ['payload', key]))
+          : shape == ChannelResponseShape.feedbackPage
+          ? [
+              'feedback_id',
+              'id',
+            ].any((key) => _matches(path, ['payload', 'list', '*', key]))
+          : shape == ChannelResponseShape.feedbackReply
+          ? [
+              'feedback_reply_id',
+              'feedback_id',
+              'feedback_reply_pid',
+              'replier_user_id',
+            ].any((key) => _matches(path, ['payload', 'list', '*', key]))
           : shape == ChannelResponseShape.groupNotice
           ? ['list', 'items'].any(
               (list) => [

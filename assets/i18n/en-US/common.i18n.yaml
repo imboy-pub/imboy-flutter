@@ -291,6 +291,7 @@ tipConnectDesc: No network
 tipConnectDescWithParen: ($param)
 tipDeleteContact: Delete contact "$param" and also delete chat records with this contact
 tipDeviceSpace: Occupies $param1% of device storage($param2)
+tipSiteQuota: Uses $param1% of site quota (quota limit $param2)
 tipDraft: Draft
 tipFailed: "Operation failed!"
 tipSuccess: "Operation successful!"

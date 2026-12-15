@@ -99,6 +99,7 @@ class _Translations$account$en_US extends Translations$account$zh_CN {
 	@override String get deviceName => 'Device name';
 	@override String get deviceType => 'Device type';
 	@override String get deviceUsedSpace => 'Device used space';
+	@override String get siteQuotaRemaining => 'Remaining quota';
 	@override String get email => 'Email';
 	@override String get forgotPassword => 'Forgot password?';
 	@override String get gender => 'Gender';
@@ -1164,6 +1165,7 @@ class _Translations$common$en_US extends Translations$common$zh_CN {
 	@override String tipConnectDescWithParen({required Object param}) => '(${param})';
 	@override String tipDeleteContact({required Object param}) => 'Delete contact "${param}" and also delete chat records with this contact';
 	@override String tipDeviceSpace({required Object param1, required Object param2}) => 'Occupies ${param1}% of device storage(${param2})';
+	@override String tipSiteQuota({required Object param1, required Object param2}) => 'Uses ${param1}% of site quota (quota limit ${param2})';
 	@override String get tipDraft => 'Draft';
 	@override String get tipFailed => 'Operation failed!';
 	@override String get tipSuccess => 'Operation successful!';
@@ -4187,6 +4189,7 @@ extension on TranslationsEnUs {
 			'account.deviceName' => 'Device name',
 			'account.deviceType' => 'Device type',
 			'account.deviceUsedSpace' => 'Device used space',
+			'account.siteQuotaRemaining' => 'Remaining quota',
 			'account.email' => 'Email',
 			'account.forgotPassword' => 'Forgot password?',
 			'account.gender' => 'Gender',
@@ -4682,9 +4685,9 @@ extension on TranslationsEnUs {
 			'chat.groupFileCategoryEmpty' => ({required Object category}) => 'No ${category} files',
 			'chat.groupFileEmpty' => 'No group files',
 			'chat.groupFileCategoryDoc' => 'Documents',
-			'chat.groupFileCategoryImage' => 'Images',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFileCategoryImage' => 'Images',
 			'chat.groupFileCategoryVideo' => 'Videos',
 			'chat.groupFileCategoryAudio' => 'Audio',
 			'chat.groupFileCategoryOther' => 'Other',
@@ -5195,10 +5198,11 @@ extension on TranslationsEnUs {
 			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
 			'common.tipDeleteContact' => ({required Object param}) => 'Delete contact "${param}" and also delete chat records with this contact',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'Occupies ${param1}% of device storage(${param2})',
-			'common.tipDraft' => 'Draft',
-			'common.tipFailed' => 'Operation failed!',
+			'common.tipSiteQuota' => ({required Object param1, required Object param2}) => 'Uses ${param1}% of site quota (quota limit ${param2})',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipDraft' => 'Draft',
+			'common.tipFailed' => 'Operation failed!',
 			'common.tipSuccess' => 'Operation successful!',
 			'common.tipTips' => 'Tips',
 			'common.titleContact' => 'Contacts',
@@ -5709,10 +5713,10 @@ extension on TranslationsEnUs {
 			'common.featureNotEnabled' => 'This feature is not enabled',
 			'common.featureDisabledName' => ({required Object name}) => '${name} is not enabled and temporarily unavailable',
 			'common.imageLoadFailed' => 'Load failed',
-			'common.loadFailedWithError' => ({required Object error}) => 'Load failed: ${error}',
-			'common.webAudioNotSupported' => 'Voice messages are not supported on the web platform',
 			_ => null,
 		} ?? switch (path) {
+			'common.loadFailedWithError' => ({required Object error}) => 'Load failed: ${error}',
+			'common.webAudioNotSupported' => 'Voice messages are not supported on the web platform',
 			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'Key creation failed: ${error}',
 			'common.redPacket' => 'Red Packet',
 			'common.transfer' => 'Transfer',
@@ -6223,10 +6227,10 @@ extension on TranslationsEnUs {
 			'error.e2eeErrTimeout' => 'Encryption timed out, please check your connection and retry',
 			'error.e2eeErrNetwork' => 'Network error, encryption failed, message not sent',
 			'error.e2eeErrPolicyNotReady' => 'End-to-end encryption policy is not ready yet, please try again later',
-			'error.liveRoomTitleRequired' => 'Title cannot be empty',
-			'group.enterSameGroup' => 'Join the same group chat with friends nearby',
 			_ => null,
 		} ?? switch (path) {
+			'error.liveRoomTitleRequired' => 'Title cannot be empty',
+			'group.enterSameGroup' => 'Join the same group chat with friends nearby',
 			'group.enterTheGroup' => 'Enter this group',
 			'group.groupAlias' => 'My nickname in this group',
 			'group.groupAlbum' => 'Group Album',
@@ -6737,10 +6741,10 @@ extension on TranslationsEnUs {
 			'organization.invitations.emptyRecord' => 'No invitation records',
 			'organization.invitations.orgLine' => ({required Object orgId}) => 'Organization ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Invitation ${invitationId}',
-			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Target ${targetUserId} · ${subtitle}',
-			'organization.invitations.acceptNotice' => 'Tap an invitation to accept it directly — no token needed;\nafter acceptance, membership is subject to the server.',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Target ${targetUserId} · ${subtitle}',
+			'organization.invitations.acceptNotice' => 'Tap an invitation to accept it directly — no token needed;\nafter acceptance, membership is subject to the server.',
 			'organization.invitations.revokeAction' => 'Revoke',
 			'organization.invitations.acceptAction' => 'Accept invitation',
 			'organization.invitations.rejectAction' => 'Reject',
@@ -7251,10 +7255,10 @@ extension on TranslationsEnUs {
 			'talkRecord.shareMyPermissionReadonly' => 'You can view and play this note; sharing is managed by the owner.',
 			'talkRecord.shareVisibilityOfRecord' => ({required Object visibility}) => 'Current visibility: ${visibility}',
 			'talkRecord.shareEditorCannotManageAcl' => 'Editors cannot manage sharing or delete the note; contact the owner for changes.',
-			'talkRecord.shareSaveFeedback' => 'Permissions saved',
-			'talkRecord.shareConflictHint' => 'Permissions were updated by someone else. Refresh and retry.',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.shareSaveFeedback' => 'Permissions saved',
+			'talkRecord.shareConflictHint' => 'Permissions were updated by someone else. Refresh and retry.',
 			'talkRecord.shareSendCard' => 'Send card',
 			'talkRecord.shareCardSending' => 'Working…',
 			'talkRecord.shareSendCardHint' => 'Generate a note card and send it to a colleague; they still need access to view it.',

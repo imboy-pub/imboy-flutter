@@ -14,6 +14,7 @@ deviceList: Device list
 deviceName: Device name
 deviceType: Device type
 deviceUsedSpace: Device used space
+siteQuotaRemaining: Remaining quota
 email: Email
 forgotPassword: Forgot password?
 gender: Gender

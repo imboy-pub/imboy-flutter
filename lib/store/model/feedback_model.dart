@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/store/model/channel_decimal_id.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
 
 /// 反馈类型枚举
@@ -58,7 +59,9 @@ class IMBoyFeedback {
 }
 
 class FeedbackModel {
-  int feedbackId;
+  /// TSID（64 位）以十进制字符串承载，避免 Web 端 JS number 精度丢失
+  /// （反馈详情页用它回查 feedback/page_reply）。
+  String feedbackId;
 
   // String deviceId;
   // String clientOperatingSystem;
@@ -95,7 +98,7 @@ class FeedbackModel {
   factory FeedbackModel.fromJson(Map<String, dynamic> json) {
     final attach = _parseAttach(json['attach']);
     return FeedbackModel(
-      feedbackId: parseModelInt(json['feedback_id'] ?? json['id']),
+      feedbackId: channelDecimalId(json['feedback_id'] ?? json['id']) ?? '',
       // deviceId: json['device_id'],
       // clientOperatingSystem: json['client_operating_system'],
       // clientOperatingSystemVsn: json['client_operating_system_vsn'],

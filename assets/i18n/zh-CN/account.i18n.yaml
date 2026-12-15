@@ -14,6 +14,7 @@ deviceList: 设备列表
 deviceName: 设备名称
 deviceType: 设备类型
 deviceUsedSpace: 设备已使用空间
+siteQuotaRemaining: 剩余配额
 email: 邮箱
 forgotPassword: 忘记密码？
 gender: 性别

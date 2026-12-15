@@ -361,4 +361,30 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('feedback IDs keep exact TSID across page and reply responses', () {
+    const feedbackId = '107381873581492224';
+    const replyId = '115124335655782400';
+    final page = jsonDecode(
+      rewriteChannelIds(
+        '{"payload":{"list":[{"feedback_id":$feedbackId,"reply_count":1,"status":2}],"total":1}}',
+        ChannelResponseShape.feedbackPage,
+      ),
+    )['payload'];
+    expect(page['list'][0]['feedback_id'], feedbackId);
+    // 非 ID 数值保持 JSON number 语义。
+    expect(page['list'][0]['reply_count'], 1);
+    expect(page['total'], 1);
+
+    final reply = jsonDecode(
+      rewriteChannelIds(
+        '{"payload":{"list":[{"feedback_reply_id":$replyId,"feedback_id":$feedbackId,"feedback_reply_pid":0,"replier_user_id":96792392237320192,"body":"x","status":1}],"total":1}}',
+        ChannelResponseShape.feedbackReply,
+      ),
+    )['payload'];
+    expect(reply['list'][0]['feedback_reply_id'], replyId);
+    expect(reply['list'][0]['feedback_id'], feedbackId);
+    expect(reply['list'][0]['replier_user_id'], '96792392237320192');
+    expect(reply['list'][0]['status'], 1);
+  });
 }

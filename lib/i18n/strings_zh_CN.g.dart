@@ -134,6 +134,9 @@ class Translations$account$zh_CN {
 	/// zh-CN: '设备已使用空间'
 	String get deviceUsedSpace => '设备已使用空间';
 
+	/// zh-CN: '剩余配额'
+	String get siteQuotaRemaining => '剩余配额';
+
 	/// zh-CN: '邮箱'
 	String get email => '邮箱';
 
@@ -3191,6 +3194,9 @@ class Translations$common$zh_CN {
 
 	/// zh-CN: '占设备 $param1% 存储空间($param2)'
 	String tipDeviceSpace({required Object param1, required Object param2}) => '占设备 ${param1}% 存储空间(${param2})';
+
+	/// zh-CN: '占站点配额 $param1%（配额上限 $param2）'
+	String tipSiteQuota({required Object param1, required Object param2}) => '占站点配额 ${param1}%（配额上限 ${param2}）';
 
 	/// zh-CN: '草稿'
 	String get tipDraft => '草稿';
@@ -11295,6 +11301,7 @@ extension on Translations {
 			'account.deviceName' => '设备名称',
 			'account.deviceType' => '设备类型',
 			'account.deviceUsedSpace' => '设备已使用空间',
+			'account.siteQuotaRemaining' => '剩余配额',
 			'account.email' => '邮箱',
 			'account.forgotPassword' => '忘记密码？',
 			'account.gender' => '性别',
@@ -11790,9 +11797,9 @@ extension on Translations {
 			'chat.groupFileMediaPlay' => '播放',
 			'chat.groupFileUrlMissing' => '文件地址缺失，无法打开',
 			'chat.groupFileUrlInvalid' => '文件地址无效',
-			'chat.groupFilePreview' => '文件预览',
 			_ => null,
 		} ?? switch (path) {
+			'chat.groupFilePreview' => '文件预览',
 			'chat.groupFileUnnamed' => '未命名文件',
 			'chat.groupFileCategoryEmpty' => ({required Object category}) => '${category}暂无文件',
 			'chat.groupFileEmpty' => '暂无群文件',
@@ -12304,9 +12311,9 @@ extension on Translations {
 			'common.submittedAt' => '提交于',
 			'common.sureDeleteData' => '确认删除吗？删除后不可恢复。',
 			'common.sureDeleteGroupChatRecord' => '确定删除群的聊天记录吗？',
-			'common.switchEnvironment' => '切换环境',
 			_ => null,
 		} ?? switch (path) {
+			'common.switchEnvironment' => '切换环境',
 			'common.timeDaysAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}天前', ), 
 			'common.timeHoursAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}小时前', ), 
 			'common.timeJustNow' => '刚刚',
@@ -12315,6 +12322,7 @@ extension on Translations {
 			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
 			'common.tipDeleteContact' => ({required Object param}) => '将联系人"${param}"删除，同时删除与该联系人的聊天记录',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => '占设备 ${param1}% 存储空间(${param2})',
+			'common.tipSiteQuota' => ({required Object param1, required Object param2}) => '占站点配额 ${param1}%（配额上限 ${param2}）',
 			'common.tipDraft' => '草稿',
 			'common.tipFailed' => '操作失败！',
 			'common.tipSuccess' => '操作成功！',
@@ -12817,10 +12825,10 @@ extension on Translations {
 			'common.e2eeBackupSetupBody' => '设置恢复口令并上传云端备份后，换机或重装才能找回加密聊天历史；没有备份，历史消息在新设备上将无法解密。',
 			'common.e2eeBackupSetupPwdHint' => '自选恢复口令，或点击下方生成随机恢复密钥',
 			'common.e2eeBackupSetupWeakHint' => '口令偏短，建议 12 位以上，或点击下方「生成恢复密钥」改用随机密钥',
-			'common.e2eeBackupSetupSubmit' => '完成并上传云端备份',
-			'common.e2eeBackupSetupLater' => '稍后再说（下次启动仍会提醒）',
 			_ => null,
 		} ?? switch (path) {
+			'common.e2eeBackupSetupSubmit' => '完成并上传云端备份',
+			'common.e2eeBackupSetupLater' => '稍后再说（下次启动仍会提醒）',
 			'common.e2eeBackupSetupBlockedToast' => '请先完成密钥备份设置',
 			'common.e2eeBackupSetupPostponedToast' => '已稍后，下次启动会再次提醒',
 			'common.e2eeBackupSetupPwdTooShort' => '口令至少 8 位',
@@ -13331,10 +13339,10 @@ extension on Translations {
 			'error.e2eeErrTimeout' => '加密超时，请检查网络连接后重试',
 			'error.e2eeErrNetwork' => '网络错误，加密失败，消息未发送',
 			'error.e2eeErrPolicyNotReady' => '端到端加密策略尚未就绪，请稍后重试',
-			'error.liveRoomTitleRequired' => '标题不能为空',
-			'group.enterSameGroup' => '与身边的朋友进入同一个群聊',
 			_ => null,
 		} ?? switch (path) {
+			'error.liveRoomTitleRequired' => '标题不能为空',
+			'group.enterSameGroup' => '与身边的朋友进入同一个群聊',
 			'group.enterTheGroup' => '进入该群',
 			'group.groupAlias' => '我在本群的昵称',
 			'group.groupAlbum' => '群相册',
@@ -13845,10 +13853,10 @@ extension on Translations {
 			'organization.invitations.emptyRecord' => '暂无邀请记录',
 			'organization.invitations.orgLine' => ({required Object orgId}) => '企业 ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => '邀请 ${invitationId}',
-			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '目标 ${targetUserId} · ${subtitle}',
-			'organization.invitations.acceptNotice' => '点击邀请即可直接接受（无需口令）；\n接受成功后成员资格以服务端为准。',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '目标 ${targetUserId} · ${subtitle}',
+			'organization.invitations.acceptNotice' => '点击邀请即可直接接受（无需口令）；\n接受成功后成员资格以服务端为准。',
 			'organization.invitations.revokeAction' => '撤销',
 			'organization.invitations.acceptAction' => '接受邀请',
 			'organization.invitations.rejectAction' => '拒绝',
@@ -14359,10 +14367,10 @@ extension on Translations {
 			'talkRecord.shareMyPermissionReadonly' => '你可以查看与回听本记录；分享权限由创建者管理。',
 			'talkRecord.shareVisibilityOfRecord' => ({required Object visibility}) => '当前记录可见范围：${visibility}',
 			'talkRecord.shareEditorCannotManageAcl' => '编辑者不能管理分享权限或删除记录；如需调整，请联系创建者。',
-			'talkRecord.shareSaveFeedback' => '权限已保存',
-			'talkRecord.shareConflictHint' => '授权已被他人更新，请刷新后重试。',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.shareSaveFeedback' => '权限已保存',
+			'talkRecord.shareConflictHint' => '授权已被他人更新，请刷新后重试。',
 			'talkRecord.shareSendCard' => '发送卡片',
 			'talkRecord.shareCardSending' => '处理中…',
 			'talkRecord.shareSendCardHint' => '生成面聊记录卡片发送给同事；对方打开时按其权限查看。',

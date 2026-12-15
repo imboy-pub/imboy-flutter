@@ -102,11 +102,7 @@ class _FeedbackDetailPageState extends ConsumerState<FeedbackDetailPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              widget.model.type == 'bug_report'
-                                  ? t.main.bugReport
-                                  : widget.model.type == 'feature_request'
-                                  ? t.chat.featureRequest
-                                  : widget.model.type,
+                              _feedbackTypeLabel(widget.model.type),
                               style: context.textStyle(
                                 FontSizeType.large,
                                 fontWeight: FontWeight.w600,
@@ -391,6 +387,21 @@ class _FeedbackDetailPageState extends ConsumerState<FeedbackDetailPage> {
         ),
       ),
     );
+  }
+
+  /// 后端 `type` 同时存在 camelCase（表默认 bugReport/featureRequest）
+  /// 与历史 snake_case 值，统一映射到本地化文案。
+  String _feedbackTypeLabel(String type) {
+    switch (type) {
+      case 'bug_report':
+      case 'bugReport':
+        return t.main.bugReport;
+      case 'feature_request':
+      case 'featureRequest':
+        return t.chat.featureRequest;
+      default:
+        return type;
+    }
   }
 
   /// 构建回复项组件

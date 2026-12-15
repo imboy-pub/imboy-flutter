@@ -90,7 +90,7 @@ class FeedbackPageNotifier extends _$FeedbackPageNotifier {
   }
 
   /// 删除反馈
-  Future<bool> remove(int feedbackId) async {
+  Future<bool> remove(String feedbackId) async {
     bool res = await FeedbackApi().remove(feedbackId: feedbackId);
     if (res) {
       final newList = List<FeedbackModel>.from(state.itemList);
@@ -102,7 +102,7 @@ class FeedbackPageNotifier extends _$FeedbackPageNotifier {
 
   /// 加载反馈回复列表
   Future<List<FeedbackReplyModel>> pageReply(
-    int feedbackId, {
+    String feedbackId, {
     int page = 1,
     int size = 10,
   }) async {
@@ -134,7 +134,7 @@ class FeedbackPageNotifier extends _$FeedbackPageNotifier {
 
   /// 加载回复列表并更新状态
   Future<void> loadReplyData(
-    int feedbackId, {
+    String feedbackId, {
     int page = 1,
     int size = 100,
   }) async {

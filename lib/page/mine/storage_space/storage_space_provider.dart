@@ -5,11 +5,13 @@ import 'package:imboy/service/sqlite.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'storage_space_platform.dart';
+import 'storage_space_snapshot.dart';
 
 part 'storage_space_provider.g.dart';
 
 /// StorageSpace 模块的状态
 class StorageSpaceState {
+  final StorageSpaceKind kind;
   final int totalDiskSpace;
   final int freeDiskSpace;
   final int usedDiskSpace;
@@ -21,6 +23,7 @@ class StorageSpaceState {
   final bool isLoading;
 
   const StorageSpaceState({
+    this.kind = StorageSpaceKind.deviceDisk,
     this.totalDiskSpace = 0,
     this.freeDiskSpace = 0,
     this.usedDiskSpace = 0,
@@ -33,6 +36,7 @@ class StorageSpaceState {
   });
 
   StorageSpaceState copyWith({
+    StorageSpaceKind? kind,
     int? totalDiskSpace,
     int? freeDiskSpace,
     int? usedDiskSpace,
@@ -44,6 +48,7 @@ class StorageSpaceState {
     bool? isLoading,
   }) {
     return StorageSpaceState(
+      kind: kind ?? this.kind,
       totalDiskSpace: totalDiskSpace ?? this.totalDiskSpace,
       freeDiskSpace: freeDiskSpace ?? this.freeDiskSpace,
       usedDiskSpace: usedDiskSpace ?? this.usedDiskSpace,
@@ -107,6 +112,7 @@ class StorageSpaceNotifier extends _$StorageSpaceNotifier {
   Future<void> _refreshSnapshot() async {
     final snapshot = await readStorageSpaceSnapshot();
     state = state.copyWith(
+      kind: snapshot.kind,
       totalDiskSpace: snapshot.totalDiskSpace,
       freeDiskSpace: snapshot.freeDiskSpace,
       usedDiskSpace: snapshot.usedDiskSpace,

@@ -298,6 +298,7 @@ tipConnectDesc: 无网络
 tipConnectDescWithParen: ($param)
 tipDeleteContact: 将联系人"$param"删除，同时删除与该联系人的聊天记录
 tipDeviceSpace: 占设备 $param1% 存储空间($param2)
+tipSiteQuota: 占站点配额 $param1%（配额上限 $param2）
 tipDraft: 草稿
 tipFailed: 操作失败！
 tipSuccess: 操作成功！
