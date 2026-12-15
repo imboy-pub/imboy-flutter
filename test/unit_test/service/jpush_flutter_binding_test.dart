@@ -359,6 +359,32 @@ void main() {
       expect(payload['peer_id'], 123456789);
     });
 
+    test('Android 原生通知拆出公告坐标，拒绝缺坐标的公告', () {
+      Map<String, dynamic> event(String message) => {
+        'extras': {
+          'cn.jpush.android.NOTIFICATION_ID': 37,
+          'cn.jpush.android.EXTRA': {
+            'notify_type': 'organization_announcement',
+            'organization_id': '9001',
+            'message_id': message,
+          },
+        },
+      };
+
+      final payload = extractJPushRoutingPayload(event('9002'));
+      expect(
+        parseNotificationPayload(payload),
+        isA<NotificationAnnouncementRoute>()
+            .having((route) => route.organizationId, 'organization', '9001')
+            .having((route) => route.messageId, 'message', '9002'),
+      );
+      expect(payload.containsKey('cn.jpush.android.NOTIFICATION_ID'), isFalse);
+      expect(
+        parseNotificationPayload(extractJPushRoutingPayload(event('invalid'))),
+        isA<NotificationParseSkip>(),
+      );
+    });
+
     test('无 extras → 顶层透传', () {
       final payload = extractJPushRoutingPayload(<dynamic, dynamic>{
         'notify_type': 'message',
