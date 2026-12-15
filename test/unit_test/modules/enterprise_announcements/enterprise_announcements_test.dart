@@ -8,6 +8,7 @@ import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/component/http/http_transformer.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/modules/enterprise_announcements/announcement_native_reminders.dart';
 import 'package:imboy/modules/enterprise_announcements/enterprise_announcement_api.dart';
 import 'package:imboy/modules/enterprise_announcements/enterprise_announcements_page.dart';
 import 'package:imboy/modules/organization/presentation/organization_routes.dart';
@@ -15,6 +16,8 @@ import 'package:imboy/service/notification.dart';
 import 'package:imboy/service/notification_payload_rules.dart';
 import 'package:imboy/service/notification_provider.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart'
+    show Mock, any, registerFallbackValue, verify, verifyNever, when;
 
 import '../../page/workspace_shell/enterprise_shell_test_fixtures.dart';
 
@@ -84,6 +87,8 @@ class _Notifications extends NotificationService {
   }
 }
 
+class _NativeReminders extends Mock implements AnnouncementNativeReminders {}
+
 final _activeScope = NotifierProvider<_ActiveScope, AnnouncementScope>(
   _ActiveScope.new,
 );
@@ -101,10 +106,15 @@ Future<void> _open(
   String? messageId,
   bool fromNotification = false,
   _Notifications? notifications,
+  _NativeReminders? nativeReminders,
 }) => tester.pumpWidget(
   TranslationProvider(
     child: ProviderScope(
       overrides: [
+        if (nativeReminders != null)
+          announcementNativeRemindersProvider.overrideWithValue(
+            nativeReminders,
+          ),
         notificationServiceProvider.overrideWith(
           (_) => notifications ?? _Notifications(),
         ),
@@ -290,6 +300,12 @@ void main() {
     tester,
   ) async {
     final notifications = _Notifications();
+    final nativeReminders = _NativeReminders();
+    registerFallbackValue(
+      const NotificationAnnouncementRoute(organizationId: '41', messageId: _id),
+    );
+    when(() => nativeReminders.clearRead(any(), any()))
+        .thenAnswer((_) async {});
     final ack = Completer<IMBoyHttpResponse>();
     var posts = 0;
     await _open(
@@ -306,10 +322,12 @@ void main() {
       messageId: _id,
       fromNotification: true,
       notifications: notifications,
+      nativeReminders: nativeReminders,
     );
     await tester.pumpAndSettle();
     expect(find.text('Maintenance starts at 20:00.'), findsOneWidget);
     expect(notifications.cleared, isEmpty);
+    verifyNever(() => nativeReminders.clearRead(any(), any()));
     ack.complete(IMBoyHttpResponse.success({'read': true}));
     await tester.pumpAndSettle();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -317,6 +335,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(posts, 1);
     expect(notifications.cleared, ['/organization/41/announcements/$_id']);
+    verify(() => nativeReminders.clearRead('7', any())).called(1);
+  });
+
+  testWidgets('failed read confirmation leaves the native reminder intact', (
+    tester,
+  ) async {
+    final nativeReminders = _NativeReminders();
+    final notifications = _Notifications();
+    registerFallbackValue(
+      const NotificationAnnouncementRoute(organizationId: '41', messageId: _id),
+    );
+    await _open(
+      tester,
+      _Transport(
+        (_, _) => IMBoyHttpResponse.success(_item(read: false)),
+        onPost: (_, _) async => throw Exception('read fixture failure'),
+      ),
+      messageId: _id,
+      fromNotification: true,
+      notifications: notifications,
+      nativeReminders: nativeReminders,
+    );
+    await tester.pumpAndSettle();
+    expect(notifications.cleared, isEmpty);
+    verifyNever(() => nativeReminders.clearRead(any(), any()));
   });
 
   testWidgets('notification route reads target org using the current account', (
