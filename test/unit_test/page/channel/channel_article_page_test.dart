@@ -18,7 +18,7 @@ import 'package:imboy/component/chat/composer_emoji_panel.dart';
 import 'package:imboy/component/ui/common_bar.dart';
 import 'package:imboy/component/ui/cupertino_modal_surface.dart';
 import 'package:imboy/i18n/strings.g.dart';
-import 'package:imboy/modules/enterprise_app/presentation/hosted_message_facts.dart';
+import 'package:imboy/modules/enterprise_app/public.dart';
 import 'package:imboy/page/channel/channel_article_page.dart';
 import 'package:imboy/page/channel/channel_di_provider.dart';
 import 'package:imboy/service/channel_service.dart';

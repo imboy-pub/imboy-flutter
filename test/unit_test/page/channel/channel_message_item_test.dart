@@ -17,7 +17,7 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/i18n/strings.g.dart';
-import 'package:imboy/modules/enterprise_app/presentation/hosted_message_facts.dart';
+import 'package:imboy/modules/enterprise_app/public.dart';
 import 'package:imboy/page/channel/channel_message_item.dart';
 import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/store/model/channel_message_model.dart';
