@@ -10,6 +10,7 @@ import 'package:imboy/service/creation_receipt/creation_intent_store.dart'
 import 'package:imboy/service/account_preferences.dart';
 import 'package:imboy/service/group_peer_leave.dart';
 import 'package:imboy/service/sqlite.dart';
+import 'package:imboy/store/model/channel_decimal_id.dart';
 import 'package:imboy/component/ui/app_loading.dart';
 
 /// GroupMember API 失败（透传服务端 envelope code 与消息）。
@@ -17,7 +18,13 @@ class GroupMemberApiException implements Exception {
   final int code;
   final String message;
 
-  const GroupMemberApiException(this.code, this.message);
+  final Map<String, String> rejectedMembers;
+
+  const GroupMemberApiException(
+    this.code,
+    this.message, {
+    this.rejectedMembers = const {},
+  });
 
   @override
   String toString() =>
@@ -113,19 +120,46 @@ class GroupMemberApi extends HttpClient {
     required String gid,
     required List<String> memberUserIds,
   }) async {
-    IMBoyHttpResponse resp = await post(
+    final requested = List<String>.of(memberUserIds, growable: false);
+    final resp = await post(
       API.groupMemberJoin,
-      data: {'gid': gid, 'member_uids': memberUserIds},
+      data: {'gid': gid, 'member_uids': requested},
     );
 
     if (!resp.ok) {
       // 失败必须抛出并透传服务端消息：邀请向导把 join 包成 Future<void>
       // 可选关系，null 返回会把失败伪装成成功（批次152 实测）。
-      throw GroupMemberApiException(resp.code, resp.msg);
+      throw GroupMemberApiException(
+        resp.code,
+        resp.msg,
+        rejectedMembers: resp.code == 409
+            ? _joinRejections(resp.payload, requested.toSet())
+            : const {},
+      );
     }
     return resp.payload is Map<String, dynamic>
         ? resp.payload as Map<String, dynamic>
         : null;
+  }
+
+  Map<String, String> _joinRejections(Object? payload, Set<String> requested) {
+    final rejected = IMBoyHttpResponse.payloadAsMap(payload)['rejected'];
+    if (rejected is! List) return const {};
+    final result = <String, String>{};
+    for (final item in rejected) {
+      if (item is! Map) return const {};
+      final id = channelDecimalId(item['user_id']);
+      final reason = item['reason'];
+      if (id == null ||
+          !requested.contains(id) ||
+          result.containsKey(id) ||
+          reason is! String ||
+          reason.isEmpty) {
+        return const {};
+      }
+      result[id] = reason;
+    }
+    return Map.unmodifiable(result);
   }
 
   Future<Map<String, dynamic>?> leave({

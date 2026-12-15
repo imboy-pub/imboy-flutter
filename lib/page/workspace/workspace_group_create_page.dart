@@ -25,6 +25,7 @@ import 'package:imboy/service/creation_receipt/creation_receipt_flow.dart';
 import 'package:imboy/service/creation_receipt/group_creation_receipt_service.dart';
 import 'package:imboy/page/workspace/workspace_data_providers.dart';
 import 'package:imboy/store/api/group_api.dart';
+import 'package:imboy/store/api/group_member_api.dart';
 import 'package:imboy/store/model/workspace_model.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/store/repository/user_repo_provider.dart';
@@ -33,7 +34,15 @@ import 'package:imboy/theme/default/app_spacing.dart';
 import 'package:imboy/theme/default/font_types.dart';
 
 class WorkspaceGroupCreatePage extends ConsumerStatefulWidget {
-  const WorkspaceGroupCreatePage({super.key, required this.workspaceId});
+  const WorkspaceGroupCreatePage({
+    super.key,
+    required this.workspaceId,
+    this.inviteGroupId,
+    this.inviteMembers,
+  });
+
+  final EntityId? inviteGroupId;
+  final Future<bool> Function(List<EntityId>)? inviteMembers;
 
   final EntityId workspaceId;
 
@@ -83,7 +92,8 @@ class _WorkspaceGroupCreatePageState
   @override
   void didUpdateWidget(covariant WorkspaceGroupCreatePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.workspaceId != widget.workspaceId) {
+    if (oldWidget.workspaceId != widget.workspaceId ||
+        oldWidget.inviteGroupId != widget.inviteGroupId) {
       _loadMembers();
     }
   }
@@ -163,6 +173,7 @@ class _WorkspaceGroupCreatePageState
     try {
       final next = await _organizationApi.groupMemberEligibility(
         workspaceId: widget.workspaceId,
+        groupId: widget.inviteGroupId,
         userIds: pending,
       );
       if (_isCurrent(generation)) {
@@ -202,6 +213,10 @@ class _WorkspaceGroupCreatePageState
               : () async {
                   setState(() => _eligibilityError = false);
                   final generation = _loadGeneration;
+                  if (widget.inviteGroupId != null &&
+                      _selected.any((id) => !_eligibility.containsKey(id))) {
+                    await _refreshSelected(_selected.toList(), generation);
+                  }
                   if (_isCurrent(generation)) await _checkEligibility();
                 },
           child: Text(t.common.buttonRetry),
@@ -244,6 +259,75 @@ class _WorkspaceGroupCreatePageState
         _selected.remove(m.userId);
       }
     });
+  }
+
+  Future<void> _invite() async {
+    if (_creating || _selected.isEmpty || !_isCurrent(_loadGeneration)) return;
+    final submit = widget.inviteMembers;
+    if (submit == null) return;
+    final generation = _loadGeneration;
+    final route = ModalRoute.of(context);
+    final selected = _selected.toList();
+    setState(() => _creating = true);
+    try {
+      final success = await submit(selected);
+      if (!mounted || !_isCurrent(generation) || route?.isCurrent != true) {
+        return;
+      }
+      if (success) {
+        Navigator.of(context).pop();
+      } else {
+        AppLoading.showError(t.common.tipFailed);
+        if (_organizationId.isNotEmpty) {
+          await _refreshSelected(selected, generation);
+        }
+      }
+    } on GroupMemberApiException catch (failure) {
+      if (!_isCurrent(generation) || route?.isCurrent != true) return;
+      AppLoading.showError(
+        failure.message.isEmpty ? t.common.tipFailed : failure.message,
+      );
+      setState(() {
+        _selected.removeAll(failure.rejectedMembers.keys);
+        _eligibility.removeWhere(
+          (id, _) => failure.rejectedMembers.containsKey(id),
+        );
+      });
+      if (_organizationId.isNotEmpty) {
+        await _refreshSelected(selected, generation);
+      }
+    } catch (_) {
+      if (_isCurrent(generation)) AppLoading.showError(t.common.tipFailed);
+    } finally {
+      if (_isCurrent(generation)) setState(() => _creating = false);
+    }
+  }
+
+  Future<void> _refreshSelected(List<EntityId> selected, int generation) async {
+    try {
+      final refreshed = <EntityId, GroupMemberEligibility>{};
+      for (var offset = 0; offset < selected.length; offset += 200) {
+        final batch = await _organizationApi.groupMemberEligibility(
+          workspaceId: widget.workspaceId,
+          groupId: widget.inviteGroupId,
+          userIds: selected.skip(offset).take(200),
+        );
+        if (!_isCurrent(generation)) return;
+        refreshed.addAll(batch);
+      }
+      setState(() {
+        _eligibility.addAll(refreshed);
+        _selected.removeWhere((id) => refreshed[id]?.eligible != true);
+      });
+    } catch (_) {
+      if (!_isCurrent(generation)) return;
+      setState(() {
+        for (final id in selected) {
+          _eligibility.remove(id);
+        }
+        _eligibilityError = true;
+      });
+    }
   }
 
   Future<void> _create() async {
@@ -317,33 +401,39 @@ class _WorkspaceGroupCreatePageState
     final colorScheme = Theme.of(context).colorScheme;
     final visible = _visible;
     final searching = _search.text.trim().isNotEmpty;
-    final action = t.organization.manage.createGroup;
-    final selectionCount = _selected.length + 1;
+    final inviting = widget.inviteGroupId != null;
+    final action = inviting
+        ? t.common.buttonAccomplish
+        : t.organization.manage.createGroup;
+    final selectionCount = _selected.length + (inviting ? 0 : 1);
     final canSubmit =
         _selected.isNotEmpty &&
         !_creating &&
         (_organizationId.isEmpty ||
             _selected.every((id) => _eligibility[id]?.eligible == true));
     return IosPageTemplate(
-      title: t.organization.manage.createGroup,
+      title: inviting
+          ? t.common.selectContacts
+          : t.organization.manage.createGroup,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.regular,
-                AppSpacing.regular,
-                AppSpacing.regular,
-                0,
+            if (!inviting)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.regular,
+                  AppSpacing.regular,
+                  AppSpacing.regular,
+                  0,
+                ),
+                child: CupertinoTextField(
+                  controller: _title,
+                  placeholder: t.organization.manage.groupNameHint,
+                  maxLength: 200,
+                  enabled: !_creating,
+                ),
               ),
-              child: CupertinoTextField(
-                controller: _title,
-                placeholder: t.organization.manage.groupNameHint,
-                maxLength: 200,
-                enabled: !_creating,
-              ),
-            ),
             if (_organizationId.isEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(
@@ -391,7 +481,7 @@ class _WorkspaceGroupCreatePageState
               child: RoundedCupertinoButton(
                 text: _selected.isEmpty ? action : '$action($selectionCount)',
                 highlighted: canSubmit,
-                onPressed: canSubmit ? _create : null,
+                onPressed: canSubmit ? (inviting ? _invite : _create) : null,
               ),
             ),
           ],

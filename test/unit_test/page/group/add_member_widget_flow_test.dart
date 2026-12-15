@@ -17,6 +17,9 @@ import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/repository/contact_repo_sqlite.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
+import 'package:imboy/store/repository/user_repo_provider.dart';
+import 'package:imboy/store/model/user_model.dart';
+import 'package:imboy/store/api/group_api.dart';
 
 import '../../../fixtures/sqlite_migration/sqlite_migration_fixtures.dart';
 
@@ -44,6 +47,24 @@ import '../../../fixtures/sqlite_migration/sqlite_migration_fixtures.dart';
 /// 网络隔离：contactProvider 由 Spy 覆写（页面 loadData 在本地库为空时
 /// 会触发服务端同步）；joinGroup 由 Spy 拦截。
 /// 运行：flutter test test/unit_test/page/group/add_member_widget_flow_test.dart
+
+class _FixtureAccount extends Notifier<UserModel?> {
+  @override
+  UserModel? build() => UserModel.fromJson({'uid': _me});
+}
+
+final _fixtureAccount = NotifierProvider<_FixtureAccount, UserModel?>(
+  _FixtureAccount.new,
+);
+
+class _PersonalGroupApi extends GroupApi {
+  @override
+  Future<Map<String, dynamic>> detail({
+    required String gid,
+    bool strict = false,
+    bool syncEncryptionMode = true,
+  }) async => {'id': gid, 'scope': 'personal'};
+}
 
 class _HostPage extends StatelessWidget {
   const _HostPage();
@@ -150,6 +171,8 @@ Future<void> _openPage(WidgetTester tester) async {
       child: ProviderScope(
         overrides: [
           addMemberProvider.overrideWith(() => spyAdd),
+          addMemberGroupApiProvider.overrideWithValue(_PersonalGroupApi()),
+          currentUserProvider.overrideWith((ref) => ref.watch(_fixtureAccount)),
           contactProvider.overrideWith(() => spyContact),
         ],
         child: MaterialApp(builder: AppLoading.init(), home: const _HostPage()),
@@ -170,6 +193,7 @@ Future<void> _openPage(WidgetTester tester) async {
   // 调用、Future 经 microtask 完成，pump 即可驱齐。
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 200));
+  await tester.pump();
 }
 
 CupertinoButton _doneButton(WidgetTester tester) =>
@@ -316,6 +340,10 @@ void main() {
         child: ProviderScope(
           overrides: [
             addMemberProvider.overrideWith(() => spyAdd),
+            addMemberGroupApiProvider.overrideWithValue(_PersonalGroupApi()),
+            currentUserProvider.overrideWith(
+              (ref) => ref.watch(_fixtureAccount),
+            ),
             contactProvider.overrideWith(SpyContactNotifier.new),
           ],
           child: MaterialApp(
@@ -336,6 +364,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
 
     expect(_doneButton(tester).onPressed, isNull, reason: '未选中时完成按钮应禁用');
 
@@ -416,6 +445,10 @@ void main() {
         child: ProviderScope(
           overrides: [
             addMemberProvider.overrideWith(() => spyAdd),
+            addMemberGroupApiProvider.overrideWithValue(_PersonalGroupApi()),
+            currentUserProvider.overrideWith(
+              (ref) => ref.watch(_fixtureAccount),
+            ),
             contactProvider.overrideWith(SpyContactNotifier.new),
           ],
           child: MaterialApp(
@@ -436,6 +469,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
 
     // 选中非成员好友乙/丙（8001 是成员行不可选），提交
     await tester.tap(find.text('好友乙'));
@@ -445,6 +479,7 @@ void main() {
     await tester.tap(find.textContaining(t.common.buttonAccomplish));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
 
     expect(spyAdd.joinCalls, 1, reason: '提交应走 joinGroup');
     expect(spyAdd.lastGroupId, '7001', reason: '群号应随提交传入');
@@ -470,6 +505,7 @@ void main() {
     await _openPage(tester);
 
     await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
     expect(find.text(t.common.noData), findsOneWidget, reason: '空库应渲染「暂无数据」空态');
   });
 }
