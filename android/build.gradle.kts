@@ -69,6 +69,20 @@ subprojects {
     }
 }
 
+// emoji_picker_flutter 5.0.0：其包内自带的 android/gradle.properties 会在子工程
+// 作用域把 android.builtInKotlin 泄漏成 true，于是它的 build.gradle.kts 误判
+// 「宿主未禁用 AGP 内置 Kotlin」而跳过 legacy kotlin-android；但本工程是 legacy
+// 模式（见根 gradle.properties，内置 Kotlin 全局关闭），其 src/main/kotlin 两头
+// 无人编译 → 零 class → GeneratedPluginRegistrant 找不到 EmojiPickerFlutterPlugin。
+// 在该子工程求值前用 ext 覆写回 false（findProperty 先查 ext，遮蔽泄漏值），
+// 逼其走 kotlin-android 分支；其余插件均无条件 apply，不受影响。
+// 上游若去掉包内 gradle.properties 污染或宿主迁到内置 Kotlin，可移除本段。
+subprojects {
+    if (name == "emoji_picker_flutter") {
+        ext.set("android.builtInKotlin", "false")
+    }
+}
+
 // Patrol E2E：AGP 的 consistent resolution 会把 androidx.test 对齐到传递依赖里的
 // 1.2.0，而 PatrolJUnitRunner 覆写的 shouldWaitForActivitiesToComplete() 在 1.2.0
 // 中尚不存在 → :patrol:compileDebugJavaWithJavac 报"方法不会覆盖超类型的方法"。
