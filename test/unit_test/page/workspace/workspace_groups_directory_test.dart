@@ -117,7 +117,7 @@ Future<void> _pumpDirectory(
         path: '/chat/:groupId',
         builder: (context, state) => Scaffold(
           body: Text(
-            'Chat ${state.pathParameters['groupId']} ${(state.extra as Map)['type']}',
+            'Chat ${state.pathParameters['groupId']} ${(state.extra as Map)['type']} ${(state.extra as Map)['title'] ?? ''}',
           ),
         ),
       ),
@@ -393,12 +393,12 @@ void main() {
     await tester.tap(find.text('${t.organization.manage.createGroup}(2)'));
     await tester.pumpAndSettle();
     expect(bodies, hasLength(1));
-    expect(find.text('Chat 990300 C2G'), findsOneWidget);
+    expect(find.text('Chat 990300 C2G '), findsOneWidget);
     expect(api.groupCalls, 2);
 
-    GoRouter.of(tester.element(find.text('Chat 990300 C2G'))).pop();
+    GoRouter.of(tester.element(find.text('Chat 990300 C2G '))).pop();
     await tester.pumpAndSettle();
-    expect(find.text('Chat 990300 C2G'), findsNothing);
+    expect(find.text('Chat 990300 C2G '), findsNothing);
     expect(find.text('已创建的群'), findsOneWidget);
   });
 
@@ -456,12 +456,12 @@ void main() {
     expect(adapter.bodies.single['recover_only'], isTrue);
     expect(adapter.bodies.single['member_uids'], ['880015']);
     expect(adapter.bodies.single['title'], '断网前的群');
-    expect(find.text('Chat 990301 C2G'), findsOneWidget);
+    expect(find.text('Chat 990301 C2G 已确认的群'), findsOneWidget);
     expect(api.groupCalls, 2);
 
-    GoRouter.of(tester.element(find.text('Chat 990301 C2G'))).pop();
+    GoRouter.of(tester.element(find.text('Chat 990301 C2G 已确认的群'))).pop();
     await tester.pumpAndSettle();
-    expect(find.text('Chat 990301 C2G'), findsNothing);
+    expect(find.text('Chat 990301 C2G 已确认的群'), findsNothing);
     expect(find.text('已恢复的群'), findsOneWidget);
   });
 
@@ -730,7 +730,7 @@ class _ReceiptAdapter implements HttpClientAdapter {
           'payload': {
             'request_id': body['request_id'],
             'creation_state': 'replayed',
-            'group': {'id': 990301},
+            'group': {'id': 990301, 'title': '已确认的群'},
             'member_list': <Object>[],
           },
       }),

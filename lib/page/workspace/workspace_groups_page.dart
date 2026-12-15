@@ -83,17 +83,19 @@ class WorkspaceGroupsPage extends ConsumerWidget {
     if (route?.isCurrent != true) return;
     final user = UserRepoLocal.to;
     final session = user.sessionGeneration;
-    final gid = await Navigator.of(context).push<String>(
-      CupertinoPageRoute<String>(
-        builder: (_) => WorkspaceGroupCreatePage(workspaceId: wsId),
-      ),
-    );
+    final result = await Navigator.of(context)
+        .push<({String id, String title})>(
+          CupertinoPageRoute<({String id, String title})>(
+            builder: (_) => WorkspaceGroupCreatePage(workspaceId: wsId),
+          ),
+        );
     if (!context.mounted ||
-        gid == null ||
+        result == null ||
         !user.isCurrentSession(session) ||
         user.isClearingSession) {
       return;
     }
+    final gid = result.id;
     final page = context.widget as WorkspaceGroupsPage;
     final currentId =
         page.workspaceId ?? ref.read(currentWorkspaceProvider)?.id;
@@ -107,7 +109,7 @@ class WorkspaceGroupsPage extends ConsumerWidget {
     }
     ref.invalidate(workspaceGroupsProvider(wsId));
     if (route?.isCurrent == true) {
-      context.push('/chat/$gid', extra: {'type': 'C2G'});
+      context.push('/chat/$gid', extra: {'type': 'C2G', 'title': result.title});
     }
   }
 }
