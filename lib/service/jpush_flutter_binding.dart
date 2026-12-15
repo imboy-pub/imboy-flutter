@@ -145,15 +145,22 @@ class JPushFlutterPluginChannel implements JPushPluginChannel {
 /// 容错）；`extras` 缺席时按扁平形态透传（iOS/自定义消息直传场景）。
 Map<String, dynamic> extractJPushRoutingPayload(Map<dynamic, dynamic> event) {
   final dynamic extras = event['extras'];
-  if (extras is Map) {
-    return <String, dynamic>{
-      for (final MapEntry<dynamic, dynamic> e in extras.entries)
-        e.key.toString(): e.value,
-    };
+  final envelope = extras is Map ? extras : event;
+  // jpush_flutter Android wraps server fields separately from SDK metadata.
+  final nativePayload = envelope['cn.jpush.android.EXTRA'];
+  if (nativePayload is Map) {
+    final routing = Map<String, dynamic>.fromEntries(
+      nativePayload.entries.map(
+        (entry) => MapEntry(entry.key.toString(), entry.value),
+      ),
+    );
+    if (resolveNotificationType(routing) ==
+        NotificationType.organizationAnnouncement) {
+      return routing;
+    }
   }
   return <String, dynamic>{
-    for (final MapEntry<dynamic, dynamic> e in event.entries)
-      e.key.toString(): e.value,
+    for (final entry in envelope.entries) entry.key.toString(): entry.value,
   };
 }
 
