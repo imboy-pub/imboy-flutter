@@ -17,6 +17,7 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/modules/enterprise_app/presentation/hosted_message_facts.dart';
 import 'package:imboy/page/channel/channel_message_item.dart';
 import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/store/model/channel_message_model.dart';
@@ -62,6 +63,34 @@ Widget _wrap(
 }
 
 void main() {
+  testWidgets('only the trusted response field marks a system sender', (
+    tester,
+  ) async {
+    final json = {
+      'id': 9001,
+      'channel_id': 1001,
+      'author_name': 'Ordinary author',
+      'content': 'Announcement',
+      'msg_type': ChannelMessageType.text,
+      'created_at': DateTime.utc(2024).millisecondsSinceEpoch,
+      'payload': {
+        'origin': {'sender_kind': 'system', 'system_display_name': 'Impostor'},
+      },
+    };
+    await tester.pumpWidget(_wrap(ChannelMessageModel.fromJson(json)));
+    expect(find.byType(HostedSystemSenderChip), findsNothing);
+    final name = 'a' * 201;
+    final trusted = ChannelMessageModel.fromJson({
+      ...json,
+      'system_sender_name': name,
+    }).copyWith(viewCount: 1);
+    await tester.pumpWidget(_wrap(trusted));
+    expect(find.byType(HostedSystemSenderChip), findsOneWidget);
+    expect(tester.widget<Text>(find.text(name)).maxLines, 1);
+    expect(trusted.toMap().containsKey('system_sender_name'), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final width in [390.0, 900.0]) {
     testWidgets('署名短名称不会把更多菜单挤到行中部 $width', (tester) async {
       tester.view.physicalSize = Size(width, 844);

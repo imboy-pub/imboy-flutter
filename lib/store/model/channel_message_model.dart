@@ -15,6 +15,9 @@ class ChannelMessageModel {
   final String channelId;
   final String? authorId;
   final String? authorName;
+
+  /// Trusted sender snapshot from a live channel read.
+  final String? systemSenderName;
   final String? authorAvatar;
   final String content;
   final String msgType;
@@ -44,6 +47,7 @@ class ChannelMessageModel {
     required Object channelId,
     Object? authorId,
     this.authorName,
+    this.systemSenderName,
     this.authorAvatar,
     required this.content,
     required this.msgType,
@@ -64,11 +68,15 @@ class ChannelMessageModel {
     final reactions = _parseReactionSummary(json['reaction_summary']);
     final myReactions = _parseMyReactions(json['my_reactions']);
 
+    final sender = json['system_sender_name'];
     return ChannelMessageModel(
       id: channelDecimalId(json['id'], allowNegative: true) ?? '0',
       channelId: channelDecimalId(json['channel_id']) ?? '0',
       authorId: channelDecimalId(json['author_id'], allowZero: true),
       authorName: parseModelNullableString(json['author_name']),
+      systemSenderName: sender is String && sender.trim().isNotEmpty
+          ? sender
+          : null,
       authorAvatar: parseModelNullableString(json['author_avatar']),
       content: parseModelString(json['content']),
       msgType: parseModelString(json['msg_type'], defaultValue: 'channel_text'),
@@ -269,6 +277,7 @@ class ChannelMessageModel {
       channelId: channelId ?? this.channelId,
       authorId: authorId ?? this.authorId,
       authorName: authorName ?? this.authorName,
+      systemSenderName: systemSenderName,
       authorAvatar: authorAvatar ?? this.authorAvatar,
       content: content ?? this.content,
       msgType: msgType ?? this.msgType,
