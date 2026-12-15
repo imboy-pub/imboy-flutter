@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_chat_core/flutter_chat_core.dart' show Message;
 
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
@@ -17,9 +18,12 @@ import 'package:imboy/modules/organization/infrastructure/organization_direct_co
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_cache.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_message_service.dart';
 import 'package:imboy/modules/organization/presentation/organization_direct_conversation_provider.dart';
+import 'package:imboy/page/chat/chat/attachment_handler.dart';
+import 'package:imboy/page/chat/chat/services/chat_network_service.dart';
 import 'package:imboy/service/event_bus.dart';
 import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/store/model/message_model.dart';
+import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/store/repository/user_repo_provider.dart';
 import 'package:imboy/theme/default/app_colors.dart';
@@ -376,6 +380,39 @@ class _OrganizationDirectConversationPageState
     await _loadLocal();
   }
 
+  Future<void> _pickAttachment() async {
+    final peer = widget.peerUserId.isNotEmpty
+        ? widget.peerUserId
+        : await _resolvePeer();
+    if (peer.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.t.common.operationFailedAgainLater)),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    final handler = ChatAttachmentHandler(
+      peerId: peer,
+      conversationUk3: _uk3,
+      type: 'C2C',
+      onMessageCreated: _onAttachmentMessage,
+    );
+    await handler.handleFileSelection(context);
+    await _loadLocal();
+  }
+
+  Future<bool> _onAttachmentMessage(Message message) async {
+    final network = const ChatNetworkService();
+    final model = network.getMsgFromTMsg('C2C', _uk3, message);
+    final repo = MessageRepo(tableName: MessageRepo.c2cTable);
+    await repo.insert(model, outbound: true);
+    final sent = await network.sendWsMsg(model);
+    if (mounted) await _loadLocal();
+    return sent;
+  }
+
   Future<void> _runSearch() async {
     final keyword = _search.text.trim();
     if (keyword.isEmpty) {
@@ -706,6 +743,11 @@ class _OrganizationDirectConversationPageState
         padding: AppSpacing.allRegular,
         child: Row(
           children: [
+            IconButton(
+              key: const ValueKey('org-direct-attach'),
+              icon: const Icon(CupertinoIcons.paperclip),
+              onPressed: _sending ? null : () => unawaited(_pickAttachment()),
+            ),
             Expanded(
               child: TextField(
                 key: const ValueKey('org-direct-input'),
