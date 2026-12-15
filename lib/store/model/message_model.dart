@@ -478,6 +478,26 @@ class MessageModel {
       ? payload as Map<String, dynamic>
       : <String, dynamic>{};
 
+  /// Older plaintext Journal group messages stored the body as content.
+  /// Derive display text without changing the persisted or outbound payload.
+  String? legacyGroupTextFrom(Map<String, dynamic> fields) {
+    if (type != 'C2G' ||
+        msgType != MessageType.text ||
+        e2ee?.isNotEmpty == true ||
+        action?.isNotEmpty == true ||
+        fields.containsKey('action') ||
+        IMBoyMessageStatus.isRevokedStatus(status)) {
+      return null;
+    }
+    final text = fields['text'];
+    final content = fields['content'];
+    return (text == null || text == '') &&
+            content is String &&
+            content.isNotEmpty
+        ? content
+        : null;
+  }
+
   String get effectiveMsgType {
     // 使用 MessageTypeNormalizer 进行类型归一化
     return MessageTypeNormalizer.normalize(
@@ -609,7 +629,9 @@ class MessageModel {
     switch (msgType) {
       case MessageType.text:
         // 文本消息：直接返回文本
-        return payload['text']?.toString() ?? '';
+        return model.legacyGroupTextFrom(payload) ??
+            payload['text']?.toString() ??
+            '';
 
       case MessageType.image:
         return '[图片]';

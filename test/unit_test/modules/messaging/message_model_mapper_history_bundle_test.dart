@@ -45,6 +45,25 @@ void main() {
     SqliteService.setDbForTest(null);
   });
 
+  test('cached Journal group text reaches the actual bubble mapper', () async {
+    final model = MessageModel.fromJson({
+      'id': 'legacy-group-text',
+      'type': 'C2G',
+      'from': 8001,
+      'to': 8002,
+      'msg_type': MessageType.text,
+      'status': IMBoyMessageStatus.delivered,
+      'conversation_uk3': 'C2G_user1_8002',
+      'payload': '{"content":"Cached Journal body"}',
+    }, fromLocalStore: true);
+
+    final message = await model.toTypeMessage();
+
+    expect(message, isA<TextMessage>());
+    expect((message as TextMessage).text, 'Cached Journal body');
+    expect(model.payload, {'content': 'Cached Journal body'});
+  });
+
   Map<String, dynamic> bundlePayload() => <String, dynamic>{
     'bundle_version': 1,
     'title': '产品群',
