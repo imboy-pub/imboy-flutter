@@ -25,6 +25,7 @@ library;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:imboy/modules/enterprise_announcements/enterprise_announcements_page.dart';
 import 'package:imboy/modules/organization/domain/organization_models.dart';
 import 'package:imboy/modules/attachments/organization_attachments_page.dart';
 
@@ -93,6 +94,20 @@ List<RouteBase> organizationRoutes() => [
           ),
         ),
         routes: [
+          GoRoute(
+            path: 'announcements/:messageId',
+            name: 'organization_announcement',
+            pageBuilder: (context, state) => CupertinoPage(
+              key: state.pageKey,
+              child: OrganizationSessionBoundary(
+                builder: (accountKey) => EnterpriseAnnouncementDetailRoute(
+                  accountKey: accountKey,
+                  organizationId: state.pathParameters['orgId'] ?? '',
+                  messageId: state.pathParameters['messageId'] ?? '',
+                ),
+              ),
+            ),
+          ),
           GoRoute(
             path: 'attachments',
             name: 'organization_attachments',

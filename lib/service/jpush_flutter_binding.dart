@@ -36,6 +36,9 @@ import 'package:go_router/go_router.dart';
 
 import 'package:imboy/component/helper/func.dart' show iPrint;
 import 'package:imboy/config/init.dart' show navigatorKey;
+import 'package:imboy/service/auth_session_scope.dart';
+import 'package:imboy/service/notification.dart'
+    show navigateToOrganizationAnnouncement;
 import 'package:imboy/service/notification_payload_rules.dart';
 import 'package:imboy/service/optional_sdk_consent.dart';
 import 'package:imboy/service/push_notification_service.dart';
@@ -350,7 +353,15 @@ void routeNotificationTapLikePushService(
   NotificationParseResult result, [
   int retry = 0,
   Object? expectedGrant,
+  AuthSessionScope? expectedSession,
 ]) {
+  final announcementSession = result is NotificationAnnouncementRoute
+      ? expectedSession ?? authSessionReader.current
+      : null;
+  if (announcementSession != null &&
+      !authSessionReader.isCurrent(announcementSession)) {
+    return;
+  }
   if (expectedGrant != null &&
       OptionalSdkConsent.instance.grant(OptionalSdkPurpose.push) !=
           expectedGrant) {
@@ -364,7 +375,12 @@ void routeNotificationTapLikePushService(
   if (context == null || !context.mounted) {
     if (retry < 5) {
       Future<dynamic>.delayed(const Duration(milliseconds: 500), () {
-        routeNotificationTapLikePushService(result, retry + 1, expectedGrant);
+        routeNotificationTapLikePushService(
+          result,
+          retry + 1,
+          expectedGrant,
+          announcementSession,
+        );
       });
       return;
     }
@@ -384,6 +400,8 @@ void routeNotificationTapLikePushService(
     case NotificationOrgInvitationRoute():
       iPrint('[JPush] 导航到我的组织邀请页');
       context.go(result.toRoutePath());
+    case NotificationAnnouncementRoute():
+      navigateToOrganizationAnnouncement(context, result);
     case NotificationParseSkip(:final reason):
       iPrint('[JPush] 跳过路由: reason=$reason');
   }

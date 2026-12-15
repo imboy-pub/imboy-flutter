@@ -82,6 +82,14 @@ class EnterpriseAnnouncementApi {
     return item;
   }
 
+  Future<void> markRead(String organizationId, String messageId) async {
+    final id = EnterpriseAnnouncement._parseMessageId(messageId);
+    final response = await _http.post('${_path(organizationId)}/$id/read');
+    if (_payload(response)['read'] != true) {
+      throw const FormatException('Invalid announcement read receipt');
+    }
+  }
+
   String _path(String organizationId) {
     if (!_positiveDecimal.hasMatch(organizationId)) {
       throw ArgumentError.value(organizationId, 'organizationId');
