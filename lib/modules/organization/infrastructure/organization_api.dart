@@ -53,8 +53,82 @@ class OrganizationApiException implements Exception {
   String toString() => 'OrganizationApiException($code): $message';
 }
 
+class GroupMemberEligibility {
+  const GroupMemberEligibility({
+    required this.eligible,
+    required this.willJoinWorkspace,
+    required this.alreadyGroupMember,
+    required this.reason,
+  });
+
+  final bool eligible;
+  final bool willJoinWorkspace;
+  final bool alreadyGroupMember;
+  final String? reason;
+}
+
 /// Organization API 客户端。
 class OrganizationApi extends HttpClient implements HumanDirectoryDataSource {
+  /// 批量查询企业群选人资格。写入前还会由服务端重新检查。
+  Future<Map<EntityId, GroupMemberEligibility>> groupMemberEligibility({
+    required EntityId workspaceId,
+    EntityId? groupId,
+    required Iterable<EntityId> userIds,
+  }) async {
+    final requested = userIds.toSet();
+    if (requested.isEmpty) return const {};
+    if (requested.length > 200) {
+      throw ArgumentError.value(
+        requested.length,
+        'userIds',
+        'At most 200 users',
+      );
+    }
+
+    final response = await post(
+      '/api/v1/group_member/eligibility',
+      data: {
+        'workspace_id': workspaceId,
+        'group_id': ?groupId,
+        'user_ids': requested.toList(),
+      },
+    );
+    final items = _ensureOk(response)['items'];
+    if (items is! List) {
+      throw const FormatException('Missing eligibility items');
+    }
+
+    final result = <EntityId, GroupMemberEligibility>{};
+    for (final item in items) {
+      if (item is! Map) throw const FormatException('Invalid eligibility item');
+      final rawId = item['user_id'];
+      final id = rawId is String || rawId is int ? entityIdOf(rawId) : '';
+      final eligible = item['eligible'];
+      final backfill = item['will_join_workspace'];
+      final already = item['already_group_member'];
+      final reason = item['reason'];
+      if (!requested.contains(id) ||
+          result.containsKey(id) ||
+          eligible is! bool ||
+          backfill is! bool ||
+          already is! bool ||
+          (reason != null && reason is! String)) {
+        throw const FormatException('Invalid eligibility result');
+      }
+      final canSelect = eligible && !already && reason == null;
+      result[id] = GroupMemberEligibility(
+        eligible: canSelect,
+        willJoinWorkspace: canSelect && backfill,
+        alreadyGroupMember: already,
+        reason: reason as String?,
+      );
+    }
+    if (result.length != requested.length) {
+      throw const FormatException('Incomplete eligibility result');
+    }
+    return result;
+  }
+
   // ==================== 组织本体 ====================
 
   /// 我所在的组织（分页；suspended/removed 成员不出现在结果里）。
