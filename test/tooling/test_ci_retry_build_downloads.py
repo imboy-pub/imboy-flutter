@@ -18,7 +18,7 @@ DEPENDENCY_STEPS = (
     ('ci.yml', 'build-ios', 'Get dependencies', True),
     ('ci.yml', 'route-smoke-test', 'Prepare host', True),
     ('quality.yml', 'sqlite-migration-gate', 'Get dependencies', False),
-    ('quality.yml', 'flutter-analyze', 'Get dependencies', False),
+    ('quality.yml', 'flutter-analyze', 'Get dependencies', True),
 )
 GRADLE_ERROR = (
     'Exception in thread "main" java.io.IOException: Server returned HTTP response '
