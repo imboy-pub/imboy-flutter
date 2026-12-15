@@ -14,6 +14,7 @@ import 'package:imboy/modules/organization/domain/organization_direct_conversati
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_api.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_cache.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_message_service.dart';
+import 'package:imboy/page/chat/chat/attachment_handler.dart';
 import 'package:imboy/service/storage.dart';
 
 const String _orgId = '7266418340025468930';
@@ -415,6 +416,70 @@ void main() {
       expect(cache.readHistory('u1', _orgId, _convId).single.msgId, 'm1');
       expect(cache.readHistory('u1', _orgId, 'other-conv'), isEmpty);
       expect(cache.readHistory('u2', _orgId, _convId), isEmpty);
+    });
+  });
+
+  group('attachment scope', () {
+    test('ORG_DM uk3 derives org_dm scope before personal C2C', () {
+      final uk3 = organizationDirectUk3(_orgId, _convId);
+      final scope = ChatAttachmentHandler.deriveUploadScope(
+        conversationUk3: uk3,
+        currentUid: '100',
+        peerId: _peerId,
+        type: 'C2C',
+      );
+      expect(scope.scope, 'org_dm');
+      expect(scope.scopeRef, 'org_dm:$_orgId:$_convId');
+    });
+
+    test('personal C2C/C2G/private derivation stays unchanged', () {
+      final c2c = ChatAttachmentHandler.deriveUploadScope(
+        conversationUk3: 'C2C_100_$_peerId',
+        currentUid: '100',
+        peerId: _peerId,
+        type: 'C2C',
+      );
+      expect(c2c.scope, 'c2c');
+      expect(c2c.scopeRef, 'c2c:100:$_peerId');
+      final c2g = ChatAttachmentHandler.deriveUploadScope(
+        conversationUk3: 'C2G_100_55',
+        currentUid: '100',
+        peerId: '55',
+        type: 'C2G',
+      );
+      expect(c2g.scope, 'group');
+      expect(c2g.scopeRef, '55');
+      final unknown = ChatAttachmentHandler.deriveUploadScope(
+        conversationUk3: 'ORG_DM:bad:1',
+        currentUid: '100',
+        peerId: _peerId,
+        type: 'C2S',
+      );
+      expect(unknown.scope, 'private');
+      expect(unknown.scopeRef, isNull);
+    });
+
+    test('seal request uses org_dm binding only when payload is encrypted', () {
+      final scopeRef = 'org_dm:$_orgId:$_convId';
+      final sealed = ChatAttachmentHandler.buildSealRequest(
+        rolloutEnabled: true,
+        payloadWillBeEncrypted: true,
+        messageId: 'm1',
+        conversationId: scopeRef,
+        senderUid: '100',
+        attachmentId: 'att1',
+      );
+      expect(sealed, isNotNull);
+      expect(sealed!.bindingHash.length, 32);
+      final plaintext = ChatAttachmentHandler.buildSealRequest(
+        rolloutEnabled: true,
+        payloadWillBeEncrypted: false,
+        messageId: 'm1',
+        conversationId: scopeRef,
+        senderUid: '100',
+        attachmentId: 'att1',
+      );
+      expect(plaintext, isNull);
     });
   });
 
