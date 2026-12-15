@@ -610,8 +610,20 @@ class OlmSessionService {
 
   // ===== Session（每对端 DR 会话）管理 =====
 
-  String _sessionKey(String peerUid, String peerDeviceId) =>
-      '$_sessionPicklePrefix$peerUid:$peerDeviceId';
+  String _storeUid(String peerUid, String? sessionScope) =>
+      sessionScope == null || sessionScope.isEmpty
+      ? peerUid
+      : '$sessionScope|$peerUid';
+
+  String _lockKey(String peerUid, String peerDeviceId, String? sessionScope) =>
+      '${_storeUid(peerUid, sessionScope)}:$peerDeviceId';
+
+  String _sessionKey(
+    String peerUid,
+    String peerDeviceId, [
+    String? sessionScope,
+  ]) =>
+      '$_sessionPicklePrefix${_storeUid(peerUid, sessionScope)}:$peerDeviceId';
 
   String _sessionInvalidatedKey(
     String owner,
@@ -624,18 +636,22 @@ class OlmSessionService {
   /// 驱逐是必需的：`session.encrypt/decrypt` 会就地推进内存中的 ratchet，若此时
   /// 无法持久化又保留内存副本，就会出现「内存已推进、磁盘未推进」的分叉——进程
   /// 重启后回滚到磁盘状态，重用已消费的 message key（ADR 14 §4.2 不变量 6/7）。
-  Future<CryptoStore> _requireStore(String peerUid, String peerDeviceId) async {
+  Future<CryptoStore> _requireStore(
+    String peerUid,
+    String peerDeviceId, [
+    String? sessionScope,
+  ]) async {
     CryptoStore? store;
     try {
       store = await cryptoStore;
     } on Object {
-      _sessions.remove(_sessionKey(peerUid, peerDeviceId));
+      _sessions.remove(_sessionKey(peerUid, peerDeviceId, sessionScope));
       throw OlmStateCommitException(
         'crypto store unavailable; refusing to advance ratchet',
       );
     }
     if (store == null) {
-      _sessions.remove(_sessionKey(peerUid, peerDeviceId));
+      _sessions.remove(_sessionKey(peerUid, peerDeviceId, sessionScope));
       throw OlmStateCommitException(
         'crypto store unavailable; refusing to advance ratchet for '
         '$peerUid:$peerDeviceId',
@@ -644,12 +660,17 @@ class OlmSessionService {
     return store;
   }
 
-  Future<vod.Session?> _loadSession(String peerUid, String peerDeviceId) async {
+  Future<vod.Session?> _loadSession(
+    String peerUid,
+    String peerDeviceId, [
+    String? sessionScope,
+  ]) async {
     _captureSessionGuard()();
     final user = UserRepoLocal.to;
     final owner = user.currentUid;
     final generation = user.sessionGeneration;
-    final versionKey = '$owner:$peerUid:$peerDeviceId';
+    final storeUid = _storeUid(peerUid, sessionScope);
+    final versionKey = '$owner:$storeUid:$peerDeviceId';
     final version = _sessionInvalidationVersions[versionKey] ?? 0;
     void requireCurrent() {
       if (owner.isEmpty ||
@@ -662,36 +683,39 @@ class OlmSessionService {
     }
 
     requireCurrent();
-    final key = _sessionKey(peerUid, peerDeviceId);
+    final key = _sessionKey(peerUid, peerDeviceId, sessionScope);
     final cached = _sessions[key];
     if (cached != null) return cached;
     final pickleKey = await _pickleKey();
     requireCurrent();
 
     // E2EE-030: 事务存储（SQLCipher）是 ratchet 状态的唯一权威副本
-    final store = await _requireStore(peerUid, peerDeviceId);
+    final store = await _requireStore(peerUid, peerDeviceId, sessionScope);
     requireCurrent();
-    final markerKey = _sessionInvalidatedKey(owner, peerUid, peerDeviceId);
+    final markerKey = _sessionInvalidatedKey(owner, storeUid, peerDeviceId);
     final marker = await StorageSecureService.to.read(key: markerKey);
     requireCurrent();
     if (marker == 'pending') {
       throw StateError('Olm session invalidation pending');
     }
     var stored = await store.loadSession(
-      peerUid: peerUid,
+      peerUid: storeUid,
       peerDeviceId: peerDeviceId,
     );
     requireCurrent();
 
     // 旧副本无账号归属；保留它并以账号标记禁止重复导入，避免跨账号删除。
-    if ((stored == null || stored.isEmpty) && marker == null) {
+    // Organization-direct scopes never import the unscoped legacy pickle.
+    if ((stored == null || stored.isEmpty) &&
+        marker == null &&
+        (sessionScope == null || sessionScope.isEmpty)) {
       final legacy = await StorageSecureService.to.read(key: key);
       requireCurrent();
       if (legacy != null && legacy.isNotEmpty) {
         await StorageSecureService.to.write(key: markerKey, value: 'pending');
         requireCurrent();
         await store.persistSession(
-          peerUid: peerUid,
+          peerUid: storeUid,
           peerDeviceId: peerDeviceId,
           pickle: legacy,
         );
@@ -713,7 +737,7 @@ class OlmSessionService {
     } catch (e) {
       // Finding 014：Rust 层 unpickle 错误可能携带 pickle/会话材料片段，只记类型
       AppLogger.error(
-        '[olm] session unpickle failed $peerUid:$peerDeviceId '
+        '[olm] session unpickle failed $storeUid:$peerDeviceId '
         '(errType=${e.runtimeType})',
       );
       return null;
@@ -794,22 +818,23 @@ class OlmSessionService {
     String peerUid,
     String peerDeviceId,
     vod.Session session,
-    void Function() guard,
-  ) async {
-    final store = await _requireStore(peerUid, peerDeviceId);
+    void Function() guard, [
+    String? sessionScope,
+  ]) async {
+    final store = await _requireStore(peerUid, peerDeviceId, sessionScope);
     final pickleKey = await _pickleKey(guard);
     try {
       await store.persistSession(
-        peerUid: peerUid,
+        peerUid: _storeUid(peerUid, sessionScope),
         peerDeviceId: peerDeviceId,
         pickle: session.toPickleEncrypted(pickleKey),
       );
       guard();
     } on Object {
-      _sessions.remove(_sessionKey(peerUid, peerDeviceId));
+      _sessions.remove(_sessionKey(peerUid, peerDeviceId, sessionScope));
       rethrow;
     }
-    _sessions[_sessionKey(peerUid, peerDeviceId)] = session;
+    _sessions[_sessionKey(peerUid, peerDeviceId, sessionScope)] = session;
   }
 
   // ===== 会话标识（PFv3 protected_header.session_ref）=====
@@ -835,14 +860,18 @@ class OlmSessionService {
   ///
   /// ⚠️ 副作用：对某设备**首次**发消息时，claim prekey 的网络请求会发生在
   /// 本方法内（而非 encrypt 内），时序比改动前提前一步。
-  Future<String> ensureSessionId(String peerUid, String peerDeviceId) async {
+  Future<String> ensureSessionId(
+    String peerUid,
+    String peerDeviceId, {
+    String? sessionScope,
+  }) async {
     final guard = _captureSessionGuard();
     await ensureOutboundIdentity();
-    final lockKey = '$peerUid:$peerDeviceId';
+    final lockKey = _lockKey(peerUid, peerDeviceId, sessionScope);
     final lock = _sessionLocks.putIfAbsent(lockKey, () => Lock());
     return lock.synchronized(() async {
       guard();
-      final loaded = await _loadSession(peerUid, peerDeviceId);
+      final loaded = await _loadSession(peerUid, peerDeviceId, sessionScope);
       guard();
       if (loaded != null) return loaded.sessionId;
 
@@ -858,7 +887,13 @@ class OlmSessionService {
         guard,
       );
       guard();
-      await _persistSession(peerUid, peerDeviceId, session, guard);
+      await _persistSession(
+        peerUid,
+        peerDeviceId,
+        session,
+        guard,
+        sessionScope,
+      );
       return session.sessionId;
     });
   }
@@ -878,27 +913,28 @@ class OlmSessionService {
     required String plaintext,
     String? outboxId,
     String? outboxPayload,
+    String? sessionScope,
   }) async {
     final guard = _captureSessionGuard();
     await ensureOutboundIdentity();
-    final lockKey = '$peerUid:$peerDeviceId';
+    final lockKey = _lockKey(peerUid, peerDeviceId, sessionScope);
     final lock = _sessionLocks.putIfAbsent(lockKey, () => Lock());
     return lock.synchronized(() async {
       guard();
       // 首次（无本地 session）：claim prekey + X3DH 协商
       final session =
-          await _loadSession(peerUid, peerDeviceId) ??
+          await _loadSession(peerUid, peerDeviceId, sessionScope) ??
           await _establishOutboundSession(peerUid, peerDeviceId, guard);
       guard();
       final result = session.encrypt(plaintext);
 
       // S2.3: 原子 ratchet + outbox
       if (outboxId != null && outboxPayload != null) {
-        final store = await _requireStore(peerUid, peerDeviceId);
+        final store = await _requireStore(peerUid, peerDeviceId, sessionScope);
         final pickleKey = await _pickleKey(guard);
         try {
           await store.persistSessionWithOutbox(
-            peerUid: peerUid,
+            peerUid: _storeUid(peerUid, sessionScope),
             peerDeviceId: peerDeviceId,
             pickle: session.toPickleEncrypted(pickleKey),
             outboxId: outboxId,
@@ -908,12 +944,18 @@ class OlmSessionService {
         } on Object {
           // AC-16 原子性：事务失败（ratchet 与 outbox 均未落盘）→ 驱逐已
           // 推进的内存 ratchet 副本，不得带着分叉状态继续（同 _persistSession）。
-          _sessions.remove(_sessionKey(peerUid, peerDeviceId));
+          _sessions.remove(_sessionKey(peerUid, peerDeviceId, sessionScope));
           rethrow;
         }
-        _sessions[_sessionKey(peerUid, peerDeviceId)] = session;
+        _sessions[_sessionKey(peerUid, peerDeviceId, sessionScope)] = session;
       } else {
-        await _persistSession(peerUid, peerDeviceId, session, guard);
+        await _persistSession(
+          peerUid,
+          peerDeviceId,
+          session,
+          guard,
+          sessionScope,
+        );
       }
 
       return (

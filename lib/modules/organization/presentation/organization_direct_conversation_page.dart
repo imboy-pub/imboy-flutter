@@ -1,0 +1,694 @@
+/// Organization direct conversation chat page (T22/T23).
+///
+/// History/search are read through the organization direct conversation
+/// endpoints; sends reuse the existing Journal C2C send/retry/ACK pipeline with
+/// conversation_kind/id and a domain-scoped local conversation key.
+library;
+
+import 'dart:async';
+
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_api.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_cache.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_direct_message_service.dart';
+import 'package:imboy/modules/organization/presentation/organization_direct_conversation_provider.dart';
+import 'package:imboy/service/event_bus.dart';
+import 'package:imboy/service/events/common_events.dart';
+import 'package:imboy/store/model/message_model.dart';
+import 'package:imboy/store/repository/user_repo_local.dart';
+import 'package:imboy/store/repository/user_repo_provider.dart';
+import 'package:imboy/theme/default/app_colors.dart';
+import 'package:imboy/theme/default/app_spacing.dart';
+import 'package:imboy/theme/default/font_types.dart';
+
+class OrganizationDirectConversationPage extends ConsumerStatefulWidget {
+  const OrganizationDirectConversationPage({
+    super.key,
+    required this.organizationId,
+    required this.conversationId,
+    this.peerUserId = '',
+    this.peerTitle = '',
+    this.peerAvatar = '',
+  });
+
+  final String organizationId;
+  final String conversationId;
+  final String peerUserId;
+  final String peerTitle;
+  final String peerAvatar;
+
+  @override
+  ConsumerState<OrganizationDirectConversationPage> createState() =>
+      _OrganizationDirectConversationPageState();
+}
+
+class _OrganizationDirectConversationPageState
+    extends ConsumerState<OrganizationDirectConversationPage> {
+  final _service = const OrganizationDirectMessageService();
+  final _cache = const OrganizationDirectConversationCache();
+  final _input = TextEditingController();
+  final _search = TextEditingController();
+  final _subscriptions = <StreamSubscription<dynamic>>[];
+
+  List<OrganizationDirectHistoryMessage> _history = const [];
+  List<MessageModel> _local = const [];
+  final Map<String, String> _localText = {};
+  final Map<String, DecodedOrganizationDirectMessage> _decoded = {};
+  int _nextSeq = 0;
+  bool _hasMore = false;
+  bool _loading = false;
+  bool _loadingMore = false;
+  bool _sending = false;
+  String? _error;
+
+  bool _searchActive = false;
+  bool _searching = false;
+  List<OrganizationDirectHistoryMessage> _searchResults = const [];
+  int _searchTotal = 0;
+  bool _searchHasMore = false;
+  final Map<String, DecodedOrganizationDirectMessage> _searchDecoded = {};
+
+  String get _uk3 =>
+      organizationDirectUk3(widget.organizationId, widget.conversationId);
+
+  String get _uid => UserRepoLocal.to.currentUid;
+
+  @override
+  void initState() {
+    super.initState();
+    final uid = _uid;
+    if (uid.isNotEmpty) {
+      final cached = _cache.readHistory(
+        uid,
+        widget.organizationId,
+        widget.conversationId,
+      );
+      _history = cached;
+      unawaited(_bootstrapCached(cached));
+    }
+    _subscriptions.add(
+      AppEventBus.on<DataWrapperEvent<dynamic>>().listen((event) {
+        if (event.dataType == 'OrganizationDirectSaved') {
+          final data = event.data;
+          if (data is Map &&
+              '${data['conversation_id']}' == widget.conversationId) {
+            unawaited(_loadLocal());
+          }
+          return;
+        }
+        if (event.dataType != 'OrganizationDirectHistoryMessage') return;
+        final data = event.data;
+        if (data is! OrganizationDirectHistoryMessage) return;
+        if (data.conversationId != widget.conversationId) return;
+        unawaited(_appendIncoming(data));
+      }),
+    );
+    unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    for (final sub in _subscriptions) {
+      unawaited(sub.cancel());
+    }
+    _input.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _bootstrapCached(
+    List<OrganizationDirectHistoryMessage> cached,
+  ) async {
+    await _loadLocal();
+    await _decodeMessages(cached);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _appendIncoming(OrganizationDirectHistoryMessage message) async {
+    if (!mounted) return;
+    if (_history.any((row) => row.msgId == message.msgId)) return;
+    final decoded = await _service.decodeHistory(message);
+    if (!mounted) return;
+    setState(() {
+      _history = [..._history, message]..sort(_compareHistory);
+      _decoded[message.msgId] = decoded;
+      if (message.convSeq > _nextSeq) _nextSeq = message.convSeq;
+    });
+    await _persistCache();
+    await _loadLocal();
+  }
+
+  Future<void> _refresh() async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final api = ref.read(organizationDirectConversationApiProvider);
+      await _loadLocal();
+      final page = await api.history(
+        widget.organizationId,
+        widget.conversationId,
+        afterSeq: 0,
+        limit: 50,
+      );
+      await _decodeMessages(page.messages);
+      if (!mounted) return;
+      setState(() {
+        final merged = <String, OrganizationDirectHistoryMessage>{
+          for (final row in _history) row.msgId: row,
+          for (final row in page.messages) row.msgId: row,
+        };
+        _history = merged.values.toList()..sort(_compareHistory);
+        _nextSeq = page.nextSeq;
+        _hasMore = page.hasMore;
+        _loading = false;
+      });
+      await _persistCache();
+      await _loadLocal();
+    } on OrganizationDirectApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.isForbidden || e.isUnauthorized ? '' : e.message;
+        if (e.isForbidden || e.isUnauthorized) {
+          _history = const [];
+          _decoded.clear();
+        }
+      });
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final api = ref.read(organizationDirectConversationApiProvider);
+      final page = await api.history(
+        widget.organizationId,
+        widget.conversationId,
+        afterSeq: _nextSeq,
+        limit: 50,
+      );
+      await _decodeMessages(page.messages);
+      if (!mounted) return;
+      setState(() {
+        final merged = <String, OrganizationDirectHistoryMessage>{
+          for (final row in _history) row.msgId: row,
+          for (final row in page.messages) row.msgId: row,
+        };
+        _history = merged.values.toList()..sort(_compareHistory);
+        _nextSeq = page.nextSeq;
+        _hasMore = page.hasMore;
+        _loadingMore = false;
+      });
+      await _persistCache();
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingMore = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  Future<void> _decodeMessages(
+    List<OrganizationDirectHistoryMessage> rows,
+  ) async {
+    for (final row in rows) {
+      if (_decoded.containsKey(row.msgId)) continue;
+      final local = _localText[row.msgId];
+      if (local != null) {
+        _decoded[row.msgId] = DecodedOrganizationDirectMessage(
+          text: local,
+          encrypted: row.isEncrypted,
+        );
+        continue;
+      }
+      _decoded[row.msgId] = await _service.decodeHistory(row);
+    }
+  }
+
+  Future<void> _persistCache() async {
+    final uid = _uid;
+    if (uid.isEmpty) return;
+    await _cache.writeHistory(
+      uid,
+      widget.organizationId,
+      widget.conversationId,
+      _history,
+    );
+  }
+
+  Future<void> _loadLocal() async {
+    try {
+      final rows = await _service.localMessages(_uk3);
+      if (!mounted) return;
+      setState(() {
+        _local = rows;
+        _localText
+          ..clear()
+          ..addEntries(
+            rows.map(
+              (row) => MapEntry(
+                row.id,
+                OrganizationDirectMessageService.extractText(row.payload),
+              ),
+            ),
+          );
+      });
+    } on Object {
+      // Local message cache may be unavailable before DB init.
+    }
+  }
+
+  Future<void> _send() async {
+    final text = _input.text.trim();
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      final peer = widget.peerUserId.isNotEmpty
+          ? widget.peerUserId
+          : await _resolvePeer();
+      if (peer.isEmpty) {
+        if (mounted) {
+          setState(() => _sending = false);
+        }
+        return;
+      }
+      await _service.sendText(
+        organizationId: widget.organizationId,
+        conversationId: widget.conversationId,
+        peerUserId: peer,
+        text: text,
+      );
+      if (!mounted) return;
+      _input.clear();
+      setState(() => _sending = false);
+      await _loadLocal();
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() => _sending = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  Future<String> _resolvePeer() async {
+    final uid = _uid;
+    if (uid.isEmpty) return '';
+    final cache = ref.read(organizationDirectConversationCacheProvider);
+    for (final row in cache.readList(uid, widget.organizationId)) {
+      if (row.id == widget.conversationId) return row.peerUserId;
+    }
+    return '';
+  }
+
+  Future<void> _retry(MessageModel row) async {
+    await _service.retryFailed(row.id);
+    await _loadLocal();
+  }
+
+  Future<void> _runSearch() async {
+    final keyword = _search.text.trim();
+    if (keyword.isEmpty) {
+      setState(() {
+        _searchActive = false;
+        _searchResults = const [];
+        _searchDecoded.clear();
+      });
+      return;
+    }
+    setState(() {
+      _searchActive = true;
+      _searching = true;
+    });
+    try {
+      final api = ref.read(organizationDirectConversationApiProvider);
+      final page = await api.search(
+        widget.organizationId,
+        widget.conversationId,
+        keyword,
+        limit: 20,
+        offset: 0,
+      );
+      final decoded = <String, DecodedOrganizationDirectMessage>{};
+      for (final row in page.messages) {
+        decoded[row.msgId] = await _service.decodeHistory(row);
+      }
+      if (!mounted) return;
+      setState(() {
+        _searching = false;
+        _searchResults = page.messages;
+        _searchTotal = page.total;
+        _searchHasMore = page.hasMore;
+        _searchDecoded
+          ..clear()
+          ..addAll(decoded);
+      });
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _searching = false;
+        _searchResults = const [];
+        _error = e.toString();
+      });
+    }
+  }
+
+  Future<void> _loadMoreSearch() async {
+    if (_searching || !_searchHasMore) return;
+    final keyword = _search.text.trim();
+    if (keyword.isEmpty) return;
+    setState(() => _searching = true);
+    try {
+      final api = ref.read(organizationDirectConversationApiProvider);
+      final page = await api.search(
+        widget.organizationId,
+        widget.conversationId,
+        keyword,
+        limit: 20,
+        offset: _searchResults.length,
+      );
+      final decoded = <String, DecodedOrganizationDirectMessage>{};
+      for (final row in page.messages) {
+        decoded[row.msgId] =
+            _searchDecoded[row.msgId] ?? await _service.decodeHistory(row);
+      }
+      if (!mounted) return;
+      setState(() {
+        _searching = false;
+        _searchResults = [..._searchResults, ...page.messages];
+        _searchTotal = page.total;
+        _searchHasMore = page.hasMore;
+        _searchDecoded.addAll(decoded);
+      });
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _searching = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  void _closeSearch() {
+    _search.clear();
+    setState(() {
+      _searchActive = false;
+      _searchResults = const [];
+      _searchDecoded.clear();
+    });
+  }
+
+  static int _compareHistory(
+    OrganizationDirectHistoryMessage a,
+    OrganizationDirectHistoryMessage b,
+  ) {
+    final seq = a.convSeq.compareTo(b.convSeq);
+    if (seq != 0) return seq;
+    final time = a.createdAt.compareTo(b.createdAt);
+    return time != 0 ? time : a.msgId.compareTo(b.msgId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(currentUserProvider.select((user) => user?.uid));
+    final brightness = Theme.of(context).brightness;
+    final title = widget.peerTitle.isNotEmpty
+        ? widget.peerTitle
+        : (widget.peerUserId.isNotEmpty ? widget.peerUserId : _uk3);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(
+            key: const ValueKey('org-direct-refresh'),
+            icon: const Icon(CupertinoIcons.arrow_clockwise),
+            onPressed: _refresh,
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: AppSpacing.allRegular,
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('org-direct-search-input'),
+                    controller: _search,
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      hintText: context.t.common.searchHint,
+                      prefixIcon: const Icon(CupertinoIcons.search, size: 18),
+                    ),
+                    onSubmitted: (_) => unawaited(_runSearch()),
+                  ),
+                ),
+                if (_searchActive)
+                  IconButton(
+                    key: const ValueKey('org-direct-search-close'),
+                    icon: const Icon(CupertinoIcons.clear),
+                    onPressed: _closeSearch,
+                  ),
+              ],
+            ),
+          ),
+          if (_searchActive)
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.regular,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${context.t.common.searchResults} ($_searchTotal)',
+                      style: context.textStyle(
+                        FontSizeType.caption2,
+                        color: AppColors.getTextColor(
+                          brightness,
+                          isSecondary: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                  CupertinoButton(
+                    key: const ValueKey('org-direct-search-run'),
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(44, 44),
+                    onPressed: () => unawaited(_runSearch()),
+                    child: Text(context.t.common.search),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: _searchActive
+                ? _searchList(brightness)
+                : _messageList(brightness),
+          ),
+          if (!_searchActive) _composer(),
+        ],
+      ),
+    );
+  }
+
+  Widget _searchList(Brightness brightness) {
+    if (_searching && _searchResults.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_searchResults.isEmpty) {
+      return Center(child: Text(context.t.common.searchNoResults));
+    }
+    return ListView.separated(
+      padding: AppSpacing.allRegular,
+      itemCount: _searchResults.length + (_searchHasMore ? 1 : 0),
+      separatorBuilder: (_, _) => Divider(
+        height: 0.5,
+        color: AppColors.getIosSeparator(brightness).withValues(alpha: 0.3),
+      ),
+      itemBuilder: (context, index) {
+        if (index >= _searchResults.length) {
+          return Center(
+            child: CupertinoButton(
+              key: const ValueKey('org-direct-search-more'),
+              onPressed: _searching ? null : () => unawaited(_loadMoreSearch()),
+              child: Text(context.t.common.loadMore),
+            ),
+          );
+        }
+        final row = _searchResults[index];
+        final decoded = _searchDecoded[row.msgId];
+        return ListTile(
+          key: ValueKey('org-direct-search-${row.msgId}'),
+          title: Text(decoded?.text ?? ''),
+          subtitle: Text(
+            row.from == _uid ? context.t.chat.sendMessage : row.from,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _messageList(Brightness brightness) {
+    if (_loading && _history.isEmpty && _local.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final items = <_MessageItem>[];
+    final historyIds = <String>{};
+    for (final row in _history) {
+      historyIds.add(row.msgId);
+      final local = _localText[row.msgId];
+      items.add(
+        _MessageItem(
+          id: row.msgId,
+          mine: row.from == _uid,
+          createdAt: row.createdAt,
+          text: local ?? _decoded[row.msgId]?.text ?? '',
+          failed: local == null && _decoded[row.msgId]?.failed == true,
+        ),
+      );
+    }
+    for (final row in _local) {
+      if (historyIds.contains(row.id)) continue;
+      items.add(
+        _MessageItem(
+          id: row.id,
+          mine: row.isAuthor == 1,
+          createdAt: row.createdAt,
+          text: _localText[row.id] ?? '',
+          failed: row.status == IMBoyMessageStatus.error,
+          pending: row,
+        ),
+      );
+    }
+    items.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    if (items.isEmpty) {
+      return Center(
+        child: Text(
+          _error == null || _error!.isEmpty ? '' : _error!,
+          style: context.textStyle(
+            FontSizeType.footnote,
+            color: AppColors.iosGray,
+          ),
+        ),
+      );
+    }
+    return ListView.builder(
+      key: ValueKey('org-direct-messages-${widget.conversationId}'),
+      padding: AppSpacing.allRegular,
+      itemCount: items.length + (_hasMore ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (index >= items.length) {
+          return Center(
+            child: CupertinoButton(
+              key: const ValueKey('org-direct-load-more'),
+              onPressed: _loadingMore ? null : () => unawaited(_loadMore()),
+              child: Text(
+                _loadingMore
+                    ? context.t.common.loading
+                    : context.t.common.loadMore,
+              ),
+            ),
+          );
+        }
+        final item = items[index];
+        return Align(
+          alignment: item.mine ? Alignment.centerRight : Alignment.centerLeft,
+          child: GestureDetector(
+            key: ValueKey('org-direct-msg-${item.id}'),
+            onTap: item.failed && item.pending != null
+                ? () => unawaited(_retry(item.pending!))
+                : null,
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 4),
+              padding: AppSpacing.allSmall,
+              decoration: BoxDecoration(
+                color: item.mine
+                    ? AppColors.primary
+                    : (brightness == Brightness.dark
+                          ? AppColors.darkSurface
+                          : AppColors.lightSurface),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                item.text,
+                style: context.textStyle(
+                  FontSizeType.body,
+                  color: item.mine
+                      ? AppColors.onPrimary
+                      : AppColors.getTextColor(brightness),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _composer() {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: AppSpacing.allRegular,
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const ValueKey('org-direct-input'),
+                controller: _input,
+                minLines: 1,
+                maxLines: 4,
+                decoration: const InputDecoration(border: OutlineInputBorder()),
+              ),
+            ),
+            AppSpacing.horizontalSmall,
+            CupertinoButton.filled(
+              key: const ValueKey('org-direct-send'),
+              onPressed: _sending ? null : () => unawaited(_send()),
+              child: Text(
+                _sending ? context.t.chat.sending : context.t.chat.send,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageItem {
+  const _MessageItem({
+    required this.id,
+    required this.mine,
+    required this.createdAt,
+    required this.text,
+    this.failed = false,
+    this.pending,
+  });
+
+  final String id;
+  final bool mine;
+  final int createdAt;
+  final String text;
+  final bool failed;
+  final MessageModel? pending;
+}

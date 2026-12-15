@@ -1,0 +1,373 @@
+/// T22/T23 organization direct conversation models, API contract, cache
+/// isolation, and message extraction tests (no real backend/device).
+library;
+
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:imboy/component/http/http_client.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_api.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_cache.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_direct_message_service.dart';
+import 'package:imboy/service/storage.dart';
+
+const String _orgId = '7266418340025468930';
+const String _peerId = '7266418340025468931';
+const String _convId = '7266418340025469001';
+
+class _RecordingAdapter implements HttpClientAdapter {
+  _RecordingAdapter(this.statusCode, this.body);
+
+  int statusCode;
+  dynamic body;
+  final List<(String, String, Object?, Map<String, dynamic>)> requests = [];
+
+  void respond(int statusCode, dynamic body) {
+    this.statusCode = statusCode;
+    this.body = body;
+  }
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add((
+      options.method,
+      options.uri.path,
+      options.data,
+      Map<String, dynamic>.from(options.queryParameters),
+    ));
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      statusCode,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+Map<String, dynamic> _ok(dynamic payload) => {
+  'code': 0,
+  'msg': 'success',
+  'payload': payload,
+};
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await StorageService.init();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+          (call) async => null,
+        );
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+            null,
+          );
+    });
+  });
+
+  _RecordingAdapter useAdapter(int statusCode, dynamic body) {
+    final adapter = _RecordingAdapter(statusCode, body);
+    HttpClient.adapterForTest = adapter;
+    addTearDown(() => HttpClient.adapterForTest = null);
+    return adapter;
+  }
+
+  group('domain keys', () {
+    test('scoped uk3 parses and never matches personal C2C keys', () {
+      final uk3 = organizationDirectUk3(_orgId, _convId);
+      expect(uk3, 'ORG_DM:$_orgId:$_convId');
+      final parsed = parseOrganizationDirectUk3(uk3);
+      expect(parsed?.organizationId, _orgId);
+      expect(parsed?.conversationId, _convId);
+      expect(parseOrganizationDirectUk3('C2C_1_2'), isNull);
+      expect(parseOrganizationDirectUk3('ORG_DM:$_orgId:$_convId:x'), isNull);
+      expect(parseOrganizationDirectUk3('ORG_DM:a:1'), isNull);
+    });
+
+    test('crypto conversation id is domain-bound', () {
+      final crypto = organizationDirectCryptoConversationId(_convId);
+      expect(crypto, 'organization_direct:$_convId');
+      expect(organizationDirectConversationIdFromCrypto(crypto), _convId);
+      expect(organizationDirectConversationIdFromCrypto('1:2'), isNull);
+      expect(
+        organizationDirectConversationIdFromCrypto('organization_direct:a'),
+        isNull,
+      );
+    });
+
+    test('frame key detection sees either key', () {
+      expect(isOrganizationDirectFrameKeys({'conversation_kind': 'x'}), isTrue);
+      expect(isOrganizationDirectFrameKeys({'conversation_id': 1}), isTrue);
+      expect(isOrganizationDirectFrameKeys({'type': 'C2C'}), isFalse);
+    });
+  });
+
+  group('models', () {
+    test('list/ensure parse int TSIDs without precision loss', () {
+      final page = OrganizationDirectConversationPage.fromJson({
+        'list': [
+          {
+            'id': 7266418340025469001,
+            'organization_id': 7266418340025468930,
+            'peer_user_id': 7266418340025468931,
+            'peer_nickname': '同事',
+            'peer_avatar': 'avatar',
+          },
+        ],
+        'has_more': true,
+        'cursor': 7266418340025469001,
+      });
+      expect(page.list.single.id, _convId);
+      expect(page.list.single.organizationId, _orgId);
+      expect(page.list.single.peerUserId, _peerId);
+      expect(page.list.single.displayTitle, '同事');
+      expect(page.cursor, _convId);
+      expect(page.hasMore, isTrue);
+
+      final ensured = OrganizationDirectEnsureResult.fromJson({
+        'id': 7266418340025469001,
+        'organization_id': 7266418340025468930,
+        'peer_user_id': 7266418340025468931,
+      });
+      expect(ensured.id, _convId);
+      expect(ensured.peerUserId, _peerId);
+    });
+
+    test('history/search parse messages, e2ee flag and conversation keys', () {
+      final page = OrganizationDirectHistoryPage.fromJson({
+        'messages': [
+          {
+            'msg_id': 'm1',
+            'chat_type': 'c2c',
+            'conv_seq': 3,
+            'msg_type': 'text',
+            'from': '1',
+            'to': '2',
+            'e2ee': null,
+            'payload': {'text': 'hello'},
+            'created_at': 1000,
+            'server_ts': 1001,
+            'accepted_at': 1002,
+            'conversation_kind': 'organization_direct',
+            'conversation_id': 7266418340025469001,
+          },
+          {
+            'msg_id': 'm2',
+            'chat_type': 'c2c',
+            'conv_seq': 4,
+            'msg_type': 'text',
+            'from': '2',
+            'to': '1',
+            'e2ee': {'meta_version': 3},
+            'payload': '',
+            'created_at': 2000,
+            'server_ts': 2001,
+            'accepted_at': 2002,
+            'conversation_kind': 'organization_direct',
+            'conversation_id': 7266418340025469001,
+          },
+        ],
+        'next_seq': 4,
+        'has_more': false,
+      });
+      expect(page.messages, hasLength(2));
+      expect(page.messages[0].conversationId, _convId);
+      expect(page.messages[0].isEncrypted, isFalse);
+      expect(page.messages[1].isEncrypted, isTrue);
+      expect(page.nextSeq, 4);
+      expect(page.hasMore, isFalse);
+
+      final search = OrganizationDirectSearchPage.fromJson({
+        'messages': [
+          {
+            'msg_id': 'm1',
+            'msg_type': 'text',
+            'payload': {'text': 'hello'},
+            'e2ee': null,
+            'conversation_id': 7266418340025469001,
+          },
+        ],
+        'total': 1,
+        'limit': 20,
+        'offset': 0,
+        'has_more': false,
+      });
+      expect(search.total, 1);
+      expect(search.messages.single.msgId, 'm1');
+    });
+  });
+
+  group('API contract', () {
+    test('ensure posts integer peer_user_id', () async {
+      final adapter = useAdapter(
+        200,
+        _ok({
+          'id': 7266418340025469001,
+          'organization_id': 7266418340025468930,
+          'peer_user_id': 7266418340025468931,
+        }),
+      );
+      final api = OrganizationDirectConversationApi();
+      final result = await api.ensure(_orgId, _peerId);
+      expect(result.id, _convId);
+      final req = adapter.requests.single;
+      expect(req.$1, 'POST');
+      expect(req.$2, '/api/v1/organizations/$_orgId/direct-conversations');
+      expect(req.$3, {'peer_user_id': int.parse(_peerId)});
+    });
+
+    test('list/history/search use expected routes and query', () async {
+      final adapter = useAdapter(
+        200,
+        _ok({'list': <dynamic>[], 'has_more': false, 'cursor': 0}),
+      );
+      final api = OrganizationDirectConversationApi();
+      await api.list(_orgId, cursor: _convId, limit: 50);
+      expect(adapter.requests.single.$1, 'GET');
+      expect(
+        adapter.requests.single.$2,
+        '/api/v1/organizations/$_orgId/direct-conversations',
+      );
+      expect(adapter.requests.single.$4, {'cursor': _convId, 'limit': 50});
+
+      adapter.requests.clear();
+      adapter.respond(
+        200,
+        _ok({'messages': <dynamic>[], 'next_seq': 0, 'has_more': false}),
+      );
+      await api.history(_orgId, _convId, afterSeq: 7, limit: 50);
+      expect(
+        adapter.requests.single.$2,
+        '/api/v1/organizations/$_orgId/direct-conversations/$_convId/messages',
+      );
+      expect(adapter.requests.single.$4, {'after_seq': 7, 'limit': 50});
+
+      adapter.requests.clear();
+      adapter.respond(
+        200,
+        _ok({
+          'messages': <dynamic>[],
+          'total': 0,
+          'limit': 20,
+          'offset': 0,
+          'has_more': false,
+        }),
+      );
+      await api.search(_orgId, _convId, 'alpha', limit: 20, offset: 0);
+      expect(
+        adapter.requests.single.$2,
+        '/api/v1/organizations/$_orgId/direct-conversations/$_convId/search',
+      );
+      expect(adapter.requests.single.$4, {
+        'keyword': 'alpha',
+        'limit': 20,
+        'offset': 0,
+      });
+    });
+
+    test('403 maps to forbidden', () async {
+      useAdapter(403, {
+        'error': {'code': 403, 'message': 'forbidden'},
+      });
+      final api = OrganizationDirectConversationApi();
+      await expectLater(
+        api.list(_orgId),
+        throwsA(
+          isA<OrganizationDirectApiException>().having(
+            (e) => e.isForbidden,
+            'isForbidden',
+            isTrue,
+          ),
+        ),
+      );
+    });
+  });
+
+  group('cache isolation', () {
+    test('list cache is scoped by account and organization', () async {
+      final cache = const OrganizationDirectConversationCache();
+      final row = OrganizationDirectConversation(
+        id: _convId,
+        organizationId: _orgId,
+        peerUserId: _peerId,
+        peerNickname: '同事',
+      );
+      await cache.writeList('u1', _orgId, [row]);
+      expect(cache.readList('u1', _orgId).single.id, _convId);
+      expect(cache.readList('u2', _orgId), isEmpty);
+      expect(cache.readList('u1', 'other-org'), isEmpty);
+    });
+
+    test('conversation to organization mapping is account scoped', () async {
+      final cache = const OrganizationDirectConversationCache();
+      await cache.rememberOrganization('u1', _orgId, _convId);
+      expect(cache.readOrganizationForConversation('u1', _convId), _orgId);
+      expect(cache.readOrganizationForConversation('u2', _convId), '');
+      expect(cache.readOrganizationForConversation('u1', 'other'), '');
+    });
+
+    test('history cache is scoped by account/org/conversation', () async {
+      final cache = const OrganizationDirectConversationCache();
+      final message = OrganizationDirectHistoryMessage(
+        msgId: 'm1',
+        conversationId: _convId,
+        from: '1',
+        to: '2',
+        payload: {'text': 'hello'},
+        convSeq: 1,
+        createdAt: 1000,
+      );
+      await cache.writeHistory('u1', _orgId, _convId, [message]);
+      expect(cache.readHistory('u1', _orgId, _convId).single.msgId, 'm1');
+      expect(cache.readHistory('u1', _orgId, 'other-conv'), isEmpty);
+      expect(cache.readHistory('u2', _orgId, _convId), isEmpty);
+    });
+  });
+
+  group('message extraction', () {
+    test('extractText reads text and JSON string payloads', () {
+      expect(
+        OrganizationDirectMessageService.extractText({'text': 'hello'}),
+        'hello',
+      );
+      expect(
+        OrganizationDirectMessageService.extractText('{"text":"json"}'),
+        'json',
+      );
+      expect(OrganizationDirectMessageService.extractText('plain'), 'plain');
+      expect(OrganizationDirectMessageService.extractText(null), '');
+    });
+
+    test('decodeHistory returns plaintext text without decryption', () async {
+      const service = OrganizationDirectMessageService();
+      final decoded = await service.decodeHistory(
+        const OrganizationDirectHistoryMessage(
+          msgId: 'm1',
+          conversationId: _convId,
+          payload: {'text': 'hello org'},
+        ),
+      );
+      expect(decoded.text, 'hello org');
+      expect(decoded.encrypted, isFalse);
+      expect(decoded.failed, isFalse);
+    });
+  });
+}

@@ -48,6 +48,8 @@ import 'package:imboy/store/repository/group_edit_versions.dart';
 import 'package:imboy/store/repository/offline_message_payload.dart';
 import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/api/msg_api.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_cache.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
 import 'package:imboy/store/repository/contact_repo_sqlite.dart';
@@ -738,6 +740,66 @@ class MessageService with EventSubscriptionManager {
   ///   "payload": "base64_nonce.base64_ciphertext"
   /// }
   /// ```
+  ({String organizationId, String conversationId})?
+  _organizationDirectInboundKeys(Map<String, dynamic> data) {
+    final kind = data['conversation_kind']?.toString() ?? '';
+    if (kind != kOrganizationDirectKind) return null;
+    final rawConv = data['conversation_id'];
+    final conv = rawConv is int
+        ? rawConv.toString()
+        : (rawConv?.toString() ?? '');
+    if (!RegExp(r'^[0-9]{1,19}$').hasMatch(conv)) return null;
+    final orgId = const OrganizationDirectConversationCache()
+        .readOrganizationForConversation(UserRepoLocal.to.currentUid, conv);
+    if (orgId.isEmpty) return null;
+    return (organizationId: orgId, conversationId: conv);
+  }
+
+  Future<bool> _persistOrganizationDirectInbound({
+    required Map<String, dynamic> data,
+    required Map<String, dynamic> payload,
+    required Map<String, dynamic> e2ee,
+    required String organizationId,
+    required String conversationId,
+  }) async {
+    final session = authSessionReader.current;
+    final owner = AccountLocalTaskOwner.capture(uid: session.uid);
+    if (!_ownsMessageSession(session, owner)) return false;
+    if (!await SqliteService.to.waitUntilReady(_dbReadyWaitTimeout)) {
+      return false;
+    }
+    final sessionAfter = authSessionReader.current;
+    if (!_ownsMessageSession(sessionAfter, owner)) return false;
+    final uid = UserRepoLocal.to.currentUid;
+    final msgId = parseModelString(data['id']);
+    final from = parseModelString(data['from']);
+    final model = MessageModel(
+      msgId,
+      autoId: 0,
+      type: 'C2C',
+      fromId: from,
+      toId: parseModelString(data['to']),
+      payload: payload,
+      createdAt: parseModelInt(data['created_at']),
+      isAuthor: from == uid ? 1 : 0,
+      conversationUk3: organizationDirectUk3(organizationId, conversationId),
+      status: IMBoyMessageStatus.delivered,
+      msgType: parseModelNullableString(data['msg_type']),
+      action: data['action']?.toString(),
+      e2ee: e2ee.isEmpty ? null : Map<String, dynamic>.from(e2ee),
+      senderDid: data['sender_did']?.toString(),
+      convSeq: MessageModel.parseConvSeq(data['conv_seq']),
+    );
+    final repo = MessageRepo(tableName: MessageRepo.c2cTable);
+    await repo.insert(model);
+    AppEventBus.fireData(<String, dynamic>{
+      'organization_id': organizationId,
+      'conversation_id': conversationId,
+      'msg_id': msgId,
+    }, 'OrganizationDirectSaved');
+    return true;
+  }
+
   Future<bool> _receiveMessage(Map<String, dynamic> data) async {
     final notificationSession = authSessionReader.current;
     final notificationOwner = AccountLocalTaskOwner.capture();
@@ -1036,6 +1098,33 @@ class MessageService with EventSubscriptionManager {
     iPrint('⏱️ [3] 去重检查完成: +${DateTimeHelper.millisecond() - startTime}ms');
 
     try {
+      if (chatType == 'C2C' &&
+          (data.containsKey('conversation_kind') ||
+              data.containsKey('conversation_id'))) {
+        final orgKeys = _organizationDirectInboundKeys(data);
+        if (orgKeys == null) {
+          iPrint(
+            '🚫 [org-direct] invalid organization selection: msgId=$msgId',
+          );
+          return false;
+        }
+        final committed = await _persistOrganizationDirectInbound(
+          data: data,
+          payload: nonNullPayload,
+          e2ee: e2ee,
+          organizationId: orgKeys.organizationId,
+          conversationId: orgKeys.conversationId,
+        );
+        if (!committed || !notificationOwned()) return false;
+        final completed = await _completeInboundIfStaged(
+          data,
+          msgId,
+          isCurrent: notificationOwned,
+        );
+        if (!completed || !notificationOwned()) return false;
+        _addToContentHashCache(contentHash, msgId);
+        return true;
+      }
       // 先构造基本消息对象用于UI显示（使用默认peer信息）
       // First create basic message for UI display with default peer info
       final peerId = resolveConversationPeerId(
