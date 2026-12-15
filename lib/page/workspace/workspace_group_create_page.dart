@@ -1,13 +1,11 @@
 /// W05（channel-group-ux-v2.2 F10/实际工作区成员选择器）：工作区建群页。
 ///
-/// - 成员来源是**真实工作区成员 API**（GET /api/v1/workspaces/:id/members），
-///   不是好友列表；本地关键词过滤，加载失败区分错误态并可重试。
+/// - 企业工作区使用企业目录与批量资格查询；其他工作区沿用成员 API。
 /// - 创建走受理合同（manifest 能力门，W04.b/W04.d.g）：先存后发、
 ///   24h 派发、重放原键原载荷；capabilityMissing 且无未知意图时回落
 ///   键less workspace 建群（成员集语义不变，无初始名）；已有未知意图
 ///   绝不剥键走旧 POST。
-/// - 选人只决定群初始成员集合，**无顺带加入授权**：不改工作区成员、
-///   不改角色，guest/无资格由服务端拒绝、客户端只解释（J03.a）。
+/// - 资格查询只做提示，最终是否补齐工作区资格由服务端事务裁决。
 library;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -20,18 +18,31 @@ import 'package:imboy/component/ui/avatar.dart';
 import 'package:imboy/component/ui/button.dart';
 import 'package:imboy/component/ui/ios_settings_ui.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_api.dart';
+import 'package:imboy/modules/organization/presentation/human_directory_controller.dart';
+import 'package:imboy/page/workspace/workspace_enterprise_member_picker.dart';
 import 'package:imboy/service/creation_receipt/creation_receipt_flow.dart';
 import 'package:imboy/service/creation_receipt/group_creation_receipt_service.dart';
 import 'package:imboy/page/workspace/workspace_data_providers.dart';
 import 'package:imboy/store/api/group_api.dart';
+import 'package:imboy/store/api/group_member_api.dart';
 import 'package:imboy/store/model/workspace_model.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
+import 'package:imboy/store/repository/user_repo_provider.dart';
 import 'package:imboy/theme/default/app_colors.dart';
 import 'package:imboy/theme/default/app_spacing.dart';
 import 'package:imboy/theme/default/font_types.dart';
 
 class WorkspaceGroupCreatePage extends ConsumerStatefulWidget {
-  const WorkspaceGroupCreatePage({super.key, required this.workspaceId});
+  const WorkspaceGroupCreatePage({
+    super.key,
+    required this.workspaceId,
+    this.inviteGroupId,
+    this.inviteMembers,
+  });
+
+  final EntityId? inviteGroupId;
+  final Future<bool> Function(List<EntityId>)? inviteMembers;
 
   final EntityId workspaceId;
 
@@ -50,39 +61,184 @@ class _WorkspaceGroupCreatePageState
   bool _loading = true;
   bool _loadError = false;
   bool _creating = false;
+  late final OrganizationApi _organizationApi;
+  late final HumanDirectoryController _directory;
+  final _eligibility = <EntityId, GroupMemberEligibility>{};
+  EntityId _organizationId = '';
+  int _loadGeneration = 0;
+  int? _session;
+  bool _checkingEligibility = false;
+  bool _eligibilityError = false;
+
+  bool _isCurrent(int generation) =>
+      mounted &&
+      generation == _loadGeneration &&
+      _session == UserRepoLocal.to.sessionGeneration &&
+      !UserRepoLocal.to.isClearingSession;
 
   @override
   void initState() {
     super.initState();
+    _organizationApi = OrganizationApi();
+    _directory = HumanDirectoryController(dataSource: _organizationApi)
+      ..addListener(_checkEligibility);
+    ref.listenManual(
+      currentUserProvider.select((user) => user?.uid),
+      (_, _) => _loadMembers(),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadMembers());
   }
 
   @override
+  void didUpdateWidget(covariant WorkspaceGroupCreatePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.workspaceId != widget.workspaceId ||
+        oldWidget.inviteGroupId != widget.inviteGroupId) {
+      _loadMembers();
+    }
+  }
+
+  @override
   void dispose() {
+    _directory.removeListener(_checkEligibility);
+    _directory.dispose();
     _title.dispose();
     _search.dispose();
     super.dispose();
   }
 
   Future<void> _loadMembers() async {
+    if (!mounted) return;
+    final generation = ++_loadGeneration;
+    _session = UserRepoLocal.to.sessionGeneration;
     setState(() {
+      _organizationId = '';
+      _creating = false;
+      _members = const [];
+      _selected.clear();
+      _eligibility.clear();
+      _eligibilityError = false;
+      _checkingEligibility = false;
       _loading = true;
       _loadError = false;
     });
     try {
-      // 实际工作区成员 API（与成员管理页同源）；本页规模取第一页 50。
-      final page = await ref
-          .read(workspaceApiProvider)
-          .members(widget.workspaceId, size: 50);
-      if (!mounted) return;
+      final api = ref.read(workspaceApiProvider);
+      final workspace = await api.detail(widget.workspaceId);
+      if (!_isCurrent(generation)) return;
+      if (workspace.id != widget.workspaceId) {
+        throw StateError('Workspace scope could not be verified');
+      }
+      _organizationId = workspace.organizationId;
+      if (_organizationId.isNotEmpty) {
+        _directory.configure(
+          accountKey: ref.read(currentUserProvider)?.uid ?? '',
+          organizationId: _organizationId,
+        );
+        await _checkEligibility();
+        return;
+      }
+      final page = await api.members(widget.workspaceId, size: 50);
+      if (!_isCurrent(generation)) return;
       setState(() => _members = page.list);
     } catch (e) {
       iPrint('[WorkspaceGroupCreatePage] load members failed: $e');
-      if (mounted) setState(() => _loadError = true);
+      if (_isCurrent(generation)) setState(() => _loadError = true);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (_isCurrent(generation)) setState(() => _loading = false);
     }
   }
+
+  Iterable<EntityId> get _directoryUserIds => _directory.isSearchMode
+      ? _directory.search.items
+            .where((item) => item.isMember)
+            .map((item) => item.member?.userId ?? '')
+      : _directory.members.items.map((member) => member.userId);
+
+  Future<void> _checkEligibility() async {
+    final generation = _loadGeneration;
+    if (!_isCurrent(generation) ||
+        _organizationId.isEmpty ||
+        _checkingEligibility ||
+        _eligibilityError) {
+      return;
+    }
+    final pending = _directoryUserIds
+        .where((id) => id.isNotEmpty && !_eligibility.containsKey(id))
+        .toSet()
+        .take(200)
+        .toList();
+    if (pending.isEmpty) return;
+    _checkingEligibility = true;
+    try {
+      final next = await _organizationApi.groupMemberEligibility(
+        workspaceId: widget.workspaceId,
+        groupId: widget.inviteGroupId,
+        userIds: pending,
+      );
+      if (_isCurrent(generation)) {
+        setState(() => _eligibility.addAll(next));
+      }
+    } catch (_) {
+      if (_isCurrent(generation)) {
+        setState(() => _eligibilityError = true);
+      }
+    } finally {
+      if (_isCurrent(generation)) {
+        _checkingEligibility = false;
+        if (!_eligibilityError) await _checkEligibility();
+      }
+    }
+  }
+
+  String? _enterpriseDisabledReason(EntityId id) {
+    final eligibility = _eligibility[id];
+    if (_creating || !_isCurrent(_loadGeneration)) return t.common.loading;
+    if (eligibility == null) {
+      return _eligibilityError ? t.common.errorNetwork : t.common.loading;
+    }
+    if (eligibility.alreadyGroupMember) return t.chat.alreadyMember;
+    if (eligibility.reason == 'member_removed_not_revivable') {
+      return t.organization.members.offboardMember;
+    }
+    return eligibility.eligible ? null : t.common.tipFailed;
+  }
+
+  Widget _enterprisePicker() => Column(
+    children: [
+      if (_eligibilityError)
+        CupertinoButton(
+          onPressed: _creating
+              ? null
+              : () async {
+                  setState(() => _eligibilityError = false);
+                  final generation = _loadGeneration;
+                  if (widget.inviteGroupId != null &&
+                      _selected.any((id) => !_eligibility.containsKey(id))) {
+                    await _refreshSelected(_selected.toList(), generation);
+                  }
+                  if (_isCurrent(generation)) await _checkEligibility();
+                },
+          child: Text(t.common.buttonRetry),
+        ),
+      Expanded(
+        child: WorkspaceEnterpriseMemberPicker(
+          directory: _directory,
+          selectedIds: _selected,
+          disabledReasonFor: _enterpriseDisabledReason,
+          eligibleHintFor: (id) => _eligibility[id]?.willJoinWorkspace == true
+              ? t.workspace.inviteResultWorkspace
+              : null,
+          onToggle: (id) {
+            if (_enterpriseDisabledReason(id) != null) return;
+            setState(() {
+              if (!_selected.add(id)) _selected.remove(id);
+            });
+          },
+        ),
+      ),
+    ],
+  );
 
   List<WorkspaceMemberModel> get _visible {
     final q = _search.text.trim().toLowerCase();
@@ -97,6 +253,7 @@ class _WorkspaceGroupCreatePageState
   }
 
   void _toggle(WorkspaceMemberModel m) {
+    if (!_isCurrent(_loadGeneration)) return;
     setState(() {
       if (!_selected.add(m.userId)) {
         _selected.remove(m.userId);
@@ -104,8 +261,80 @@ class _WorkspaceGroupCreatePageState
     });
   }
 
+  Future<void> _invite() async {
+    if (_creating || _selected.isEmpty || !_isCurrent(_loadGeneration)) return;
+    final submit = widget.inviteMembers;
+    if (submit == null) return;
+    final generation = _loadGeneration;
+    final route = ModalRoute.of(context);
+    final selected = _selected.toList();
+    setState(() => _creating = true);
+    try {
+      final success = await submit(selected);
+      if (!mounted || !_isCurrent(generation) || route?.isCurrent != true) {
+        return;
+      }
+      if (success) {
+        Navigator.of(context).pop();
+      } else {
+        AppLoading.showError(t.common.tipFailed);
+        if (_organizationId.isNotEmpty) {
+          await _refreshSelected(selected, generation);
+        }
+      }
+    } on GroupMemberApiException catch (failure) {
+      if (!_isCurrent(generation) || route?.isCurrent != true) return;
+      AppLoading.showError(
+        failure.message.isEmpty ? t.common.tipFailed : failure.message,
+      );
+      setState(() {
+        _selected.removeAll(failure.rejectedMembers.keys);
+        _eligibility.removeWhere(
+          (id, _) => failure.rejectedMembers.containsKey(id),
+        );
+      });
+      if (_organizationId.isNotEmpty) {
+        await _refreshSelected(selected, generation);
+      }
+    } catch (_) {
+      if (_isCurrent(generation)) AppLoading.showError(t.common.tipFailed);
+    } finally {
+      if (_isCurrent(generation)) setState(() => _creating = false);
+    }
+  }
+
+  Future<void> _refreshSelected(List<EntityId> selected, int generation) async {
+    try {
+      final refreshed = <EntityId, GroupMemberEligibility>{};
+      for (var offset = 0; offset < selected.length; offset += 200) {
+        final batch = await _organizationApi.groupMemberEligibility(
+          workspaceId: widget.workspaceId,
+          groupId: widget.inviteGroupId,
+          userIds: selected.skip(offset).take(200),
+        );
+        if (!_isCurrent(generation)) return;
+        refreshed.addAll(batch);
+      }
+      setState(() {
+        _eligibility.addAll(refreshed);
+        _selected.removeWhere((id) => refreshed[id]?.eligible != true);
+      });
+    } catch (_) {
+      if (!_isCurrent(generation)) return;
+      setState(() {
+        for (final id in selected) {
+          _eligibility.remove(id);
+        }
+        _eligibilityError = true;
+      });
+    }
+  }
+
   Future<void> _create() async {
-    if (_creating || _selected.isEmpty) return;
+    if (_creating || _selected.isEmpty || !_isCurrent(_loadGeneration)) return;
+    final generation = _loadGeneration;
+    final workspaceId = widget.workspaceId;
+    final route = ModalRoute.of(context);
     setState(() => _creating = true);
     AppLoading.show(status: t.common.loading);
     try {
@@ -113,15 +342,19 @@ class _WorkspaceGroupCreatePageState
       final memberUserIds = _selected.map((id) => id).toList();
       final receipt = await GroupCreationReceiptService().createOrRecoverGroup(
         account: UserRepoLocal.to.currentUid,
-        workspaceId: widget.workspaceId,
+        workspaceId: workspaceId,
         memberUserIds: memberUserIds,
         title: title.isEmpty ? null : title,
       );
+      if (!_isCurrent(generation) || route?.isCurrent != true) {
+        AppLoading.dismiss();
+        return;
+      }
       if (receipt.ok) {
         AppLoading.dismiss();
-        if (mounted) {
+        if (mounted && _isCurrent(generation) && route?.isCurrent == true) {
           AppLoading.showToast(t.group.groupCreated);
-          Navigator.of(context).pop();
+          Navigator.of(context).pop(receipt.createdId);
         }
         return;
       }
@@ -130,17 +363,17 @@ class _WorkspaceGroupCreatePageState
         // 能力未启用且无未知意图：键less workspace 建群回退（成员集语义
         // 不变；初始名是合同增量，回退路径不带）。
         final r = await GroupApi().createWorkspaceGroup(
-          workspaceId: widget.workspaceId,
+          workspaceId: workspaceId,
           memberUserIds: memberUserIds,
           title: title.isEmpty ? null : title,
         );
         AppLoading.dismiss();
-        if (mounted) {
+        if (mounted && _isCurrent(generation) && route?.isCurrent == true) {
           if (r.error != null) {
             AppLoading.showError(r.error ?? t.common.tipFailed);
           } else {
             AppLoading.showToast(t.group.groupCreated);
-            Navigator.of(context).pop();
+            Navigator.of(context).pop(r.gid);
           }
         }
         return;
@@ -148,7 +381,7 @@ class _WorkspaceGroupCreatePageState
       // conflict/notAccepted/unknown：意图保留；expired/unavailable：已清。
       // capabilityMissing+未知意图：不剥键。统一展示可重试的失败文案。
       AppLoading.dismiss();
-      if (mounted) {
+      if (_isCurrent(generation)) {
         AppLoading.showError(
           receipt.errorText ??
               t.organization.manage.creationRecoveryUnavailable,
@@ -157,9 +390,9 @@ class _WorkspaceGroupCreatePageState
     } catch (e) {
       iPrint('[WorkspaceGroupCreatePage] create failed: $e');
       AppLoading.dismiss();
-      if (mounted) AppLoading.showError(t.common.tipFailed);
+      if (_isCurrent(generation)) AppLoading.showError(t.common.tipFailed);
     } finally {
-      if (mounted) setState(() => _creating = false);
+      if (_isCurrent(generation)) setState(() => _creating = false);
     }
   }
 
@@ -168,44 +401,61 @@ class _WorkspaceGroupCreatePageState
     final colorScheme = Theme.of(context).colorScheme;
     final visible = _visible;
     final searching = _search.text.trim().isNotEmpty;
+    final inviting = widget.inviteGroupId != null;
+    final action = inviting
+        ? t.common.buttonAccomplish
+        : t.organization.manage.createGroup;
+    final selectionCount = _selected.length + (inviting ? 0 : 1);
+    final canSubmit =
+        _selected.isNotEmpty &&
+        !_creating &&
+        (_organizationId.isEmpty ||
+            _selected.every((id) => _eligibility[id]?.eligible == true));
     return IosPageTemplate(
-      title: t.organization.manage.createGroup,
+      title: inviting
+          ? t.common.selectContacts
+          : t.organization.manage.createGroup,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.regular,
-                AppSpacing.regular,
-                AppSpacing.regular,
-                0,
+            if (!inviting)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.regular,
+                  AppSpacing.regular,
+                  AppSpacing.regular,
+                  0,
+                ),
+                child: CupertinoTextField(
+                  controller: _title,
+                  placeholder: t.organization.manage.groupNameHint,
+                  maxLength: 200,
+                  enabled: !_creating,
+                ),
               ),
-              child: CupertinoTextField(
-                controller: _title,
-                placeholder: t.organization.manage.groupNameHint,
-                maxLength: 200,
-                enabled: !_creating,
+            if (_organizationId.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.regular,
+                  AppSpacing.small,
+                  AppSpacing.regular,
+                  0,
+                ),
+                child: CupertinoSearchTextField(
+                  controller: _search,
+                  placeholder:
+                      '${t.common.selectContacts} · ${t.common.search}',
+                  onChanged: (_) => setState(() {}),
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.regular,
-                AppSpacing.small,
-                AppSpacing.regular,
-                0,
-              ),
-              child: CupertinoSearchTextField(
-                controller: _search,
-                placeholder: '${t.common.selectContacts} · ${t.common.search}',
-                onChanged: (_) => setState(() {}),
-              ),
-            ),
             Expanded(
               child: _loading
                   ? const Center(child: CupertinoActivityIndicator())
                   : _loadError
                   ? _errorView()
+                  : _organizationId.isNotEmpty
+                  ? _enterprisePicker()
                   : visible.isEmpty
                   ? Center(
                       child: Text(
@@ -229,11 +479,9 @@ class _WorkspaceGroupCreatePageState
             Padding(
               padding: AppSpacing.allRegular,
               child: RoundedCupertinoButton(
-                text: _selected.isEmpty
-                    ? t.organization.manage.createGroup
-                    : '${t.organization.manage.createGroup}(${_selected.length + 1})',
-                highlighted: _selected.isNotEmpty && !_creating,
-                onPressed: _selected.isEmpty || _creating ? null : _create,
+                text: _selected.isEmpty ? action : '$action($selectionCount)',
+                highlighted: canSubmit,
+                onPressed: canSubmit ? (inviting ? _invite : _create) : null,
               ),
             ),
           ],
