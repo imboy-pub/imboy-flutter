@@ -53,6 +53,7 @@ class TranslationsItIt extends Translations with BaseTranslations<AppLocale, Tra
 	@override late final _Translations$contact$it_IT contact = _Translations$contact$it_IT._(_root);
 	@override late final _Translations$customerService$it_IT customerService = _Translations$customerService$it_IT._(_root);
 	@override late final _Translations$discovery$it_IT discovery = _Translations$discovery$it_IT._(_root);
+	@override late final _Translations$enterpriseAnnouncements$it_IT enterpriseAnnouncements = _Translations$enterpriseAnnouncements$it_IT._(_root);
 	@override late final _Translations$enterpriseApp$it_IT enterpriseApp = _Translations$enterpriseApp$it_IT._(_root);
 	@override late final _Translations$enterpriseOa$it_IT enterpriseOa = _Translations$enterpriseOa$it_IT._(_root);
 	@override late final _Translations$error$it_IT error = _Translations$error$it_IT._(_root);
@@ -2074,6 +2075,17 @@ class _Translations$discovery$it_IT extends Translations$discovery$zh_CN {
 	@override String momentLikesCountOnly({required Object count}) => 'Piace a ${count} persone';
 	@override String get momentLocation => 'Posizione';
 	@override String get momentLocationNone => 'Non mostrare la posizione';
+}
+
+// Path: enterpriseAnnouncements
+class _Translations$enterpriseAnnouncements$it_IT extends Translations$enterpriseAnnouncements$zh_CN {
+	_Translations$enterpriseAnnouncements$it_IT._(TranslationsItIt root) : this._root = root, super.internal(root);
+
+	final TranslationsItIt _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => 'Annunci aziendali';
+	@override String get nextPage => 'Pagina successiva';
 }
 
 // Path: enterpriseApp
@@ -6094,6 +6106,8 @@ extension on TranslationsItIt {
 			'discovery.momentLikesCountOnly' => ({required Object count}) => 'Piace a ${count} persone',
 			'discovery.momentLocation' => 'Posizione',
 			'discovery.momentLocationNone' => 'Non mostrare la posizione',
+			'enterpriseAnnouncements.title' => 'Annunci aziendali',
+			'enterpriseAnnouncements.nextPage' => 'Pagina successiva',
 			'enterpriseApp.title' => 'App aziendale',
 			'enterpriseApp.badgeAppDelegated' => 'Inviato dall\'app',
 			'enterpriseApp.badgeHumanDelegated' => 'Umano tramite app',
@@ -6223,10 +6237,10 @@ extension on TranslationsItIt {
 			'error.e2eeErrTimeout' => 'Timeout cifratura. Controlla la rete e riprova.',
 			'error.e2eeErrNetwork' => 'Errore di rete, cifratura fallita, messaggio non inviato',
 			'error.e2eeErrPolicyNotReady' => 'I criteri di crittografia end-to-end non sono ancora pronti, riprova più tardi',
-			'error.liveRoomTitleRequired' => 'Titolo richiesto',
-			'group.enterSameGroup' => 'Entra nella stessa chat di gruppo con gli amici vicini',
 			_ => null,
 		} ?? switch (path) {
+			'error.liveRoomTitleRequired' => 'Titolo richiesto',
+			'group.enterSameGroup' => 'Entra nella stessa chat di gruppo con gli amici vicini',
 			'group.enterTheGroup' => 'Entra nel gruppo',
 			'group.groupAlias' => 'Il mio nickname nel gruppo',
 			'group.groupAlbum' => 'Album di gruppo',
@@ -6737,10 +6751,10 @@ extension on TranslationsItIt {
 			'organization.invitations.emptyRecord' => 'Nessun record di invito',
 			'organization.invitations.orgLine' => ({required Object orgId}) => 'Organizzazione ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Invito ${invitationId}',
-			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Destinatario ${targetUserId} · ${subtitle}',
-			'organization.invitations.acceptNotice' => 'Tocca un invito per accettarlo direttamente: nessun token richiesto;\ndopo l\'accettazione l\'appartenenza fa fede lato server.',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Destinatario ${targetUserId} · ${subtitle}',
+			'organization.invitations.acceptNotice' => 'Tocca un invito per accettarlo direttamente: nessun token richiesto;\ndopo l\'accettazione l\'appartenenza fa fede lato server.',
 			'organization.invitations.revokeAction' => 'Revoca',
 			'organization.invitations.acceptAction' => 'Accetta invito',
 			'organization.invitations.rejectAction' => 'Rifiuta',
@@ -7251,10 +7265,10 @@ extension on TranslationsItIt {
 			'talkRecord.exportTitle' => 'Esporta il testo',
 			'talkRecord.fieldTitleLabel' => 'Titolo',
 			'talkRecord.fieldTitlePlaceholder' => 'Facoltativo, per ritrovarla facilmente',
-			'talkRecord.filterAll' => 'Tutte',
-			'talkRecord.filterOwned' => 'Create da me',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterAll' => 'Tutte',
+			'talkRecord.filterOwned' => 'Create da me',
 			'talkRecord.filterShared' => 'Condivise con me',
 			'talkRecord.grantEditCandidateEmpty' => 'Nessun candidato autorizzabile',
 			'talkRecord.grantEditCandidateSearchHint' => 'Cerca nome o account',

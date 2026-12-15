@@ -53,6 +53,7 @@ class TranslationsEnUs extends Translations with BaseTranslations<AppLocale, Tra
 	@override late final _Translations$contact$en_US contact = _Translations$contact$en_US._(_root);
 	@override late final _Translations$customerService$en_US customerService = _Translations$customerService$en_US._(_root);
 	@override late final _Translations$discovery$en_US discovery = _Translations$discovery$en_US._(_root);
+	@override late final _Translations$enterpriseAnnouncements$en_US enterpriseAnnouncements = _Translations$enterpriseAnnouncements$en_US._(_root);
 	@override late final _Translations$enterpriseApp$en_US enterpriseApp = _Translations$enterpriseApp$en_US._(_root);
 	@override late final _Translations$enterpriseOa$en_US enterpriseOa = _Translations$enterpriseOa$en_US._(_root);
 	@override late final _Translations$error$en_US error = _Translations$error$en_US._(_root);
@@ -2074,6 +2075,17 @@ class _Translations$discovery$en_US extends Translations$discovery$zh_CN {
 	@override String momentAtCount({required Object count}) => '${count} people';
 	@override String get momentActionMore => 'More';
 	@override String momentLikesCountOnly({required Object count}) => '${count} people liked this';
+}
+
+// Path: enterpriseAnnouncements
+class _Translations$enterpriseAnnouncements$en_US extends Translations$enterpriseAnnouncements$zh_CN {
+	_Translations$enterpriseAnnouncements$en_US._(TranslationsEnUs root) : this._root = root, super.internal(root);
+
+	final TranslationsEnUs _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => 'Company announcements';
+	@override String get nextPage => 'Next page';
 }
 
 // Path: enterpriseApp
@@ -6094,6 +6106,8 @@ extension on TranslationsEnUs {
 			'discovery.momentAtCount' => ({required Object count}) => '${count} people',
 			'discovery.momentActionMore' => 'More',
 			'discovery.momentLikesCountOnly' => ({required Object count}) => '${count} people liked this',
+			'enterpriseAnnouncements.title' => 'Company announcements',
+			'enterpriseAnnouncements.nextPage' => 'Next page',
 			'enterpriseApp.title' => 'Enterprise app',
 			'enterpriseApp.badgeAppDelegated' => 'Via application',
 			'enterpriseApp.badgeHumanDelegated' => 'Human via app',
@@ -6223,10 +6237,10 @@ extension on TranslationsEnUs {
 			'error.e2eeErrTimeout' => 'Encryption timed out, please check your connection and retry',
 			'error.e2eeErrNetwork' => 'Network error, encryption failed, message not sent',
 			'error.e2eeErrPolicyNotReady' => 'End-to-end encryption policy is not ready yet, please try again later',
-			'error.liveRoomTitleRequired' => 'Title cannot be empty',
-			'group.enterSameGroup' => 'Join the same group chat with friends nearby',
 			_ => null,
 		} ?? switch (path) {
+			'error.liveRoomTitleRequired' => 'Title cannot be empty',
+			'group.enterSameGroup' => 'Join the same group chat with friends nearby',
 			'group.enterTheGroup' => 'Enter this group',
 			'group.groupAlias' => 'My nickname in this group',
 			'group.groupAlbum' => 'Group Album',
@@ -6737,10 +6751,10 @@ extension on TranslationsEnUs {
 			'organization.invitations.emptyRecord' => 'No invitation records',
 			'organization.invitations.orgLine' => ({required Object orgId}) => 'Organization ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Invitation ${invitationId}',
-			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Target ${targetUserId} · ${subtitle}',
-			'organization.invitations.acceptNotice' => 'Tap an invitation to accept it directly — no token needed;\nafter acceptance, membership is subject to the server.',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Target ${targetUserId} · ${subtitle}',
+			'organization.invitations.acceptNotice' => 'Tap an invitation to accept it directly — no token needed;\nafter acceptance, membership is subject to the server.',
 			'organization.invitations.revokeAction' => 'Revoke',
 			'organization.invitations.acceptAction' => 'Accept invitation',
 			'organization.invitations.rejectAction' => 'Reject',
@@ -7251,10 +7265,10 @@ extension on TranslationsEnUs {
 			'talkRecord.shareMyPermissionReadonly' => 'You can view and play this note; sharing is managed by the owner.',
 			'talkRecord.shareVisibilityOfRecord' => ({required Object visibility}) => 'Current visibility: ${visibility}',
 			'talkRecord.shareEditorCannotManageAcl' => 'Editors cannot manage sharing or delete the note; contact the owner for changes.',
-			'talkRecord.shareSaveFeedback' => 'Permissions saved',
-			'talkRecord.shareConflictHint' => 'Permissions were updated by someone else. Refresh and retry.',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.shareSaveFeedback' => 'Permissions saved',
+			'talkRecord.shareConflictHint' => 'Permissions were updated by someone else. Refresh and retry.',
 			'talkRecord.shareSendCard' => 'Send card',
 			'talkRecord.shareCardSending' => 'Working…',
 			'talkRecord.shareSendCardHint' => 'Generate a note card and send it to a colleague; they still need access to view it.',

@@ -33,6 +33,9 @@ import 'package:imboy/config/init.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/service/app_logger.dart';
 import 'package:imboy/service/account_local_task_registry.dart';
+import 'package:imboy/component/http/http_client.dart';
+import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/modules/enterprise_announcements/enterprise_announcement_api.dart';
 import 'package:imboy/service/auth_session_scope.dart';
 import 'package:imboy/service/notification.dart';
 import 'package:imboy/service/notification_payload_rules.dart';
@@ -60,6 +63,7 @@ class PushNotificationService {
 
   final PushApi _api = PushApi();
   final NotificationService _notificationService = NotificationService();
+  bool _localAnnouncementLaunchChecked = false;
 
   /// 当前推送 token（FCM token、APNs device token 或 JPush RegistrationID）
   String? _pushToken;
@@ -140,6 +144,7 @@ class PushNotificationService {
         await Future.wait<void>([
           initialize(),
           JPushSdkWiring.instance.initialize(),
+          _replayLocalAnnouncementLaunch(current),
         ]);
       }
     });
@@ -290,6 +295,8 @@ class PushNotificationService {
         if (_consent == grant) _handleNotificationTap(message);
       });
 
+      unawaited(_replayFcmAnnouncementLaunch(messaging, grant));
+
       _fcmEnabled = true;
       await registerToken();
     } catch (e) {
@@ -297,6 +304,44 @@ class PushNotificationService {
       // 常见原因: 缺少 google-services.json / GoogleService-Info.plist
       iPrint('[Push] FCM 初始化跳过: $e');
       _fcmEnabled = false;
+    }
+  }
+
+  Future<void> _replayLocalAnnouncementLaunch(Object grant) async {
+    if (_localAnnouncementLaunchChecked ||
+        LocalExternalServicesPolicy.suppressed ||
+        kIsWeb) {
+      return;
+    }
+    _localAnnouncementLaunchChecked = true;
+    final session = authSessionReader.current;
+    if (!authSessionReader.isCurrent(session)) return;
+    try {
+      final result = await _notificationService
+          .organizationAnnouncementLaunch();
+      if (_consent == grant && result != null) {
+        _navigateByResult(result, 0, session);
+      }
+    } on Exception {
+      // The local plugin is unavailable on some platforms.
+    }
+  }
+
+  Future<void> _replayFcmAnnouncementLaunch(
+    FirebaseMessaging messaging,
+    Object grant,
+  ) async {
+    final session = authSessionReader.current;
+    if (!authSessionReader.isCurrent(session)) return;
+    try {
+      final initial = await messaging.getInitialMessage();
+      if (_consent != grant || initial == null) return;
+      final result = parseNotificationPayload(initial.data);
+      if (result is NotificationAnnouncementRoute) {
+        _navigateByResult(result, 0, session);
+      }
+    } on Exception {
+      // The active notification subscription stays authoritative.
     }
   }
 
@@ -487,6 +532,15 @@ class PushNotificationService {
     final owner = AccountLocalTaskOwner.capture();
     if (!authSessionReader.isCurrent(session)) return;
     iPrint('[Push] 前台消息: ${message.messageId}');
+    final data = Map<String, dynamic>.from(message.data);
+    if (resolveNotificationType(data) ==
+        NotificationType.organizationAnnouncement) {
+      final result = parseNotificationPayload(data);
+      if (result case NotificationAnnouncementRoute()) {
+        _showOrganizationAnnouncement(result, session, owner);
+      }
+      return;
+    }
     final notification = message.notification;
     if (notification != null) {
       unawaited(
@@ -511,6 +565,45 @@ class PushNotificationService {
     }
   }
 
+  void _showOrganizationAnnouncement(
+    NotificationAnnouncementRoute result,
+    AuthSessionScope session,
+    AccountLocalTaskOwner owner,
+  ) {
+    unawaited(
+      _notificationService
+          .show(
+            title: t.enterpriseAnnouncements.title,
+            body: '',
+            session: session,
+            owner: owner,
+            organizationAnnouncement: result,
+            isStillEligible: () async {
+              if (!authSessionReader.isCurrent(session)) return false;
+              try {
+                final api = EnterpriseAnnouncementApi(HttpClient.client);
+                final item = await api.detail(
+                  result.organizationId,
+                  result.messageId,
+                );
+                return !item.read && authSessionReader.isCurrent(session);
+              } on Exception {
+                return false;
+              }
+            },
+          )
+          .catchError((Object error, StackTrace stack) {
+            if (error is! AccountLocalTaskCancelledException) {
+              AppLogger.error(
+                '[Push] foreground announcement failed',
+                error,
+                stack,
+              );
+            }
+          }),
+    );
+  }
+
   /// 处理通知点击（从后台/关闭状态打开 app）
   ///
   /// 冷启动时路由器可能尚未就绪，需要延迟重试。
@@ -524,7 +617,18 @@ class PushNotificationService {
   }
 
   /// 根据解析结果路由（含冷启动重试）
-  void _navigateByResult(NotificationParseResult result, [int retry = 0]) {
+  void _navigateByResult(
+    NotificationParseResult result, [
+    int retry = 0,
+    AuthSessionScope? expectedSession,
+  ]) {
+    final announcementSession = result is NotificationAnnouncementRoute
+        ? expectedSession ?? authSessionReader.current
+        : null;
+    if (announcementSession != null &&
+        !authSessionReader.isCurrent(announcementSession)) {
+      return;
+    }
     // EPGZ-07：登出后不导航——通知点击只对已登录会话生效，
     // 防止登出残留通知把用户带回会话页（§7.4「登出后不导航」）。
     if (!UserRepoLocal.to.isLoggedIn) {
@@ -536,7 +640,7 @@ class PushNotificationService {
       if (retry < 5) {
         // 冷启动时路由器尚未挂载，延迟重试
         Future<dynamic>.delayed(const Duration(milliseconds: 500), () {
-          _navigateByResult(result, retry + 1);
+          _navigateByResult(result, retry + 1, announcementSession);
         });
         return;
       }
@@ -557,6 +661,8 @@ class PushNotificationService {
       case NotificationOrgInvitationRoute():
         iPrint('[Push] 导航到我的组织邀请页');
         context.go(result.toRoutePath());
+      case NotificationAnnouncementRoute():
+        navigateToOrganizationAnnouncement(context, result);
       case NotificationParseSkip(:final reason):
         iPrint('[Push] 跳过路由: reason=$reason');
     }

@@ -53,6 +53,7 @@ class TranslationsFrFr extends Translations with BaseTranslations<AppLocale, Tra
 	@override late final _Translations$contact$fr_FR contact = _Translations$contact$fr_FR._(_root);
 	@override late final _Translations$customerService$fr_FR customerService = _Translations$customerService$fr_FR._(_root);
 	@override late final _Translations$discovery$fr_FR discovery = _Translations$discovery$fr_FR._(_root);
+	@override late final _Translations$enterpriseAnnouncements$fr_FR enterpriseAnnouncements = _Translations$enterpriseAnnouncements$fr_FR._(_root);
 	@override late final _Translations$enterpriseApp$fr_FR enterpriseApp = _Translations$enterpriseApp$fr_FR._(_root);
 	@override late final _Translations$enterpriseOa$fr_FR enterpriseOa = _Translations$enterpriseOa$fr_FR._(_root);
 	@override late final _Translations$error$fr_FR error = _Translations$error$fr_FR._(_root);
@@ -2074,6 +2075,17 @@ class _Translations$discovery$fr_FR extends Translations$discovery$zh_CN {
 	@override String momentLikesCountOnly({required Object count}) => '${count} personnes ont aimé';
 	@override String get momentLocation => 'Position';
 	@override String get momentLocationNone => 'Ne pas afficher la position';
+}
+
+// Path: enterpriseAnnouncements
+class _Translations$enterpriseAnnouncements$fr_FR extends Translations$enterpriseAnnouncements$zh_CN {
+	_Translations$enterpriseAnnouncements$fr_FR._(TranslationsFrFr root) : this._root = root, super.internal(root);
+
+	final TranslationsFrFr _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => 'Annonces de l’entreprise';
+	@override String get nextPage => 'Page suivante';
 }
 
 // Path: enterpriseApp
@@ -6094,6 +6106,8 @@ extension on TranslationsFrFr {
 			'discovery.momentLikesCountOnly' => ({required Object count}) => '${count} personnes ont aimé',
 			'discovery.momentLocation' => 'Position',
 			'discovery.momentLocationNone' => 'Ne pas afficher la position',
+			'enterpriseAnnouncements.title' => 'Annonces de l’entreprise',
+			'enterpriseAnnouncements.nextPage' => 'Page suivante',
 			'enterpriseApp.title' => 'Application d\'entreprise',
 			'enterpriseApp.badgeAppDelegated' => 'Envoyé par l\'application',
 			'enterpriseApp.badgeHumanDelegated' => 'Humain via l\'app',
@@ -6223,10 +6237,10 @@ extension on TranslationsFrFr {
 			'error.e2eeErrTimeout' => 'Délai de chiffrement dépassé. Vérifiez le réseau et réessayez.',
 			'error.e2eeErrNetwork' => 'Erreur réseau, échec du chiffrement, message non envoyé',
 			'error.e2eeErrPolicyNotReady' => 'La stratégie de chiffrement de bout en bout n\'est pas encore prête, veuillez réessayer plus tard',
-			'error.liveRoomTitleRequired' => 'Titre requis',
-			'group.enterSameGroup' => 'Entrer dans le même groupe que les amis à proximité',
 			_ => null,
 		} ?? switch (path) {
+			'error.liveRoomTitleRequired' => 'Titre requis',
+			'group.enterSameGroup' => 'Entrer dans le même groupe que les amis à proximité',
 			'group.enterTheGroup' => 'Rejoindre ce groupe',
 			'group.groupAlias' => 'Mon surnom dans ce groupe',
 			'group.groupAlbum' => 'Album de groupe',
@@ -6737,10 +6751,10 @@ extension on TranslationsFrFr {
 			'organization.invitations.emptyRecord' => 'Aucun enregistrement d\'invitation',
 			'organization.invitations.orgLine' => ({required Object orgId}) => 'Organisation ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Invitation ${invitationId}',
-			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Cible ${targetUserId} · ${subtitle}',
-			'organization.invitations.acceptNotice' => 'Touchez une invitation pour l\'accepter directement — aucun jeton requis ;\naprès acceptation, l\'appartenance fait foi côté serveur.',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Cible ${targetUserId} · ${subtitle}',
+			'organization.invitations.acceptNotice' => 'Touchez une invitation pour l\'accepter directement — aucun jeton requis ;\naprès acceptation, l\'appartenance fait foi côté serveur.',
 			'organization.invitations.revokeAction' => 'Révoquer',
 			'organization.invitations.acceptAction' => 'Accepter l\'invitation',
 			'organization.invitations.rejectAction' => 'Refuser',
@@ -7251,10 +7265,10 @@ extension on TranslationsFrFr {
 			'talkRecord.exportTitle' => 'Exporter le texte',
 			'talkRecord.fieldTitleLabel' => 'Titre',
 			'talkRecord.fieldTitlePlaceholder' => 'Facultatif, pour retrouver facilement plus tard',
-			'talkRecord.filterAll' => 'Toutes',
-			'talkRecord.filterOwned' => 'Créées par moi',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterAll' => 'Toutes',
+			'talkRecord.filterOwned' => 'Créées par moi',
 			'talkRecord.filterShared' => 'Partagées avec moi',
 			'talkRecord.grantEditCandidateEmpty' => 'Aucun candidat autorisable',
 			'talkRecord.grantEditCandidateSearchHint' => 'Rechercher un nom ou un compte',

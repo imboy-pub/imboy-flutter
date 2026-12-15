@@ -53,6 +53,7 @@ class TranslationsDeDe extends Translations with BaseTranslations<AppLocale, Tra
 	@override late final _Translations$contact$de_DE contact = _Translations$contact$de_DE._(_root);
 	@override late final _Translations$customerService$de_DE customerService = _Translations$customerService$de_DE._(_root);
 	@override late final _Translations$discovery$de_DE discovery = _Translations$discovery$de_DE._(_root);
+	@override late final _Translations$enterpriseAnnouncements$de_DE enterpriseAnnouncements = _Translations$enterpriseAnnouncements$de_DE._(_root);
 	@override late final _Translations$enterpriseApp$de_DE enterpriseApp = _Translations$enterpriseApp$de_DE._(_root);
 	@override late final _Translations$enterpriseOa$de_DE enterpriseOa = _Translations$enterpriseOa$de_DE._(_root);
 	@override late final _Translations$error$de_DE error = _Translations$error$de_DE._(_root);
@@ -2074,6 +2075,17 @@ class _Translations$discovery$de_DE extends Translations$discovery$zh_CN {
 	@override String get momentAtWho => 'Wen benachrichtigen?';
 	@override String get momentLocation => 'Standort';
 	@override String get momentLocationNone => 'Standort nicht anzeigen';
+}
+
+// Path: enterpriseAnnouncements
+class _Translations$enterpriseAnnouncements$de_DE extends Translations$enterpriseAnnouncements$zh_CN {
+	_Translations$enterpriseAnnouncements$de_DE._(TranslationsDeDe root) : this._root = root, super.internal(root);
+
+	final TranslationsDeDe _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => 'Unternehmensankündigungen';
+	@override String get nextPage => 'Nächste Seite';
 }
 
 // Path: enterpriseApp
@@ -6094,6 +6106,8 @@ extension on TranslationsDeDe {
 			'discovery.momentAtWho' => 'Wen benachrichtigen?',
 			'discovery.momentLocation' => 'Standort',
 			'discovery.momentLocationNone' => 'Standort nicht anzeigen',
+			'enterpriseAnnouncements.title' => 'Unternehmensankündigungen',
+			'enterpriseAnnouncements.nextPage' => 'Nächste Seite',
 			'enterpriseApp.title' => 'Unternehmens-App',
 			'enterpriseApp.badgeAppDelegated' => 'Von App gesendet',
 			'enterpriseApp.badgeHumanDelegated' => 'Mensch über App',
@@ -6223,10 +6237,10 @@ extension on TranslationsDeDe {
 			'error.e2eeErrTimeout' => 'Zeitüberschreitung beim Verschlüsseln. Netzwerk prüfen und erneut versuchen.',
 			'error.e2eeErrNetwork' => 'Netzwerkfehler beim Verschlüsseln, Nachricht nicht gesendet',
 			'error.e2eeErrPolicyNotReady' => 'Die Ende-zu-Ende-Verschlüsselungsrichtlinie ist noch nicht bereit. Bitte später erneut versuchen',
-			'error.liveRoomTitleRequired' => 'Titel erforderlich',
-			'group.enterSameGroup' => 'Mit Freunden in der Nähe denselben Gruppenchat beitreten',
 			_ => null,
 		} ?? switch (path) {
+			'error.liveRoomTitleRequired' => 'Titel erforderlich',
+			'group.enterSameGroup' => 'Mit Freunden in der Nähe denselben Gruppenchat beitreten',
 			'group.enterTheGroup' => 'Der Gruppe beitreten',
 			'group.groupAlias' => 'Mein Spitzname in dieser Gruppe',
 			'group.groupAlbum' => 'Gruppenalbum',
@@ -6737,10 +6751,10 @@ extension on TranslationsDeDe {
 			'organization.invitations.emptyRecord' => 'Keine Einladungsdatensätze',
 			'organization.invitations.orgLine' => ({required Object orgId}) => 'Organisation ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Einladung ${invitationId}',
-			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Ziel ${targetUserId} · ${subtitle}',
-			'organization.invitations.acceptNotice' => 'Zum direkten Annehmen tippen – kein Token nötig;\nnach der Annahme ist die Mitgliedschaft serverseitig maßgeblich.',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Ziel ${targetUserId} · ${subtitle}',
+			'organization.invitations.acceptNotice' => 'Zum direkten Annehmen tippen – kein Token nötig;\nnach der Annahme ist die Mitgliedschaft serverseitig maßgeblich.',
 			'organization.invitations.revokeAction' => 'Widerrufen',
 			'organization.invitations.acceptAction' => 'Einladung annehmen',
 			'organization.invitations.rejectAction' => 'Ablehnen',
@@ -7251,10 +7265,10 @@ extension on TranslationsDeDe {
 			'talkRecord.exportTitle' => 'Text exportieren',
 			'talkRecord.fieldTitleLabel' => 'Titel',
 			'talkRecord.fieldTitlePlaceholder' => 'Optional. Erleichtert das spätere Auffinden',
-			'talkRecord.filterAll' => 'Alle',
-			'talkRecord.filterOwned' => 'Von mir erstellt',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterAll' => 'Alle',
+			'talkRecord.filterOwned' => 'Von mir erstellt',
 			'talkRecord.filterShared' => 'Mit mir geteilt',
 			'talkRecord.grantEditCandidateEmpty' => 'Keine berechtigten Kandidaten',
 			'talkRecord.grantEditCandidateSearchHint' => 'Name oder Konto suchen',

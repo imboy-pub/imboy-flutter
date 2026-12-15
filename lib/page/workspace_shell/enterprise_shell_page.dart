@@ -10,6 +10,7 @@ import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/component/ui/desktop_navigation_rail.dart';
 import 'package:imboy/component/ui/glass_bottom_bar.dart';
 import 'package:imboy/page/web_shell/web_nav_rail.dart';
+import 'package:imboy/modules/enterprise_announcements/enterprise_announcements_page.dart';
 import 'package:imboy/modules/enterprise_oa/public.dart';
 import 'package:imboy/modules/organization/public.dart';
 import 'package:imboy/modules/organization/presentation/organization_entry_provider.dart';
@@ -450,6 +451,11 @@ class _EnterpriseShellPageState extends ConsumerState<EnterpriseShellPage> {
           resourceEntries: [
             const CsWorkspaceEntryTile(showDivider: true),
             TalkRecordOrgToolEntry(organizationId: widget.organizationId),
+            _resourceEntry(
+              t.enterpriseAnnouncements.title,
+              EnterpriseAnnouncementsPage(scope: _scope),
+              icon: CupertinoIcons.speaker_2,
+            ),
             if (ref.watch(currentWorkspaceProvider) != null) ...[
               if (AppFeatureRegistry.isEnabled(FeatureKeys.project))
                 _resourceEntry(
