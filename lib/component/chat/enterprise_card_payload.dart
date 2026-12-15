@@ -31,14 +31,25 @@ import 'package:imboy/theme/default/font_types.dart';
 /// spec A2 的 URL 长度上限（≤2048）。
 const int kEnterpriseCardUrlMaxLength = 2048;
 
-/// 把卡片消息的 metadata 摊平：业务字段优先取顶层，缺失时回落到嵌套的
-/// `payload`。历史转发链会把业务字段包进 `payload` 再落库（channel 卡片的
-/// 同款历史形态，见 message_channel_card_builder._flatten）。
+/// 顶层业务字段优先，其次是服务端卡片子图，最后是历史转发的 payload。
 Map<String, dynamic> flattenCardMeta(Map<String, dynamic>? metadata) {
   if (metadata == null) return const <String, dynamic>{};
-  final dynamic nested = metadata['payload'];
-  if (nested is! Map) return metadata;
-  return <String, dynamic>{...Map<String, dynamic>.from(nested), ...metadata};
+  final legacy = metadata['payload'];
+  final link = metadata['link_card'];
+  final action = metadata['business_action_card'];
+  final card = switch (metadata['effective_msg_type'] ?? metadata['msg_type']) {
+    'link_card' => link,
+    'business_action_card' => action,
+    _ when link is Map && action is! Map => link,
+    _ when action is Map && link is! Map => action,
+    _ => null,
+  };
+  if (legacy is! Map && card is! Map) return metadata;
+  return <String, dynamic>{
+    if (legacy is Map) ...Map<String, dynamic>.from(legacy),
+    if (card is Map) ...Map<String, dynamic>.from(card),
+    ...metadata,
+  };
 }
 
 /// 非空字符串解析：缺失/空串/非字符串统一返回 ''（调用方按必填校验）。
