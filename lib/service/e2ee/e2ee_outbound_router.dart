@@ -120,8 +120,14 @@ class E2eeOutboundRouter {
         ? FrameScope.group
         : FrameScope.control;
 
-    // conversation_id: C2C 为排序后 uid 对，群为 gid
-    final conversationId = scope == FrameScope.group
+    // conversation_id: organization direct uses its domain-bound id; C2C
+    // defaults to the sorted uid pair and groups to the gid.
+    final overrideConversationId = context.conversationId;
+    final conversationId =
+        overrideConversationId != null &&
+            overrideConversationId.startsWith('organization_direct:')
+        ? overrideConversationId
+        : scope == FrameScope.group
         ? (context.gid ?? destination)
         : _c2cConversationId(senderUid, destination);
 

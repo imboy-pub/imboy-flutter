@@ -23,7 +23,10 @@ import 'package:imboy/i18n/strings.g.dart';
 
 import 'package:imboy/modules/organization/domain/organization_models.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_api.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_api.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_cache.dart';
 import 'package:imboy/modules/organization/presentation/organization_ui.dart';
+import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/theme/default/app_spacing.dart';
 
 class OrganizationMemberDetailPage extends StatefulWidget {
@@ -52,6 +55,7 @@ class _OrganizationMemberDetailPageState
   final OrganizationApi _api = OrganizationApi();
 
   bool _loading = true;
+  bool _startingDirect = false;
   String? _error;
   List<OrganizationMemberWorkspace> _workspaces =
       const <OrganizationMemberWorkspace>[];
@@ -89,6 +93,42 @@ class _OrganizationMemberDetailPageState
     }
   }
 
+  Future<void> _startDirectConversation() async {
+    if (_startingDirect) return;
+    setState(() => _startingDirect = true);
+    try {
+      final result = await OrganizationDirectConversationApi().ensure(
+        widget.orgId,
+        widget.userId,
+      );
+      await const OrganizationDirectConversationCache().rememberOrganization(
+        UserRepoLocal.to.currentUid,
+        widget.orgId,
+        result.id,
+      );
+      if (!mounted) return;
+      final m = widget.member;
+      await context.push<Object?>(
+        '/organization/${widget.orgId}/direct/${result.id}',
+        extra: {
+          'peerUserId': result.peerUserId,
+          'peerTitle': m?.displayName ?? widget.userId,
+          'peerAvatar': m?.avatar ?? '',
+        },
+      );
+    } on OrganizationDirectApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => _startingDirect = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.t;
@@ -108,6 +148,20 @@ class _OrganizationMemberDetailPageState
               member: m,
               userId: widget.userId,
               orgName: widget.orgName,
+            ),
+            AppSpacing.verticalRegular,
+            ListTile(
+              key: const ValueKey('org-member-detail-direct-message'),
+              leading: const Icon(CupertinoIcons.chat_bubble_2),
+              title: Text(t.chat.sendMessage),
+              trailing: _startingDirect
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(CupertinoIcons.chevron_right, size: 14),
+              onTap: _startingDirect ? null : _startDirectConversation,
             ),
             AppSpacing.verticalRegular,
             _WorkspacesCard(

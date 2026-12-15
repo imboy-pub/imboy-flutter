@@ -829,6 +829,11 @@ class E2EEService {
           'inbox_scope': inboxScope,
           'ciphertext_digest': ciphertextDigest,
         }..remove('history_conv_seq');
+        final headerConversationId =
+            outerHeader['conversation_id']?.toString() ?? '';
+        if (headerConversationId.startsWith('organization_direct:')) {
+          metadata['session_scope'] = headerConversationId;
+        }
         if (outerHeader['protocol'] == 'megolm') {
           final trustedConvSeq = payload['conv_seq'] ?? trustedArchiveConvSeq;
           if (trustedConvSeq != null) {
@@ -966,6 +971,21 @@ class E2EEService {
     if (payloadType == 'C2C') {
       if (payloadTo != headerDest) {
         return 'to';
+      }
+      final hasOrgKeys =
+          payload.containsKey('conversation_kind') ||
+          payload.containsKey('conversation_id');
+      if (hasOrgKeys) {
+        final kind = payload['conversation_kind']?.toString() ?? '';
+        final conv = payload['conversation_id']?.toString() ?? '';
+        final validConv = RegExp(r'^[0-9]{1,19}$').hasMatch(conv);
+        if (kind != 'organization_direct' ||
+            !validConv ||
+            headerConvId != 'organization_direct:$conv') {
+          return 'conversation_id';
+        }
+      } else if (headerConvId.startsWith('organization_direct:')) {
+        return 'conversation_id';
       }
     } else if (payloadType == 'C2G') {
       if (payloadTo != headerConvId || payloadTo != headerDest) {

@@ -23,6 +23,7 @@ import 'package:imboy/service/protocol/outbound_message.dart';
 import 'package:imboy/service/retry_policy.dart';
 import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/model/channel_decimal_id.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
 import 'package:imboy/store/api/msg_api.dart';
 import 'package:imboy/store/repository/attachment_upload_task_repo_sqlite.dart';
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
@@ -697,6 +698,7 @@ class MessageRetry with EventSubscriptionManager {
         'e2ee': msg.e2ee, // Map 类型（如果存在）
         'payload': OutboundMessage.retryPayload(msg.payload, msg.e2ee),
         'created_at': msg.createdAt,
+        ..._organizationDirectWireKeys(msg.conversationUk3),
       };
 
       OutboundMessage.attachPersonalQuoteReference(messageData, msg.payloadMap);
@@ -857,6 +859,7 @@ class MessageRetry with EventSubscriptionManager {
         'e2ee': msg.e2ee, // Map 类型（如果存在）
         'payload': OutboundMessage.retryPayload(msg.payload, msg.e2ee),
         'created_at': msg.createdAt,
+        ..._organizationDirectWireKeys(msg.conversationUk3),
       };
 
       OutboundMessage.attachPersonalQuoteReference(messageData, msg.payloadMap);
@@ -1036,4 +1039,13 @@ class MessageRetry with EventSubscriptionManager {
 
   int get retryQueueSize => _retryQueue.length;
   MessageRetryInfo? getRetryInfo(String messageId) => _retryQueue[messageId];
+}
+
+Map<String, dynamic> _organizationDirectWireKeys(String uk3) {
+  final parsed = parseOrganizationDirectUk3(uk3);
+  if (parsed == null) return const <String, dynamic>{};
+  return <String, dynamic>{
+    'conversation_kind': kOrganizationDirectKind,
+    'conversation_id': parsed.conversationId,
+  };
 }

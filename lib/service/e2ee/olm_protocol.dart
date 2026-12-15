@@ -129,6 +129,7 @@ class OlmProtocol implements E2eeSessionProtocol {
       peerUid: peerUid,
       peerDeviceId: recipients.first.deviceId,
       plaintext: plaintext,
+      sessionScope: context.sessionScope,
     );
     return E2eeCiphertext(res.ciphertext, {
       // v2 三元组（fromMetadata 优先读，路由回 OlmProtocol）
@@ -141,6 +142,8 @@ class OlmProtocol implements E2eeSessionProtocol {
       'peer_device_id': app_init.deviceId,
       'message_type': res.messageType,
       'session_id': res.sessionId,
+      if (context.sessionScope != null && context.sessionScope!.isNotEmpty)
+        'session_scope': context.sessionScope,
     });
   }
 
@@ -161,6 +164,7 @@ class OlmProtocol implements E2eeSessionProtocol {
     final messageId = metadata['message_id']?.toString();
     final inboxScope = metadata['inbox_scope']?.toString();
     final ciphertextDigest = metadata['ciphertext_digest']?.toString();
+    final sessionScope = metadata['session_scope']?.toString();
     try {
       return await OlmSessionService.to.decryptC2CMessage(
         peerUid: peerUid,
@@ -176,6 +180,9 @@ class OlmProtocol implements E2eeSessionProtocol {
         ciphertextDigest:
             (ciphertextDigest != null && ciphertextDigest.isNotEmpty)
             ? ciphertextDigest
+            : null,
+        sessionScope: (sessionScope != null && sessionScope.isNotEmpty)
+            ? sessionScope
             : null,
       );
     } on E2eeDecryptException {
