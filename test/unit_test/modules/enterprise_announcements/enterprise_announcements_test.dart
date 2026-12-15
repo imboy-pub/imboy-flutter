@@ -139,6 +139,29 @@ Future<void> _open(
 );
 
 void main() {
+  test('announcement parses the API wire timestamp in milliseconds', () async {
+    final wireTime = DateTime.utc(2026, 12, 15, 17, 27, 44, 428);
+    final item = {..._item(), 'delivered_at': wireTime.millisecondsSinceEpoch};
+    final api = EnterpriseAnnouncementApi(
+      _Transport(
+        (path, _) => IMBoyHttpResponse.success(
+          path == _endpoint
+              ? {
+                  'items': [item],
+                  'next_cursor': null,
+                }
+              : item,
+        ),
+      ),
+    );
+
+    final page = await api.list(_scope.organizationId);
+    final detail = await api.detail(_scope.organizationId, _id);
+
+    expect(page.items.single.deliveredAt, wireTime);
+    expect(detail.deliveredAt, wireTime);
+  });
+
   registerEnterpriseShellFixture();
 
   testWidgets('notification opens a single detail for repeated taps', (
