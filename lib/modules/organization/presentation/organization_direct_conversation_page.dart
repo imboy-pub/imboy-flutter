@@ -19,6 +19,7 @@ import 'package:imboy/modules/organization/domain/organization_direct_read_state
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_api.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_cache.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_message_service.dart';
+import 'package:imboy/modules/organization/presentation/organization_direct_composer.dart';
 import 'package:imboy/modules/organization/presentation/organization_direct_message_bubble.dart';
 import 'package:imboy/modules/organization/presentation/organization_direct_conversation_provider.dart';
 import 'package:imboy/page/chat/chat/attachment_handler.dart';
@@ -76,6 +77,8 @@ class _OrganizationDirectConversationPageState
   final Set<String> _markedReadIds = <String>{};
   bool _markingRead = false;
   bool _markReadQueued = false;
+  final _readRetryPolicy = OrganizationDirectReadRetry();
+  Timer? _readRetry;
   bool _followNewest = true;
   String _listSignature = '';
 
@@ -132,6 +135,7 @@ class _OrganizationDirectConversationPageState
     _input.dispose();
     _search.dispose();
     _listScroll.dispose();
+    _readRetry?.cancel();
     super.dispose();
   }
 
@@ -194,6 +198,7 @@ class _OrganizationDirectConversationPageState
         );
         _markedReadIds.addAll(result.msgIds.isEmpty ? batch : result.msgIds);
       }
+      _readRetryPolicy.reset();
       if (!mounted) return;
       ref.invalidate(
         organizationDirectConversationsProvider((
@@ -202,8 +207,9 @@ class _OrganizationDirectConversationPageState
         )),
       );
     } on Object {
-      // Leave ids unmarked so a later refresh/open can retry; personal read
-      // state is never touched by organization direct failures.
+      // Personal read state is never touched by organization direct failures;
+      // unmarked ids are picked up again by the retry or a later refresh.
+      _scheduleReadRetry();
     } finally {
       _markingRead = false;
       if (_markReadQueued && mounted) {
@@ -211,6 +217,18 @@ class _OrganizationDirectConversationPageState
         unawaited(_markVisibleRead());
       }
     }
+  }
+
+  /// Retries a failed mark-read a few times, then gives up so a dead endpoint
+  /// is not polled forever (a later refresh or reopen picks the ids up again).
+  void _scheduleReadRetry() {
+    final delay = _readRetryPolicy.nextDelay();
+    if (!mounted || delay == null) return;
+    _readRetry?.cancel();
+    _readRetry = Timer(delay, () {
+      _readRetry = null;
+      unawaited(_markVisibleRead());
+    });
   }
 
   Future<void> _refresh() async {
@@ -762,38 +780,10 @@ class _OrganizationDirectConversationPageState
     });
   }
 
-  Widget _composer() {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: AppSpacing.allRegular,
-        child: Row(
-          children: [
-            IconButton(
-              key: const ValueKey('org-direct-attach'),
-              icon: const Icon(CupertinoIcons.paperclip),
-              onPressed: _sending ? null : () => unawaited(_pickAttachment()),
-            ),
-            Expanded(
-              child: TextField(
-                key: const ValueKey('org-direct-input'),
-                controller: _input,
-                minLines: 1,
-                maxLines: 4,
-                decoration: const InputDecoration(border: OutlineInputBorder()),
-              ),
-            ),
-            AppSpacing.horizontalSmall,
-            CupertinoButton.filled(
-              key: const ValueKey('org-direct-send'),
-              onPressed: _sending ? null : () => unawaited(_send()),
-              child: Text(
-                _sending ? context.t.chat.sending : context.t.chat.send,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _composer() => OrganizationDirectComposer(
+    input: _input,
+    sending: _sending,
+    onAttach: () => unawaited(_pickAttachment()),
+    onSend: () => unawaited(_send()),
+  );
 }

@@ -3,6 +3,10 @@
 ///
 /// Device-window finding (T22, step 2): the list opened on the oldest row and
 /// never moved when a message arrived, so new messages were off-screen.
+///
+/// The page's mark-read retry is covered by the OrganizationDirectReadRetry
+/// unit tests: the widget host clears a session that has no valid credential
+/// at bootstrap, so the read path cannot be driven from a widget test.
 library;
 
 import 'package:material_ui/material_ui.dart';

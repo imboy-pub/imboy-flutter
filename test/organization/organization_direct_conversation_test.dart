@@ -593,4 +593,26 @@ void main() {
       );
     });
   });
+
+  group('read retry', () {
+    test('retries after each failure up to the limit, then gives up', () {
+      final retry = OrganizationDirectReadRetry(
+        limit: 3,
+        delay: const Duration(seconds: 2),
+      );
+      expect(retry.nextDelay(), const Duration(seconds: 2));
+      expect(retry.nextDelay(), const Duration(seconds: 2));
+      expect(retry.nextDelay(), const Duration(seconds: 2));
+      expect(retry.nextDelay(), isNull);
+      expect(retry.nextDelay(), isNull);
+    });
+
+    test('an accepted batch starts the count over', () {
+      final retry = OrganizationDirectReadRetry(limit: 1);
+      expect(retry.nextDelay(), isNotNull);
+      expect(retry.nextDelay(), isNull);
+      retry.reset();
+      expect(retry.nextDelay(), isNotNull);
+    });
+  });
 }

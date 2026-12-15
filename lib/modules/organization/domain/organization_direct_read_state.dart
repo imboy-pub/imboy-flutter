@@ -32,3 +32,26 @@ List<String> pendingOrganizationDirectReadIds({
   }
   return pending;
 }
+
+/// Bounded retry for mark-read.
+///
+/// Realtime delivery runs ahead of the archive: a read sent right after a
+/// message arrives was rejected with 400 for 1-2.5s (T22 device window), and
+/// the endpoint is all-or-nothing, so the same ids have to be sent again.
+class OrganizationDirectReadRetry {
+  OrganizationDirectReadRetry({
+    this.limit = 3,
+    this.delay = const Duration(milliseconds: 1500),
+  });
+
+  /// Retries after the first attempt; `null` once the limit is reached.
+  final int limit;
+  final Duration delay;
+  int _failures = 0;
+
+  /// Delay to wait before the next attempt, or `null` when to give up.
+  Duration? nextDelay() => ++_failures > limit ? null : delay;
+
+  /// An accepted batch: the count starts over.
+  void reset() => _failures = 0;
+}
