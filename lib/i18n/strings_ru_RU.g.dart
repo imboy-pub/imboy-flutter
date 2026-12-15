@@ -53,6 +53,7 @@ class TranslationsRuRu extends Translations with BaseTranslations<AppLocale, Tra
 	@override late final _Translations$contact$ru_RU contact = _Translations$contact$ru_RU._(_root);
 	@override late final _Translations$customerService$ru_RU customerService = _Translations$customerService$ru_RU._(_root);
 	@override late final _Translations$discovery$ru_RU discovery = _Translations$discovery$ru_RU._(_root);
+	@override late final _Translations$enterpriseAnnouncements$ru_RU enterpriseAnnouncements = _Translations$enterpriseAnnouncements$ru_RU._(_root);
 	@override late final _Translations$enterpriseApp$ru_RU enterpriseApp = _Translations$enterpriseApp$ru_RU._(_root);
 	@override late final _Translations$enterpriseOa$ru_RU enterpriseOa = _Translations$enterpriseOa$ru_RU._(_root);
 	@override late final _Translations$error$ru_RU error = _Translations$error$ru_RU._(_root);
@@ -2080,6 +2081,17 @@ class _Translations$discovery$ru_RU extends Translations$discovery$zh_CN {
 	@override String get momentAtWho => 'Кого напомнить?';
 	@override String get momentLocation => 'Местоположение';
 	@override String get momentLocationNone => 'Не показывать местоположение';
+}
+
+// Path: enterpriseAnnouncements
+class _Translations$enterpriseAnnouncements$ru_RU extends Translations$enterpriseAnnouncements$zh_CN {
+	_Translations$enterpriseAnnouncements$ru_RU._(TranslationsRuRu root) : this._root = root, super.internal(root);
+
+	final TranslationsRuRu _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => 'Объявления компании';
+	@override String get nextPage => 'Следующая страница';
 }
 
 // Path: enterpriseApp
@@ -6100,6 +6112,8 @@ extension on TranslationsRuRu {
 			'discovery.momentAtWho' => 'Кого напомнить?',
 			'discovery.momentLocation' => 'Местоположение',
 			'discovery.momentLocationNone' => 'Не показывать местоположение',
+			'enterpriseAnnouncements.title' => 'Объявления компании',
+			'enterpriseAnnouncements.nextPage' => 'Следующая страница',
 			'enterpriseApp.title' => 'Корпоративное приложение',
 			'enterpriseApp.badgeAppDelegated' => 'Отправлено приложением',
 			'enterpriseApp.badgeHumanDelegated' => 'Человек через приложение',
@@ -6229,10 +6243,10 @@ extension on TranslationsRuRu {
 			'error.e2eeErrTimeout' => 'Превышено время шифрования, проверьте сеть и попробуйте ещё раз',
 			'error.e2eeErrNetwork' => 'Сетевая ошибка, шифрование не выполнено, сообщение не отправлено',
 			'error.e2eeErrPolicyNotReady' => 'Политика сквозного шифрования ещё не готова, повторите попытку позже',
-			'error.liveRoomTitleRequired' => 'Введите название',
-			'group.enterSameGroup' => 'Войти в одну группу с друзьями рядом',
 			_ => null,
 		} ?? switch (path) {
+			'error.liveRoomTitleRequired' => 'Введите название',
+			'group.enterSameGroup' => 'Войти в одну группу с друзьями рядом',
 			'group.enterTheGroup' => 'Войти в эту группу',
 			'group.groupAlias' => 'Мой никнейм в этой группе',
 			'group.groupAlbum' => 'Альбом группы',
@@ -6743,10 +6757,10 @@ extension on TranslationsRuRu {
 			'organization.invitations.emptyRecord' => 'Записей о приглашениях нет',
 			'organization.invitations.orgLine' => ({required Object orgId}) => 'Организация ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Приглашение ${invitationId}',
-			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Цель ${targetUserId} · ${subtitle}',
-			'organization.invitations.acceptNotice' => 'Нажмите на приглашение, чтобы принять его напрямую — токен не нужен;\nпосле принятия членство определяет сервер.',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Цель ${targetUserId} · ${subtitle}',
+			'organization.invitations.acceptNotice' => 'Нажмите на приглашение, чтобы принять его напрямую — токен не нужен;\nпосле принятия членство определяет сервер.',
 			'organization.invitations.revokeAction' => 'Отозвать',
 			'organization.invitations.acceptAction' => 'Принять приглашение',
 			'organization.invitations.rejectAction' => 'Отклонить',
@@ -7257,10 +7271,10 @@ extension on TranslationsRuRu {
 			'talkRecord.exportTitle' => 'Экспорт текста',
 			'talkRecord.fieldTitleLabel' => 'Заголовок',
 			'talkRecord.fieldTitlePlaceholder' => 'Необязательно, поможет найти позже',
-			'talkRecord.filterAll' => 'Все',
-			'talkRecord.filterOwned' => 'Мои',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterAll' => 'Все',
+			'talkRecord.filterOwned' => 'Мои',
 			'talkRecord.filterShared' => 'Доступные мне',
 			'talkRecord.grantEditCandidateEmpty' => 'Нет кандидатов для выдачи доступа',
 			'talkRecord.grantEditCandidateSearchHint' => 'Поиск по имени или аккаунту',
