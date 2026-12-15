@@ -90,7 +90,24 @@ const _webHumanMethods = <String, String>{
   'workspaces/mine': 'GET',
   'channels/subscribed': 'GET',
   'channels/unread/summary': 'GET',
+  'moment/create': 'POST',
+  'moments/feed': 'GET',
 };
+
+/// Web 朋友圈动态资源路径的动词表；仅放行客户端实际使用的读写动作，
+/// 动态段限定为正整数（TSID 十进制），避免把任意 /moment/* 纳入白名单。
+final RegExp _webMomentReadPattern = RegExp(
+  r'^(?:moments/user/[1-9][0-9]*|moment/[1-9][0-9]*(?:/comments)?)$',
+);
+final RegExp _webMomentWritePattern = RegExp(
+  r'^moment/[1-9][0-9]*(?:/(?:delete|like|unlike|comment|report)|/comment/[1-9][0-9]*/delete)$',
+);
+
+String? _webMomentDynamicMethod(String suffix) {
+  if (_webMomentReadPattern.hasMatch(suffix)) return 'GET';
+  if (_webMomentWritePattern.hasMatch(suffix)) return 'POST';
+  return null;
+}
 
 const _webPublicAppConfigPaths = <String>{
   webFeatureSnapshotPath,
@@ -220,7 +237,10 @@ Uri webHumanRequestUri(String method, Uri input, Uri apiRoot) {
     final readAllowed =
         verb == 'GET' &&
         (dynamicRead || suffix == 'personal-history/key-package');
-    if (_webHumanMethods[suffix] != verb && !readAllowed) {
+    final momentMethod = _webMomentDynamicMethod(suffix);
+    if (_webHumanMethods[suffix] != verb &&
+        momentMethod != verb &&
+        !readAllowed) {
       throw rejected;
     }
     return uri.replace(path: '/api/v1/web/$suffix');

@@ -139,6 +139,58 @@ void main() {
     },
   );
 
+  test('Web moment family uses private method-specific aliases', () {
+    for (final (method, path) in [
+      ('GET', '/api/v1/moments/feed?limit=20'),
+      ('POST', '/api/v1/moment/create'),
+      ('GET', '/api/v1/moments/user/9007199254740993?limit=20'),
+      ('GET', '/api/v1/moment/9007199254740993'),
+      ('POST', '/api/v1/moment/9007199254740993/delete'),
+      ('POST', '/api/v1/moment/9007199254740993/like'),
+      ('POST', '/api/v1/moment/9007199254740993/unlike'),
+      ('POST', '/api/v1/moment/9007199254740993/comment'),
+      ('GET', '/api/v1/moment/9007199254740993/comments?limit=20'),
+      ('POST', '/api/v1/moment/9007199254740993/comment/2/delete'),
+      ('POST', '/api/v1/moment/9007199254740993/report'),
+    ]) {
+      final alias = Uri.parse(path).path
+          .replaceFirst('/api/v1/', '/api/v1/web/');
+      for (final value in [path, '/api/v1/web${path.substring(7)}']) {
+        final mapped = map(method, value);
+        expect(mapped.path, alias, reason: value);
+        expect(mapped.origin, root.origin);
+        expect(webHumanPublicPaths, isNot(contains(alias)), reason: alias);
+      }
+      final wrong = method == 'GET' ? 'POST' : 'GET';
+      expect(
+        () => map(wrong, path),
+        throwsFormatException,
+        reason: '$wrong $path',
+      );
+    }
+    for (final path in [
+      '/api/v1/moment/0',
+      '/api/v1/moment/abc',
+      '/api/v1/moment/1/unknown',
+      '/api/v1/moment/1/comment/2',
+      '/api/v1/moment/1/comment/0/delete',
+      '/api/v1/moment/create/extra',
+      '/api/v1/moments/feed/1',
+      '/api/v1/moments/user/0',
+      '/api/v1/moment/1/report/extra',
+      '/api/v1/moment',
+    ]) {
+      expect(
+        () => map(
+          path.contains('create') || path.contains('delete') ? 'POST' : 'GET',
+          path,
+        ),
+        throwsFormatException,
+        reason: path,
+      );
+    }
+  });
+
   test('self region selection is a private loopback-only exact Web POST', () {
     final local = Uri.parse('http://127.0.0.1:9814');
     final route = Uri.parse(webSelfRegionSelectionPath);
