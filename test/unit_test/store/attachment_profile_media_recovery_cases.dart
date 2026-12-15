@@ -53,7 +53,7 @@ void _registerProfileMediaRecoveryTests(
     final mismatched = Uint8List.fromList(bytes)..[0] ^= 1;
     await expectLater(
       recover(avatar, _uidA, pickSource: () async => mismatched),
-      throwsStateError,
+      throwsA(BusinessRecoverySourceError.mismatch),
     );
     expect(f.presignCalls, isEmpty);
     final recovered = await recover(

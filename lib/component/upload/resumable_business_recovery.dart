@@ -1,5 +1,7 @@
 part of 'resumable_attachment_uploader.dart';
 
+enum BusinessRecoverySourceError implements Exception { cancelled, mismatch }
+
 String? chatRecoveryOrigin(String scope, Map<String, dynamic>? intent) {
   if (intent?['requires_recovery_confirmation'] != true) return null;
   final surface = switch (scope) {
@@ -478,10 +480,14 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     _requireSession(task.userId);
     if (matches(cached)) return cached;
     if (confirmed) return null;
-    final picked = await pickSource?.call();
+    if (pickSource == null) {
+      throw StateError('upload recovery source unavailable');
+    }
+    final picked = await pickSource();
     _requireSession(task.userId);
+    if (picked == null) throw BusinessRecoverySourceError.cancelled;
     if (!matches(picked)) {
-      throw StateError('upload recovery file does not match');
+      throw BusinessRecoverySourceError.mismatch;
     }
     return picked;
   }

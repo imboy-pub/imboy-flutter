@@ -51,7 +51,7 @@ extension CsSessionAssets on CsSessionFlow {
       );
       return _same(scope) && _assetWritable ? asset.id : '';
     } on CsAssetOperationException catch (e) {
-      if (_same(scope) && (e.status == 401 || e.status == 403)) {
+      if (_same(scope) && e.isBusinessAuthorizationRefused) {
         applyActionFailure(
           CsApiException(e.status!, 'asset permission refused'),
         );

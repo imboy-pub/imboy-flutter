@@ -47,6 +47,7 @@ class AttachmentPageAdapter implements HttpClientAdapter {
   String? hold;
   final held = Completer<ResponseBody>();
   int sendStatus = 200;
+  int putStatus = 200;
   bool emptyHistory = false;
   Map<String, dynamic>? sentPayload;
   bool silentLogout = false;
@@ -80,7 +81,20 @@ class AttachmentPageAdapter implements HttpClientAdapter {
         uploadedBytes.addAll(chunk);
       }
     }
-    if (step == 'presign') declared = Map<String, dynamic>.from(o.data as Map);
+    if (step == 'presign') {
+      final operation = (o.data as Map)['operation'];
+      if (operation == 'register') {
+        declared = Map<String, dynamic>.from(o.data as Map);
+      }
+      if (operation == 'status') {
+        return json({
+          'object_key': 'cs/page-fixture',
+          'attempt_id': 1,
+          'session_state': 'GRANTED',
+        });
+      }
+    }
+    if (step == 'put' && putStatus != 200) return json({}, status: putStatus);
     if (step == hold) {
       if (cancel == null) return held.future;
       return Future.any([
@@ -360,6 +374,60 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('storage PUT 403 keeps history and retries the same upload', (
+    tester,
+  ) async {
+    final adapter = AttachmentPageAdapter()..putStatus = 403;
+    await mount(tester, adapter);
+    await tester.tap(find.byIcon(CupertinoIcons.paperclip));
+    await settle(tester);
+    expect(adapter.uploadSteps, ['presign', 'put']);
+    expect(find.text('authorized body'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).enabled,
+      isTrue,
+    );
+    expect(
+      adapter.requests.where(
+        (request) =>
+            request.method == 'POST' && request.path.endsWith('/messages'),
+      ),
+      isEmpty,
+    );
+    adapter.putStatus = 200;
+    await tester.tap(find.byKey(const ValueKey('cs-retry-upload')));
+    await settle(tester);
+    final sessions = adapter.requests
+        .where((request) => request.path.endsWith('/assets/presign'))
+        .map((request) => request.data as Map)
+        .toList();
+    expect(sessions.map((session) => session['operation']), [
+      'register',
+      'status',
+      'renew',
+    ]);
+    expect(sessions.skip(1).map((session) => session['object_key']), [
+      'cs/page-fixture',
+      'cs/page-fixture',
+    ]);
+    expect(adapter.uploadSteps, [
+      'presign',
+      'put',
+      'presign',
+      'presign',
+      'put',
+      'confirm',
+    ]);
+    expect(
+      adapter.requests.where(
+        (request) =>
+            request.method == 'POST' && request.path.endsWith('/messages'),
+      ),
+      hasLength(1),
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final status in [401, 403]) {
     testWidgets(

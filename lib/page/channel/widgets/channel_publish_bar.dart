@@ -166,13 +166,11 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
 
   /// 语音录制完成
   Future<void> _handleVoiceRecordFinished(AudioFile? obj) async {
-    if (obj == null) return;
+    if (obj == null || !mounted || !_sessionCurrent || _isUploadingMedia) {
+      return;
+    }
     final t = context.t;
-    final Uint8List bytes = await obj.file.readAsBytes();
-    if (bytes.isEmpty) return;
-    // await(readAsBytes) 之后查 mounted，避免录音完立刻返回页面时
-    // setState after dispose（finally 里的 setState 已有 mounted 保护）。
-    if (!mounted) return;
+    final channelId = widget.channelId;
     final scopeRef = _channelScopeRef;
     if (scopeRef == null) {
       AppLoading.showError(t.channel.publishFailed);
@@ -180,9 +178,23 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
     }
 
     setState(() => _isUploadingMedia = true);
-    AppLoading.show(status: t.common.loading);
+    final progress = AppLoading.beginProgress();
+    unawaited(AppLoading.showOwned(progress, status: t.common.loading));
+    bool isCurrent() =>
+        mounted &&
+        widget.channelId == channelId &&
+        _channelScopeRef == scopeRef;
+    var phase = 'read_file';
+    UploadCheckpointStage? checkpoint;
 
     try {
+      final bytes = await obj.file.readAsBytes();
+      if (!isCurrent()) return;
+      if (bytes.isEmpty) {
+        AppLoading.showError(t.common.fileOpenFailed);
+        return;
+      }
+      phase = 'upload';
       final String mime = obj.mimeType;
       final String ext = mime.contains('/') ? mime.split('/').last : 'mp3';
       final String name = '${Xid().toString()}.$ext';
@@ -200,28 +212,27 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
           AttachmentRecoverySurface.channelPublish,
           durationMs: obj.duration.inMilliseconds,
         ),
+        requireSession: () {
+          if (!isCurrent()) throw StateError('channel voice context changed');
+        },
+        onUploadCheckpoint: (event) async => checkpoint = event.stage,
       );
+      if (!isCurrent()) return;
       final String? uploadedUri = meta['object_key'] as String?;
-      if (!_sessionCurrent) {
-        await AppLoading.dismiss();
-        return;
-      }
 
       // 上传失败与发布失败必须分开报：此前两条链共用一句「语音发送失败」，
       // 线上无法判断是 presign/PUT（前端+对象存储）还是 publish（后端）出的问题。
       if (uploadedUri == null || uploadedUri.isEmpty) {
-        debugPrint(
-          '[channel][voice] upload FAIL: presign 返回空 object_key '
-          'mime=$mime bytes=${bytes.length}',
-        );
+        debugPrint('[channel][voice] stage=upload result=missing_object_key');
         AppLoading.showError(t.common.uploadFailed);
         return;
       }
 
+      phase = 'publish';
       final success = await ref
           .read(channelDetailProvider.notifier)
           .publishMessage(
-            expectedChannelId: widget.channelId,
+            expectedChannelId: channelId,
             // 后端 send_message 对所有 msg_type 一律拒收空 content
             // （channel_handler_message.erl:226），媒体消息内容本在 payload 里。
             // 同文件图片/视频链路早已用 fileName / '[media]' 占位，只有语音传空串
@@ -236,29 +247,27 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
               'waveform': obj.waveform,
             },
           );
+      if (!isCurrent()) return;
       if (success) {
         AppLoading.showSuccess(t.common.tipSuccess);
         widget.onMessageSent?.call();
         return;
       }
-      debugPrint(
-        '[channel][voice] publish FAIL: 上传成功但发布被拒 '
-        'uri=$uploadedUri type=${ChannelMessageType.audio}',
-      );
+      debugPrint('[channel][voice] stage=publish result=failed');
       AppLoading.showError(t.channel.publishFailed);
-    } on Object catch (e, s) {
-      // 抛异常的只可能是上传链（publishMessage 自身返回 bool 不抛）。
-      // 打印 scope 与前三行栈，覆盖读文件/presign/PUT garage 各步。
-      debugPrint('[channel][voice] upload THREW: $e');
+    } on Object catch (error) {
       debugPrint(
-        '[channel][voice] stack=${s.toString().split('\n').take(3).join(' | ')}',
+        '[channel][voice] stage=$phase checkpoint=${checkpoint?.name} '
+        'error_type=${error.runtimeType}',
       );
-      AppLoading.showError(t.common.voiceSendFailed);
+      if (!isCurrent()) return;
+      AppLoading.showError(switch (phase) {
+        'read_file' => t.common.fileOpenFailed,
+        'publish' => t.channel.publishFailed,
+        _ => t.common.uploadFailed,
+      });
     } finally {
-      // 此处原有 AppLoading.dismiss()：它是 EasyLoading.dismiss()，会把上面刚
-      // showSuccess/showError 弹出的 toast 立刻抹掉 —— 语音不论成败用户都看不到
-      // 任何反馈（图片链路没有这行，所以 toast 正常）。所有分支均已自行结束
-      // 遮罩（showSuccess/showError 会替换当前 overlay），无需再 dismiss。
+      unawaited(AppLoading.dismissOwnedProgress(progress));
       if (mounted) setState(() => _isUploadingMedia = false);
     }
   }

@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:imboy/component/ui/app_loading.dart';
+import 'package:imboy/component/voice_record/voice_widget.dart';
 import 'package:imboy/config/const.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/channel/channel_provider.dart';
@@ -10,6 +14,8 @@ import 'package:imboy/page/channel/widgets/channel_publish_bar.dart';
 import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/model/channel_model.dart';
+import 'package:imboy/theme/providers/theme_provider.dart';
+import 'package:imboy/theme/theme_manager.dart';
 import 'package:imboy/utils/chat_draft_keys.dart';
 
 ChannelModel _channel(int id) => ChannelModel(
@@ -24,6 +30,7 @@ ChannelModel _channel(int id) => ChannelModel(
 
 class _Publisher extends ChannelDetailNotifier {
   final result = Completer<bool>();
+  int calls = 0;
   @override
   ChannelDetailState build() => ChannelDetailState(
     channel: _channel(1001),
@@ -41,7 +48,24 @@ class _Publisher extends ChannelDetailNotifier {
     required String msgType,
     Map<String, dynamic>? payload,
     String? expectedChannelId,
-  }) => result.future;
+  }) {
+    calls++;
+    return result.future;
+  }
+}
+
+class _MissingRecording extends Fake implements File {
+  _MissingRecording([this.readGate]);
+
+  final Future<void>? readGate;
+  int reads = 0;
+
+  @override
+  Future<Uint8List> readAsBytes() async {
+    reads++;
+    await readGate;
+    throw const FileSystemException('recording unavailable');
+  }
 }
 
 void main() {
@@ -61,6 +85,7 @@ void main() {
         ],
         child: TranslationProvider(
           child: MaterialApp(
+            builder: AppLoading.init(),
             home: Scaffold(
               bottomNavigationBar: ChannelPublishBar(
                 channelId: '1001',
@@ -85,6 +110,80 @@ void main() {
 
   setUp(() async => StorageService.to.clear());
   tearDown(() async => StorageService.to.clear());
+
+  Future<void Function(AudioFile?)> openRecorder(
+    WidgetTester tester,
+    _Publisher publisher,
+  ) async {
+    final themeContainer = ProviderContainer();
+    themeContainer.listen(themeProvider, (_, _) {});
+    ThemeManager.instance.setProviderContainer(themeContainer);
+    addTearDown(() {
+      ThemeManager.instance.dispose();
+      themeContainer.dispose();
+    });
+    await mount(tester, '101', publisher: publisher);
+    await tester.tap(find.byKey(const Key('composer_text_field')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t.chat.voice));
+    await tester.pumpAndSettle();
+    return tester.widget<VoiceWidget>(find.byType(VoiceWidget)).stopRecord!;
+  }
+
+  AudioFile recordingFor(File file) => AudioFile(
+    file: file,
+    duration: const Duration(seconds: 1),
+    mimeType: 'audio/mpeg',
+    waveform: const [],
+  );
+
+  testWidgets(
+    'failed recording read shows an error and permits another recording',
+    (tester) async {
+      final publisher = _Publisher();
+      final stopRecord = await openRecorder(tester, publisher);
+      final file = _MissingRecording();
+      final recording = recordingFor(file);
+      stopRecord(recording);
+      await tester.pumpAndSettle();
+      expect(find.text(t.common.fileOpenFailed), findsOneWidget);
+      stopRecord(recording);
+      await tester.pumpAndSettle();
+      expect(file.reads, 2);
+      expect(publisher.calls, 0);
+      expect(tester.takeException(), isNull);
+      await AppLoading.dismiss(animation: false);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('late recording failure keeps the next channel prompt', (
+    tester,
+  ) async {
+    final publisher = _Publisher();
+    final stopRecord = await openRecorder(tester, publisher);
+    final readGate = Completer<void>();
+    final file = _MissingRecording(readGate.future);
+    stopRecord(recordingFor(file));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(file.reads, 1);
+    expect(find.text(t.common.loading), findsOneWidget);
+
+    publisher.switchChannel();
+    const nextPrompt = 'new channel prompt';
+    unawaited(AppLoading.showInfo(nextPrompt));
+    await tester.pumpAndSettle();
+    expect(find.text(nextPrompt), findsOneWidget);
+    readGate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(nextPrompt), findsOneWidget);
+    expect(find.text(t.common.fileOpenFailed), findsNothing);
+    expect(publisher.calls, 0);
+    expect(tester.takeException(), isNull);
+    await AppLoading.dismiss(animation: false);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('same channel keeps separate account drafts', (tester) async {
     await mount(tester, 'A');

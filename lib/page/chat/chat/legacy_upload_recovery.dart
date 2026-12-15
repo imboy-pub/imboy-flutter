@@ -264,13 +264,13 @@ Future<bool> showLegacyUploadRecoveryInbox(
                   t.common.legacyUploadRecoveryTitle,
                   style: Theme.of(sheetContext).textTheme.titleLarge,
                 ),
-                const SizedBox(height: AppSpacing.small),
-                Text(
-                  entries.isEmpty
-                      ? t.common.noData
-                      : t.common.legacyUploadReturnToOriginalPage,
-                  style: Theme.of(sheetContext).textTheme.bodyMedium,
-                ),
+                if (entries.isEmpty) ...[
+                  const SizedBox(height: AppSpacing.small),
+                  Text(
+                    t.common.noData,
+                    style: Theme.of(sheetContext).textTheme.bodyMedium,
+                  ),
+                ],
               ],
             ),
           ),
@@ -290,13 +290,19 @@ Future<bool> showLegacyUploadRecoveryInbox(
                     '${updated.hour.toString().padLeft(2, '0')}:'
                     '${updated.minute.toString().padLeft(2, '0')}';
                 final status = switch (entry) {
-                  _ when entry.route == null =>
-                    t.common.attachmentRecoveryUnavailable,
                   _
                       when isAttachmentRecoveryDispatching(
                         entry.task.lastError,
                       ) =>
                     t.common.attachmentRecoveryCheckSubmission,
+                  _
+                      when entry.route == null &&
+                          entry.kind == LegacyUploadRecoveryKind.channel =>
+                    '${t.common.attachmentRecoveryUnavailable}\n'
+                        '${t.common.attachmentRecoveryCheckSubmission}\n'
+                        '${t.common.attachmentRecoveryReselect}',
+                  _ when entry.route == null =>
+                    t.common.attachmentRecoveryUnavailable,
                   _
                       when entry.task.stage ==
                               AttachmentUploadStage.abandoned &&

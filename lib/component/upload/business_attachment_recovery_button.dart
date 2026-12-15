@@ -40,10 +40,12 @@ class _BusinessAttachmentRecoveryButtonState
     final result = await FilePicker.pickFiles();
     if (result.length != 1) return null;
     final path = result.single.path;
-    if (path == null) return null;
+    if (path == null) throw StateError('selected file path unavailable');
     final file = File(path);
     final size = await file.length();
-    if (size <= 0 || size > AttachmentApi.maxUploadBytes) return null;
+    if (size <= 0 || size > AttachmentApi.maxUploadBytes) {
+      throw BusinessRecoverySourceError.mismatch;
+    }
     return file.readAsBytes();
   }
 
@@ -55,7 +57,7 @@ class _BusinessAttachmentRecoveryButtonState
     final surface = widget.surface;
     final scopeRef = widget.scopeRef;
     final route = ModalRoute.of(context);
-    final unavailable = context.t.common.attachmentRecoveryUnavailable;
+    final strings = context.t.common;
     bool isCurrent() =>
         mounted &&
         route?.isCurrent == true &&
@@ -86,8 +88,14 @@ class _BusinessAttachmentRecoveryButtonState
       if (!isCurrent()) return;
       widget.onRecovered(recovered);
       setState(() => _recovered = taskId);
+    } on BusinessRecoverySourceError catch (error) {
+      if (error == BusinessRecoverySourceError.mismatch && isCurrent()) {
+        AppLoading.showError(strings.legacyUploadRecoveryMismatch);
+      }
     } on Object {
-      if (isCurrent()) AppLoading.showError(unavailable);
+      if (isCurrent()) {
+        AppLoading.showError(strings.attachmentRecoveryUnavailable);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

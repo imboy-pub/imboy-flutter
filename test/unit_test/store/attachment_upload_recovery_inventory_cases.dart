@@ -127,10 +127,16 @@ void _registerRecoveryInventoryTests(
       );
       await File(before.uploadPath!).delete();
       await expectLater(
+        recover(pickSource: () async => null),
+        throwsA(BusinessRecoverySourceError.cancelled),
+      );
+      await expectLater(
         recover(pickSource: () async => Uint8List(bytes.length)),
-        throwsStateError,
+        throwsA(BusinessRecoverySourceError.mismatch),
       );
       expect(f.presignCalls, isEmpty);
+      expect(f.putBodies, isEmpty);
+      expect(f.confirmBodies, isEmpty);
       expect((await repo.find(id))!.stage, AttachmentUploadStage.pending);
 
       final recovered = await recover(pickSource: () async => bytes);

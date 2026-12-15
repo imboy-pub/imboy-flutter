@@ -335,6 +335,44 @@ void main() {
     expect(entry.route, isNull);
   });
 
+  testWidgets('频道旧任务缺少频道 ID 时提示先核对发布状态', (tester) async {
+    final row = AttachmentUploadTask.fromMap({
+      ...task('legacy_return_page').toMap(),
+      'scope': 'channel',
+      'recovery_origin': const AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.channelPublish,
+      ).encode(),
+    });
+    expect(legacyUploadRecoveryEntryFor(row).route, isNull);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showLegacyUploadRecoveryInbox(context, [
+              row,
+            ], onlyUnseen: false),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining(t.common.attachmentRecoveryUnavailable),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining(t.common.attachmentRecoveryCheckSubmission),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining(t.common.attachmentRecoveryReselect),
+      findsOneWidget,
+    );
+    expect(find.text(t.common.details), findsNothing);
+  });
+
   testWidgets('关闭失败附件列表后仍可手动打开并定位同一条未处理记录', (tester) async {
     final original = task('legacy_reselect');
     final row = AttachmentUploadTask.fromMap({

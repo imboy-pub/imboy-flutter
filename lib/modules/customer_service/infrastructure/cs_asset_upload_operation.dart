@@ -49,6 +49,9 @@ class CsAssetOperationException implements Exception {
   final CsAssetOperationFailure failure;
   final int? status;
   final bool requestStarted;
+  bool get isBusinessAuthorizationRefused =>
+      failure == CsAssetOperationFailure.requestFailed &&
+      (status == 401 || status == 403);
   @override
   String toString() => 'asset operation ${failure.name}';
 }
@@ -445,9 +448,10 @@ class CsAssetUploadOperation {
   }
 
   Never _fail(Object error) {
+    final storagePut = error is CsAssetPutException;
     final status = error is EnterpriseApiException
         ? error.code
-        : error is CsAssetPutException
+        : storagePut
         ? error.status
         : null;
     final definite = status != null && status >= 400 && status < 500;
@@ -456,31 +460,27 @@ class CsAssetUploadOperation {
     // 409/410（凭证过期、hash 冲突）可由一次新的 presign 恢复，保持可重试。
     final retriable =
         status != 400 && status != 404 && status != 415 && status != 422;
-    _retryable =
-        (_current &&
-            (definite ||
-                error is CsAssetPutException ||
-                error is DioException)) &&
-        retriable &&
-        status != 401 &&
-        status != 403 &&
-        _current;
-    lastFailure = error is CsAssetPutException
+    final failure = storagePut
         ? CsAssetOperationFailure.putRejected
         : CsAssetOperationFailure.requestFailed;
+    final exception = CsAssetOperationException(
+      failure,
+      status: status,
+      requestStarted: requestStarted,
+    );
+    _retryable =
+        _current &&
+        (definite || storagePut || error is DioException) &&
+        retriable &&
+        !exception.isBusinessAuthorizationRefused;
+    lastFailure = failure;
     lastStatus = status;
     _stage(
       definite || _retryable
           ? CsAssetUploadStage.failed
           : CsAssetUploadStage.unknown,
     );
-    throw CsAssetOperationException(
-      error is CsAssetPutException
-          ? CsAssetOperationFailure.putRejected
-          : CsAssetOperationFailure.requestFailed,
-      status: status,
-      requestStarted: requestStarted,
-    );
+    throw exception;
   }
 }
 
