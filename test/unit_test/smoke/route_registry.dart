@@ -452,6 +452,10 @@ final List<SmokeRoute> smokeRoutes = <SmokeRoute>[
   const SmokeRoute(name: 'organization_home', location: '/organization'),
   const SmokeRoute(name: 'organization_detail', location: '/organization/9001'),
   const SmokeRoute(
+    name: 'organization_announcement',
+    location: '/organization/9001/announcements/9002',
+  ),
+  const SmokeRoute(
     name: 'organization_members',
     location: '/organization/9001/members',
   ),
