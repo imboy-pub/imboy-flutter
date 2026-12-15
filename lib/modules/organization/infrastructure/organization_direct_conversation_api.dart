@@ -7,6 +7,8 @@
 ///        :conversation_id/messages
 /// - GET  /api/v1/organizations/:organization_id/direct-conversations/
 ///        :conversation_id/search
+/// - POST /api/v1/organizations/:organization_id/direct-conversations/
+///        :conversation_id/read
 library;
 
 import 'package:imboy/component/http/http_client.dart';
@@ -82,6 +84,28 @@ class OrganizationDirectConversationApi extends HttpClient {
       queryParameters: {'keyword': keyword, 'limit': limit, 'offset': offset},
     );
     return OrganizationDirectSearchPage.fromJson(_ensureOk(resp));
+  }
+
+  Future<OrganizationDirectReadResult> markRead(
+    String organizationId,
+    String conversationId,
+    List<String> msgIds,
+  ) async {
+    if (msgIds.isEmpty) {
+      return OrganizationDirectReadResult(
+        organizationId: organizationId,
+        conversationId: conversationId,
+        msgIds: const [],
+        readAt: 0,
+      );
+    }
+    final resp = await post(
+      '/api/v1/organizations/$organizationId/direct-conversations/'
+      '$conversationId/read',
+      data: {'msg_ids': msgIds},
+    );
+    final payload = _ensureOk(resp);
+    return OrganizationDirectReadResult.fromJson(payload);
   }
 
   Map<String, dynamic> _ensureOk(IMBoyHttpResponse resp) {

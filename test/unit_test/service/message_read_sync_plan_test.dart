@@ -33,6 +33,8 @@ import 'package:imboy/config/const.dart';
 import 'package:imboy/page/conversation/conversation_provider.dart';
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
 import 'package:imboy/page/workspace/workspace_data_providers.dart';
+import 'package:imboy/service/event_bus.dart';
+import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/service/message.dart';
 import 'package:imboy/service/message_read_sync_plan.dart';
 import 'package:imboy/service/message_retry.dart';
@@ -224,6 +226,35 @@ void main() {
       expect(plan!.msgIds, ['101', '102']);
     });
 
+    test('组织单聊已读帧不进入个人读同步计划', () async {
+      var lookupCalled = false;
+      final plan = await MessageReadSyncPlan.build(
+        {
+          'conversation_kind': 'organization_direct',
+          'conversation_id': 7266418340025469001,
+          'organization_id': 7266418340025468930,
+          'peer': '$_c2cPeer',
+          'msg_ids': ['m1'],
+          'read_at': 1,
+        },
+        lookupConversationType: (_) async {
+          lookupCalled = true;
+          return MessageFlowType.c2c;
+        },
+      );
+      expect(plan, isNull);
+      expect(lookupCalled, isFalse);
+    });
+
+    test('半键组织帧（只有 conversation_id）同样 fail-closed', () async {
+      final plan = await MessageReadSyncPlan.build({
+        'conversation_id': 7266418340025469001,
+        'peer': '$_c2cPeer',
+        'msg_ids': ['m1'],
+      }, lookupConversationType: (_) async => MessageFlowType.c2c);
+      expect(plan, isNull);
+    });
+
     test('I2：重复/逆序 msg_ids 原样保留（单调性由下游游标保证）', () async {
       final plan = await MessageReadSyncPlan.build({
         'msg_ids': ['m2', 'm1', 'm2'],
@@ -372,6 +403,72 @@ void main() {
       final row = await _conversationRow(db, 'C2G', _c2gGid);
       expect(row['unread_num'], 1);
       expect(_lastReadAutoId(row), 1);
+    });
+
+    test('组织单聊已读帧只触发组织事件，不清个人 C2C 红点', () async {
+      final events = <dynamic>[];
+      final sub = AppEventBus.on<DataWrapperEvent<dynamic>>().listen((event) {
+        if (event.dataType == 'OrganizationDirectReadSync') {
+          events.add(event.data);
+        }
+      });
+      addTearDown(sub.cancel);
+
+      await MessageS2CService.switchS2C({
+        'id': '',
+        'type': 'S2C',
+        'action': 'message_read_sync',
+        'from': 'server',
+        'to': '$_ownerUid',
+        'payload': {
+          'organization_id': 7266418340025468930,
+          'conversation_id': 7266418340025469001,
+          'conversation_kind': 'organization_direct',
+          'peer': '$_c2cPeer',
+          'msg_ids': ['c2c_msg_1'],
+          'read_at': 1790931169477,
+        },
+        'server_ts': 1790931169478,
+      });
+      await Future<void>.delayed(Duration.zero);
+
+      expect(events, hasLength(1));
+      final data = events.single as Map;
+      expect(data['organization_id'], '7266418340025468930');
+      expect(data['conversation_id'], '7266418340025469001');
+      expect(data['msg_ids'], ['c2c_msg_1']);
+      expect(
+        await _msgStatus(db, 'msg_c2c', 'c2c_msg_1'),
+        IMBoyMessageStatus.delivered,
+      );
+      final c2cRow = await _conversationRow(db, 'C2C', _c2cPeer);
+      expect(c2cRow['unread_num'], 2);
+      expect(_lastReadAutoId(c2cRow), isNull);
+      final c2gRow = await _conversationRow(db, 'C2G', _c2gGid);
+      expect(c2gRow['unread_num'], 2);
+    });
+
+    test('半键组织已读帧 fail-closed，不误标个人消息', () async {
+      await MessageS2CService.switchS2C({
+        'id': '',
+        'type': 'S2C',
+        'action': 'message_read_sync',
+        'from': 'server',
+        'to': '$_ownerUid',
+        'payload': {
+          'conversation_id': 7266418340025469001,
+          'peer': '$_c2cPeer',
+          'msg_ids': ['c2c_msg_1'],
+          'read_at': 1790931169479,
+        },
+        'server_ts': 1790931169480,
+      });
+      expect(
+        await _msgStatus(db, 'msg_c2c', 'c2c_msg_1'),
+        IMBoyMessageStatus.delivered,
+      );
+      final c2cRow = await _conversationRow(db, 'C2C', _c2cPeer);
+      expect(c2cRow['unread_num'], 2);
     });
 
     test('c2c 回归：单值格式仍按 C2C 处理', () async {
