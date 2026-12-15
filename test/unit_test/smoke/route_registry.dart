@@ -496,6 +496,12 @@ final List<SmokeRoute> smokeRoutes = <SmokeRoute>[
     name: 'organization_picker',
     location: '/organization/picker',
   ),
+  // T23 组织单聊会话页（B）：location 经 extract_routes.dart 解析为
+  // /organization/:orgId/direct/:conversationId，动态参数沿用 9001/9002 惯例。
+  const SmokeRoute(
+    name: 'organization_direct_conversation',
+    location: '/organization/9001/direct/9002',
+  ),
   const SmokeRoute(
     name: 'organization_directory',
     location: '/organization/9001/directory',
