@@ -22,9 +22,8 @@
 /// 「新消息/发来一条消息」，推送 payload 禁止携带 peer_id/chat_type 等
 /// 动态内容——见 imboy `push_notification_logic` 隐私注释）。因此**远程
 /// 聊天推送点击后 [parseNotificationPayload] 必然返回
-/// `Skip('empty_payload')`，不导航到会话**；仅 org_invite（notify_type
-/// 常量）与**本地通知**（App 在线收到消息自建 payload，携带完整坐标）
-/// 可路由。
+/// `Skip('empty_payload')`，不导航到会话**。专用组织邀请、企业公告和
+/// **本地通知**按各自的坐标合同路由。
 ///
 /// 这与 AC23「点击正确会话」存在合同冲突（CONTRACT_CONFLICT C1），两个
 /// 候选方案（a）服务端放宽 Data 白名单至 {notify_type, peer_id,
@@ -46,6 +45,8 @@ enum NotificationType {
 
   /// 组织邀请（P1 邀请触达：推送 extras 携带 notify_type=org_invite）
   orgInvite,
+
+  organizationAnnouncement,
 
   /// 未知 / 未携带 notify_type 字段
   unknown,
@@ -116,6 +117,26 @@ final class NotificationOrgInvitationRoute extends NotificationParseResult {
   String toRoutePath() => '/organization/0/invitations?mode=mine';
 }
 
+/// The payload holds coordinates only. The destination loads text over JWT.
+final class NotificationAnnouncementRoute extends NotificationParseResult {
+  const NotificationAnnouncementRoute({
+    required this.organizationId,
+    required this.messageId,
+  });
+
+  final String organizationId;
+  final String messageId;
+
+  String toRoutePath() =>
+      '/organization/$organizationId/announcements/$messageId';
+
+  Map<String, String> toPayload() => {
+    'notify_type': 'organization_announcement',
+    'organization_id': organizationId,
+    'message_id': messageId,
+  };
+}
+
 /// 缺少必要字段或 type 未知：调用侧仅记日志、不跳转
 final class NotificationParseSkip extends NotificationParseResult {
   const NotificationParseSkip(this.reason);
@@ -140,6 +161,8 @@ NotificationType resolveNotificationType(Map<String, dynamic> data) {
       return NotificationType.groupInvite;
     case 'org_invite':
       return NotificationType.orgInvite;
+    case 'organization_announcement':
+      return NotificationType.organizationAnnouncement;
   }
   // 兼容旧 FCM payload：含 conversation_id 兜底为 message
   if (_pickFirstNonEmpty(data, const [
@@ -224,6 +247,19 @@ NotificationParseResult parseNotificationPayload(Map<String, dynamic> data) {
       );
     case NotificationType.orgInvite:
       return const NotificationOrgInvitationRoute();
+    case NotificationType.organizationAnnouncement:
+      final organizationId = data['organization_id'];
+      final messageId = data['message_id'];
+      if (organizationId is! String ||
+          messageId is! String ||
+          !isValidAnnouncementNotificationId(organizationId) ||
+          !isValidAnnouncementNotificationId(messageId)) {
+        return const NotificationParseSkip('invalid_announcement_coordinates');
+      }
+      return NotificationAnnouncementRoute(
+        organizationId: organizationId,
+        messageId: messageId,
+      );
     case NotificationType.unknown:
       return const NotificationParseSkip('unknown_type');
   }
@@ -240,6 +276,9 @@ bool isValidNotificationPeerId(String peerId) {
   }
   return true;
 }
+
+bool isValidAnnouncementNotificationId(String id) =>
+    id.isNotEmpty && !id.startsWith('0') && isValidNotificationPeerId(id);
 
 /// 取 keys 中首个非空（去空白后非空）字符串值
 String? _pickFirstNonEmpty(Map<String, dynamic> data, List<String> keys) {

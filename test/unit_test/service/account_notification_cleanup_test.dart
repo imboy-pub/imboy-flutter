@@ -9,6 +9,7 @@ import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/auth_session_scope.dart';
 import 'package:imboy/service/login_account_history_service.dart';
 import 'package:imboy/service/notification.dart';
+import 'package:imboy/service/notification_payload_rules.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -50,6 +51,10 @@ void main() {
             showing?.complete();
             await release?.future;
             final details = args!['platformSpecifics'] as Map;
+            active.removeWhere(
+              (item) =>
+                  item['id'] == args['id'] && item['tag'] == details['tag'],
+            );
             active.add({
               'id': args['id'],
               'groupKey': details['groupKey'],
@@ -95,6 +100,41 @@ void main() {
       expect(calls, isNot(contains('cancelAll')));
     },
   );
+
+  test('announcement replaces duplicate and clears only the account and target', () async {
+    const target = NotificationAnnouncementRoute(
+      organizationId: '10',
+      messageId: '9223372036854775807',
+    );
+    const otherOrg = NotificationAnnouncementRoute(
+      organizationId: '11',
+      messageId: '9223372036854775807',
+    );
+    Future<void> show(NotificationAnnouncementRoute announcement) =>
+        service.show(
+          title: 'Company announcements',
+          body: '',
+          organizationAnnouncement: announcement,
+        );
+    await StorageService.to.setString(Keys.currentUid, accountA.uid);
+    await show(target);
+    await show(target);
+    await show(otherOrg);
+    await StorageService.to.setString(Keys.currentUid, accountB.uid);
+    await show(target);
+    expect(active, hasLength(3));
+
+    await StorageService.to.setString(Keys.currentUid, accountA.uid);
+    await service.cancelOrganizationAnnouncement(target);
+    expect(
+      active.map((item) => item['tag']),
+      unorderedEquals([
+        'imboy-account:${accountA.storageDigest}:announcement:11:9223372036854775807',
+        'imboy-account:${accountB.storageDigest}:announcement:10:9223372036854775807',
+      ]),
+    );
+    expect(calls, isNot(contains('cancelAll')));
+  });
 
   test(
     'unattributed legacy notification blocks without cancelling anything',

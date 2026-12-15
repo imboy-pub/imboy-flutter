@@ -5,6 +5,7 @@ import 'browser_notification_stub.dart'
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:go_router/go_router.dart';
 import 'package:imboy/config/init.dart';
@@ -15,6 +16,18 @@ import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/auth_session_scope.dart';
 import 'package:imboy/service/login_account_history_service.dart';
 import 'package:synchronized/synchronized.dart';
+
+void navigateToOrganizationAnnouncement(
+  BuildContext context,
+  NotificationAnnouncementRoute announcement,
+) {
+  if (!authSessionReader.isCurrent(authSessionReader.current)) return;
+  final router = GoRouter.of(context);
+  final path = announcement.toRoutePath();
+  if (router.routeInformationProvider.value.uri.path != path) {
+    router.go(path);
+  }
+}
 
 /// 通知点击响应回调类型
 typedef NotificationTapCallback = void Function(String? payload);
@@ -79,6 +92,25 @@ class NotificationService {
     iPrint('🔔 [Notification] 服务初始化完成');
   }
 
+  Future<NotificationAnnouncementRoute?>
+  organizationAnnouncementLaunch() async {
+    if (!_supportsActiveNotifications) return null;
+    final launch = await _plugin.getNotificationAppLaunchDetails();
+    if (launch == null || !launch.didNotificationLaunchApp) return null;
+    final payload = launch.notificationResponse?.payload;
+    if (payload == null) return null;
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map<String, dynamic>) {
+        final result = parseNotificationPayload(decoded);
+        if (result is NotificationAnnouncementRoute) return result;
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
+  }
+
   /// 处理通知点击响应
   void _handleNotificationResponse(NotificationResponse response) {
     final payload = response.payload;
@@ -130,6 +162,8 @@ class NotificationService {
       case NotificationOrgInvitationRoute():
         iPrint('🔔 [Notification] 路由到我的组织邀请页');
         context.push(result.toRoutePath());
+      case NotificationAnnouncementRoute():
+        navigateToOrganizationAnnouncement(context, result);
       case NotificationParseSkip(:final reason):
         iPrint('🔔 [Notification] 跳过路由: reason=$reason');
     }
@@ -168,6 +202,7 @@ class NotificationService {
     AccountLocalTaskOwner? owner,
     bool devicePublic = false,
     Future<bool> Function()? isStillEligible,
+    NotificationAnnouncementRoute? organizationAnnouncement,
   }) async {
     final capturedSession = session ?? authSessionReader.current;
     final account = devicePublic
@@ -195,6 +230,7 @@ class NotificationService {
             id: id,
             payload: payload,
             isStillEligible: isStillEligible,
+            organizationAnnouncement: organizationAnnouncement,
           );
         });
     if (devicePublic) {
@@ -257,30 +293,56 @@ class NotificationService {
     int? id,
     String? payload,
     required Future<bool> Function()? isStillEligible,
+    required NotificationAnnouncementRoute? organizationAnnouncement,
   }) async {
     if (!_isInitialized) {
       await initialize();
     }
     requireCurrent();
     final group = owner.uid.isEmpty ? 'imboy-device' : _accountGroup(owner);
+    final announcement = organizationAnnouncement;
+    final String? announcementPayload = announcement == null
+        ? null
+        : jsonEncode(announcement.toPayload());
+    final tag = announcement == null
+        ? group
+        : _organizationAnnouncementTag(group, announcement);
+    final seed = announcement == null
+        ? '$group:${id ?? DateTime.now().microsecondsSinceEpoch}'
+        : tag;
     var notificationId =
         int.parse(
-          sha256
-              .convert(
-                utf8.encode(
-                  '$group:${id ?? DateTime.now().microsecondsSinceEpoch}',
-                ),
-              )
-              .toString()
-              .substring(0, 8),
+          sha256.convert(utf8.encode(seed)).toString().substring(0, 8),
           radix: 16,
         ) &
         0x7fffffff;
     if (_supportsActiveNotifications) {
       final active = await _plugin.getActiveNotifications();
-      // Avoid replacing another account's notification even on an ID collision.
+      if (announcement != null) {
+        for (final item in active) {
+          if (item.id != null &&
+              _isOrganizationAnnouncement(
+                item,
+                group,
+                tag,
+                announcementPayload!,
+              )) {
+            notificationId = item.id!;
+            break;
+          }
+        }
+      }
       while (active.any(
-        (item) => item.id == notificationId && item.groupKey != group,
+        (item) =>
+            item.id == notificationId &&
+            (announcement == null
+                ? item.groupKey != group
+                : !_isOrganizationAnnouncement(
+                    item,
+                    group,
+                    tag,
+                    announcementPayload!,
+                  )),
       )) {
         notificationId = (notificationId + 1) & 0x7fffffff;
       }
@@ -296,7 +358,7 @@ class NotificationService {
       priority: Priority.high,
       showWhen: true,
       groupKey: group,
-      tag: group,
+      tag: tag,
     );
 
     final iosDetails = DarwinNotificationDetails(
@@ -321,7 +383,7 @@ class NotificationService {
       title: title,
       body: body,
       notificationDetails: details,
-      payload: payload,
+      payload: announcementPayload ?? payload,
     );
     try {
       if (isStillEligible != null && !await isStillEligible()) {
@@ -331,7 +393,7 @@ class NotificationService {
     } on Object {
       // The OS may finish an already-entered write after cancellation. Remove
       // that exact account notification before releasing the task barrier.
-      await _plugin.cancel(id: notificationId, tag: group);
+      await _plugin.cancel(id: notificationId, tag: tag);
       rethrow;
     }
   }
@@ -456,6 +518,43 @@ class NotificationService {
 
   static String _accountGroup(AccountLocalTaskOwner owner) =>
       'imboy-account:${owner.storageDigest}';
+
+  static String _organizationAnnouncementTag(
+    String group,
+    NotificationAnnouncementRoute announcement,
+  ) =>
+      '$group:announcement:${announcement.organizationId}:${announcement.messageId}';
+
+  static bool _isOrganizationAnnouncement(
+    ActiveNotification item,
+    String group,
+    String tag,
+    String payload,
+  ) => item.groupKey == group && (item.tag == tag || item.payload == payload);
+
+  Future<void> cancelOrganizationAnnouncement(
+    NotificationAnnouncementRoute announcement,
+  ) async {
+    if (!_supportsActiveNotifications) return;
+    final session = authSessionReader.current;
+    if (!authSessionReader.isCurrent(session)) return;
+    final owner = AccountLocalTaskOwner.capture(uid: session.uid);
+    final group = _accountGroup(owner);
+    final tag = _organizationAnnouncementTag(group, announcement);
+    final payload = jsonEncode(announcement.toPayload());
+    await _notificationLock.synchronized(() async {
+      for (final item in await _plugin.getActiveNotifications()) {
+        if (!authSessionReader.isCurrent(session) ||
+            owner != AccountLocalTaskOwner.capture()) {
+          return;
+        }
+        if (item.id != null &&
+            _isOrganizationAnnouncement(item, group, tag, payload)) {
+          await _plugin.cancel(id: item.id!, tag: item.tag);
+        }
+      }
+    });
+  }
 
   Future<void> validateAccountRemoval() =>
       _notificationLock.synchronized(() async {

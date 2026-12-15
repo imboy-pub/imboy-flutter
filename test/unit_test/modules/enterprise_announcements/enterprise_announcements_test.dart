@@ -3,12 +3,17 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/component/http/http_transformer.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/modules/enterprise_announcements/enterprise_announcement_api.dart';
 import 'package:imboy/modules/enterprise_announcements/enterprise_announcements_page.dart';
+import 'package:imboy/modules/organization/presentation/organization_routes.dart';
+import 'package:imboy/service/notification.dart';
+import 'package:imboy/service/notification_payload_rules.dart';
+import 'package:imboy/service/notification_provider.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../page/workspace_shell/enterprise_shell_test_fixtures.dart';
@@ -21,6 +26,7 @@ Map<String, dynamic> _item({
   String messageId = _id,
   String title = 'Maintenance window',
   String url = 'https://oa.example/maintenance',
+  bool read = true,
 }) => {
   'message_id': messageId,
   'announcement_id': 'maintenance-1',
@@ -30,17 +36,31 @@ Map<String, dynamic> _item({
   'sender_display_name': 'Facilities OA',
   'important': true,
   'delivered_at': '2026-12-15T11:00:00Z',
-  'read': false,
+  'read': read,
 };
 
 class _Transport extends Fake implements HttpClient {
-  _Transport(this.respond);
+  _Transport(this.respond, {this.onPost});
 
   final FutureOr<IMBoyHttpResponse> Function(
     String path,
     Map<String, dynamic>? query,
   )
   respond;
+
+  final FutureOr<IMBoyHttpResponse> Function(String path, Object? body)? onPost;
+
+  @override
+  Future<IMBoyHttpResponse> post(
+    String uri, {
+    Object? data,
+    Map<String, dynamic>? queryParameters,
+    Options? options,
+    CancelToken? cancelToken,
+    ProgressCallback? onSendProgress,
+    ProgressCallback? onReceiveProgress,
+    HttpTransformer? httpTransformer,
+  }) async => onPost!(uri, data);
 
   @override
   Future<IMBoyHttpResponse> get(
@@ -51,6 +71,17 @@ class _Transport extends Fake implements HttpClient {
     ProgressCallback? onReceiveProgress,
     HttpTransformer? httpTransformer,
   }) async => respond(uri, queryParameters);
+}
+
+class _Notifications extends NotificationService {
+  final cleared = <String>[];
+
+  @override
+  Future<void> cancelOrganizationAnnouncement(
+    NotificationAnnouncementRoute announcement,
+  ) async {
+    cleared.add(announcement.toRoutePath());
+  }
 }
 
 final _activeScope = NotifierProvider<_ActiveScope, AnnouncementScope>(
@@ -68,10 +99,15 @@ Future<void> _open(
   WidgetTester tester,
   _Transport transport, {
   String? messageId,
+  bool fromNotification = false,
+  _Notifications? notifications,
 }) => tester.pumpWidget(
   TranslationProvider(
     child: ProviderScope(
       overrides: [
+        notificationServiceProvider.overrideWith(
+          (_) => notifications ?? _Notifications(),
+        ),
         announcementScopeProvider.overrideWith(
           (ref) => ref.watch(_activeScope),
         ),
@@ -84,6 +120,7 @@ Future<void> _open(
           body: EnterpriseAnnouncementsPage(
             scope: _scope,
             messageId: messageId,
+            fromNotification: fromNotification,
           ),
         ),
       ),
@@ -93,6 +130,74 @@ Future<void> _open(
 
 void main() {
   registerEnterpriseShellFixture();
+
+  testWidgets('notification opens a single detail for repeated taps', (
+    tester,
+  ) async {
+    await seedLoggedInSessionFixture();
+    const target = NotificationAnnouncementRoute(
+      organizationId: '41',
+      messageId: _id,
+    );
+    final organizationRouter = GoRouter(routes: organizationRoutes());
+    addTearDown(organizationRouter.dispose);
+    final route = organizationRouter.configuration.findMatch(
+      Uri.parse(target.toRoutePath()),
+    );
+    expect(route.last.route.name, 'organization_announcement');
+
+    var gets = 0;
+    final navigator = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const Scaffold(body: Text('Source page')),
+        ),
+        GoRoute(
+          path: target.toRoutePath(),
+          builder: (_, _) => const EnterpriseAnnouncementDetailRoute(
+            accountKey: '7',
+            organizationId: '41',
+            messageId: _id,
+          ),
+        ),
+      ],
+    );
+    addTearDown(navigator.dispose);
+    await tester.pumpWidget(
+      TranslationProvider(
+        child: ProviderScope(
+          overrides: [
+            announcementScopeProvider.overrideWithValue(_scope),
+            notificationServiceProvider.overrideWith((_) => _Notifications()),
+            enterpriseAnnouncementApiProvider.overrideWithValue(
+              EnterpriseAnnouncementApi(
+                _Transport((path, _) {
+                  expect(path, '$_endpoint/$_id');
+                  gets++;
+                  return IMBoyHttpResponse.success(_item());
+                }),
+              ),
+            ),
+          ],
+          child: MaterialApp.router(routerConfig: navigator),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final context = tester.element(find.text('Source page'));
+    navigateToOrganizationAnnouncement(context, target);
+    navigateToOrganizationAnnouncement(context, target);
+    await tester.pumpAndSettle();
+    expect(find.text('Maintenance starts at 20:00.'), findsOneWidget);
+    final detail = tester.element(
+      find.byType(EnterpriseAnnouncementDetailRoute),
+    );
+    navigateToOrganizationAnnouncement(detail, target);
+    await tester.pumpAndSettle();
+    expect(gets, 1);
+  });
 
   testWidgets('workbench exposes announcements without a workspace', (
     tester,
@@ -179,6 +284,71 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Maintenance starts at 20:00.'), findsOneWidget);
     expect(find.text(t.organization.members.viewDetail), findsNothing);
+  });
+
+  testWidgets('read receipt clears only the exact announcement after success', (
+    tester,
+  ) async {
+    final notifications = _Notifications();
+    final ack = Completer<IMBoyHttpResponse>();
+    var posts = 0;
+    await _open(
+      tester,
+      _Transport(
+        (_, _) => IMBoyHttpResponse.success(_item(read: false)),
+        onPost: (path, body) {
+          expect(path, '$_endpoint/$_id/read');
+          expect(body, isNull);
+          posts++;
+          return ack.future;
+        },
+      ),
+      messageId: _id,
+      fromNotification: true,
+      notifications: notifications,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Maintenance starts at 20:00.'), findsOneWidget);
+    expect(notifications.cleared, isEmpty);
+    ack.complete(IMBoyHttpResponse.success({'read': true}));
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(posts, 1);
+    expect(notifications.cleared, ['/organization/41/announcements/$_id']);
+  });
+
+  testWidgets('notification route reads target org using the current account', (
+    tester,
+  ) async {
+    final notifications = _Notifications();
+    final pending = Completer<IMBoyHttpResponse>();
+    var gets = 0;
+    await _open(
+      tester,
+      _Transport((path, _) {
+        expect(path, '$_endpoint/$_id');
+        gets++;
+        return pending.future;
+      }),
+      messageId: _id,
+      fromNotification: true,
+      notifications: notifications,
+    );
+    await tester.pump();
+    final context = tester.element(find.byType(EnterpriseAnnouncementsPage));
+    final active = ProviderScope.containerOf(context)
+        .read(_activeScope.notifier);
+    active.change((accountKey: '7', organizationId: '42'));
+    await tester.pump();
+    expect(gets, 1);
+    active.change((accountKey: '8', organizationId: '42'));
+    await tester.pump();
+    pending.complete(IMBoyHttpResponse.success(_item()));
+    await tester.pumpAndSettle();
+    expect(find.text('Maintenance starts at 20:00.'), findsNothing);
+    expect(notifications.cleared, isEmpty);
   });
 
   testWidgets('rechecks a displayed announcement on app resume', (

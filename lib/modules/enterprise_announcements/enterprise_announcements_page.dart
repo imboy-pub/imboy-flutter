@@ -3,6 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:imboy/component/chat/enterprise_card_payload.dart';
 import 'package:imboy/component/ui/resource_entry_tile.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_api.dart'
+    show OrganizationApiException;
+import 'package:imboy/service/notification_payload_rules.dart';
+import 'package:imboy/service/notification_provider.dart';
+
 import 'package:imboy/page/workspace_shell/workspace_shell_provider.dart';
 import 'package:imboy/store/repository/user_repo_provider.dart';
 import 'package:imboy/theme/default/app_spacing.dart';
@@ -36,22 +41,48 @@ final _listProvider = FutureProvider.autoDispose
 final _detailProvider = FutureProvider.autoDispose
     .family<
       EnterpriseAnnouncement,
-      ({AnnouncementScope scope, String messageId})
+      ({AnnouncementScope scope, String messageId, Object route})
     >(
       (ref, request) => ref
           .watch(enterpriseAnnouncementApiProvider)
           .detail(request.scope.organizationId, request.messageId),
     );
 
+class EnterpriseAnnouncementDetailRoute extends StatelessWidget {
+  const EnterpriseAnnouncementDetailRoute({
+    super.key,
+    required this.accountKey,
+    required this.organizationId,
+    required this.messageId,
+  });
+
+  final String accountKey;
+  final String organizationId;
+  final String messageId;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(t.enterpriseAnnouncements.title)),
+    body: EnterpriseAnnouncementsPage(
+      key: ValueKey((accountKey, organizationId, messageId)),
+      scope: (accountKey: accountKey, organizationId: organizationId),
+      messageId: messageId,
+      fromNotification: true,
+    ),
+  );
+}
+
 class EnterpriseAnnouncementsPage extends ConsumerStatefulWidget {
   const EnterpriseAnnouncementsPage({
     super.key,
     required this.scope,
     this.messageId,
+    this.fromNotification = false,
   });
 
   final AnnouncementScope scope;
   final String? messageId;
+  final bool fromNotification;
 
   @override
   ConsumerState<EnterpriseAnnouncementsPage> createState() =>
@@ -60,6 +91,10 @@ class EnterpriseAnnouncementsPage extends ConsumerStatefulWidget {
 
 class _EnterpriseAnnouncementsPageState
     extends ConsumerState<EnterpriseAnnouncementsPage> {
+  final _route = Object();
+  bool _readPending = false;
+  bool _readComplete = false;
+  bool _readFailed = false;
   String? _cursor;
   late final AppLifecycleListener _lifecycle;
 
@@ -76,27 +111,37 @@ class _EnterpriseAnnouncementsPageState
   }
 
   void _refresh() {
-    if (ref.read(announcementScopeProvider) != widget.scope) return;
+    if (!_matches(ref.read(announcementScopeProvider))) return;
     final id = widget.messageId;
     if (id != null) {
-      ref.invalidate(_detailProvider((scope: widget.scope, messageId: id)));
+      ref.invalidate(_detailProvider(_detailRequest(id)));
     } else {
       ref.invalidate(_listProvider((scope: widget.scope, cursor: _cursor)));
     }
   }
 
+  ({AnnouncementScope scope, String messageId, Object route}) _detailRequest(
+    String id,
+  ) => (scope: widget.scope, messageId: id, route: _route);
+
+  bool _matches(AnnouncementScope active) =>
+      widget.scope.accountKey.isNotEmpty &&
+      widget.scope.accountKey == active.accountKey &&
+      isValidAnnouncementNotificationId(widget.scope.organizationId) &&
+      (widget.fromNotification ||
+          widget.scope.organizationId == active.organizationId);
+
   @override
   Widget build(BuildContext context) {
-    if (widget.scope.accountKey.isEmpty ||
-        widget.scope.organizationId.isEmpty ||
-        ref.watch(announcementScopeProvider) != widget.scope) {
+    if (!_matches(ref.watch(announcementScopeProvider))) {
       return const SizedBox.shrink();
     }
     final messageId = widget.messageId;
     if (messageId != null) {
-      final data = ref.watch(
-        _detailProvider((scope: widget.scope, messageId: messageId)),
-      );
+      if (!isValidAnnouncementNotificationId(messageId)) {
+        return Center(child: Text(t.common.noData));
+      }
+      final data = ref.watch(_detailProvider(_detailRequest(messageId)));
       return _render(data, _details);
     }
     final data = ref.watch(
@@ -143,24 +188,67 @@ class _EnterpriseAnnouncementsPageState
     ],
   );
 
-  Widget _details(EnterpriseAnnouncement item) => ListView(
-    padding: const EdgeInsets.all(AppSpacing.regular),
-    children: [
-      Text(item.title, style: Theme.of(context).textTheme.titleLarge),
-      Text(item.senderDisplayName),
-      Text(
-        MaterialLocalizations.of(context)
-            .formatCompactDate(item.deliveredAt.toLocal()),
-      ),
-      AppSpacing.verticalMedium,
-      SelectableText(item.body),
-      if (isValidCardUrl(item.url))
-        TextButton(
-          onPressed: () => openCardUrl(context, item.url),
-          child: Text(t.organization.members.viewDetail),
+  Widget _details(EnterpriseAnnouncement item) {
+    if (!_readComplete && !_readPending && !_readFailed) {
+      _readPending = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _confirmRead(item));
+    }
+    return ListView(
+      padding: const EdgeInsets.all(AppSpacing.regular),
+      children: [
+        Text(item.title, style: Theme.of(context).textTheme.titleLarge),
+        Text(item.senderDisplayName),
+        Text(
+          MaterialLocalizations.of(context)
+              .formatCompactDate(item.deliveredAt.toLocal()),
         ),
-    ],
-  );
+        AppSpacing.verticalMedium,
+        SelectableText(item.body),
+        if (isValidCardUrl(item.url))
+          TextButton(
+            onPressed: () => openCardUrl(context, item.url),
+            child: Text(t.organization.members.viewDetail),
+          ),
+        if (_readFailed)
+          TextButton(
+            onPressed: () => setState(() => _readFailed = false),
+            child: Text(t.common.buttonRetry),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _confirmRead(EnterpriseAnnouncement item) async {
+    if (!mounted) return;
+    try {
+      if (!_matches(ref.read(announcementScopeProvider))) return;
+      if (!item.read) {
+        await ref
+            .read(enterpriseAnnouncementApiProvider)
+            .markRead(widget.scope.organizationId, item.messageId);
+      }
+      if (!mounted || !_matches(ref.read(announcementScopeProvider))) return;
+      _readComplete = true;
+      await ref
+          .read(notificationServiceProvider)
+          .cancelOrganizationAnnouncement(
+            NotificationAnnouncementRoute(
+              organizationId: widget.scope.organizationId,
+              messageId: item.messageId,
+            ),
+          );
+    } on OrganizationApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _readFailed = true);
+      if (error.isUnauthorized || error.isForbidden || error.isNotFound) {
+        _refresh();
+      }
+    } on Exception {
+      if (mounted && !_readComplete) setState(() => _readFailed = true);
+    } finally {
+      _readPending = false;
+    }
+  }
 
   void _openDetail(String messageId) {
     Navigator.of(context).push(

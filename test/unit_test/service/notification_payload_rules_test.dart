@@ -9,6 +9,48 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/service/notification_payload_rules.dart';
 
 void main() {
+  group('organization announcement', () {
+    const payload = {
+      'notify_type': 'organization_announcement',
+      'organization_id': '51',
+      'message_id': '9223372036854775807',
+    };
+
+    test('only preserves the approved coordinates', () {
+      final route = parseNotificationPayload({
+        ...payload,
+        'title': 'Ignored',
+        'body': 'Ignored',
+        'conversation_id': '88',
+      }) as NotificationAnnouncementRoute;
+      expect(route.toPayload(), payload);
+      expect(
+        route.toRoutePath(),
+        '/organization/51/announcements/9223372036854775807',
+      );
+    });
+
+    test('rejects malformed coordinates without falling through to chat', () {
+      for (final invalid in [null, '', 7, '0', '07', '-7', ' 7', '7/88', '９']) {
+        for (final key in ['organization_id', 'message_id']) {
+          final result = parseNotificationPayload({
+            ...payload,
+            'conversation_id': '88',
+            key: invalid,
+          });
+          expect(
+            result,
+            isA<NotificationParseSkip>().having(
+              (skip) => skip.reason,
+              'reason',
+              'invalid_announcement_coordinates',
+            ),
+          );
+        }
+      }
+    });
+  });
+
   group('resolveNotificationType', () {
     test('显式 notify_type=message 返回 message', () {
       expect(
