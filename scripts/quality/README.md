@@ -7,6 +7,7 @@
 | `check_analyzer_ratchet.sh` | **全仓** analyzer | `analyzer_ratchet_baseline.txt`（**零基线**） | APP-02（2026-08-29）新增 |
 | `check_file_size_ratchet.sh` | **PR 变更文件** Dart 行数 | base/head 逐文件比较；`file_size_baseline.txt` 仅为历史审计快照 | APP-02（2026-08-29）新增 |
 | `check_analyze_increment.sh` | 双体验功能目录（16 前缀） | `analyze_baseline.txt` | 历史门，零基线后自动恒 PASS |
+| `ci_gen_env.sh --check-riverpod` | **Riverpod 生成产物** vs 生成器输出 | 无基线（字节级生成即比较） | NEW-10（2026-12-15）新增，详见下文专章 |
 
 ## 1. 全仓 analyzer ratchet 门（check_analyzer_ratchet.sh）
 
@@ -112,6 +113,86 @@ bash scripts/quality/check_analyze_increment.sh --update-baseline  # 有意变�
 - `lib/page/workspace/`（工作台 + 项目，双体验核心）、`lib/page/workspace_shell/`
 - `lib/service/`（SQLite 迁移 / 快照 / 契约等）
 - `lib/store/api/`、`lib/store/model/`（workspace / project 的 model 与 api）
+
+## Riverpod 产物漂移门（ci_gen_env.sh --check-riverpod，NEW-10，2026-12-15）
+
+### 背景与洞
+
+审计基线 afeeb327d 实证：63 个 Riverpod 生成 .g.dart（71 个内容 Hash）中
+**7 处 Hash 为旧值**（channel / chat / p2p_call_screen / conversation /
+group_announcement / launch_chat / profile 七个 provider），根因是旧
+`ci_gen_env.sh` 在 CI 里生成后无条件 `git restore` 全部已跟踪 Dart 生成物
+——生成器输出（新 Hash）永远被还原为库中旧值，漂移在 CI 不可见、无人提交。
+两轮 clean→生成字节级一致（manifest+patch 三重 IDENTICAL，证据
+`~/imboy-new10-riverpod-evidence-20261215/`）证明生成器确定性成立，漂移
+判定语义 = 生成前已跟踪内容 vs 生成器输出。
+
+### 机制（同一次生成，不增加第二次完整生成）
+
+`--check-riverpod` 在原 Materialize 流程内插三步：**生成前 snapshot**
+（已跟踪产物按内容特征 `_$xxxHash()` 识别，与文件名无关，天然覆盖 11 个
+非 `_provider` 后缀产物；envied 产物被 gitignore、slang 产物无此特征，
+均自然排除）→ **原有一次生成**（且清 build_runner 增量缓存——增量跳过
+会掩盖手改产物，负例实证）→ **任何 git restore 之前分类比较**。六类漂移
+任一非零即退出 1 并逐条指出路径：
+
+| 类别 | 判定 | 修复方式 |
+|---|---|---|
+| stale | snapshot ≠ 生成器输出（如手填/旧 Hash） | 本地 `flutter pub run build_runner build` 后随代码提交产物，**禁止手填 Hash** |
+| missing | 行首 `@riverpod/@Riverpod` 注解源（含 part 链 owner 归属，如 channel_detail_provider.dart → channel_provider.dart）无产物 | 同上 |
+| 漏提交 | 产物在工作树但未 `git add` | 提交产物 |
+| 被忽略产物 | 产物命中 `.gitignore`（Riverpod 产物必须入库） | 修 `.gitignore` |
+| part owner 孤儿 | 产物无对应 `part` 声明 | 清理孤儿或补声明 |
+| generate_for 漏登记 | 产物源不在 `build.yaml` | 补登记 |
+
+只做字节级产物比较，**不复制生成算法**；无脏树预检（脏树下负例仍实际
+生成后判定，`test_dirty_tree_does_not_short_circuit` 锁定该合同）。
+
+### 用法与接线
+
+```bash
+bash .github/scripts/ci_gen_env.sh --check-riverpod   # 本地（同 CI 入口）
+python3 -m unittest test.tooling.test_ci_gen_env_riverpod -v  # 10 场景
+```
+
+- CI：quality.yml flutter-analyze 的 Materialize step（`--check-riverpod`）；
+  Materialize 前独立 `Assert clean working tree` step；`pub get` 带
+  `--enforce-lockfile`。
+- Impact 增量接线（NEW-10 同步收紧）：`scripts/ci/impact_analysis.py` 的
+  flutter `codegen` 触发面显式纳入校验入口 `.github/scripts/ci_gen_env.sh`
+  （产物/配置/锁既有 patterns 覆盖；锁文件变更仍强制 full suite 不放宽）；
+  **未知路径与缺/坏 base（force-push 删除、schedule/dispatch 的
+  base==head 空 diff）一律 `full_suite_required=true`**，不再产出空报告。
+  ci-impact.yml 本身仍为 report-only（报 artifact），但 NEW-10 的 blocking
+  门（Materialize `--check-riverpod`）不依赖该分类，PR 恒执行。
+- 退出码：0 PASS / 1 漂移（明细路径）/ 64 参数错误。
+- **GitCode 覆盖状态：未覆盖**。本仓主推 gitcode，`.github/workflows/`
+  在 gitcode 不触发；`.gitcode/workflows/quality.yml`（远端唯一门）仅跑
+  analyzer ratchet，不含 build_runner 生成 → NEW-10 漂移门当前仅在
+  GitHub Actions 侧生效，gitcode 侧由本地 pre-push 纪律承担。接入
+  gitcode 门需在该 workflow 增 pub get + build_runner 腿，待属主拍板。
+
+### Backend PRD NEW-10 对接（generated-code-provenance.yml 拟定接线）
+
+PRD（imboy 仓 docs/design/engineering-rules-v2/PRD.md §NEW-10）三项验收
+在 Flutter 侧的真实接线，供 backend 侧清单文件（拟议
+`generated-code-provenance.yml`）登记 Flutter 条目时引用：
+
+- **Inventory of families / source-of-truth pairs**：Riverpod 家族 =
+  63 个产物 ↔ build.yaml generate_for 源（含 part owner 归属）；inventory
+  不另建静态清单文件，由 `build.yaml` generate_for + 注解扫描在检查时
+  动态推导（防清单与配置双源漂移）；envied（gitignore）与 slang
+  （lib/i18n）家族各有独立门，不混入本门。
+- **CI drift checks for high-risk family**：quality.yml Materialize
+  `--check-riverpod`（stale 即 drift）；generator 版本与输入经
+  `pubspec.lock` + `--enforce-lockfile` 钉死。
+- **Tests prove deliberate mutation is detected**：
+  `test/tooling/test_ci_gen_env_riverpod.py`（篡改 Hash → 实际生成后
+  FAIL；脏树不提前退出；六类负例各一）。
+- 拟定修改文本（backend PRD/条目）：「Flutter 侧 NEW-10 以
+  ci_gen_env.sh --check-riverpod 落地，inventory 动态推导于 build.yaml
+  generate_for；GitCode 远端门未覆盖（仅 GitHub Actions）；evidence =
+  ~/imboy-new10-riverpod-evidence-20261215/。」
 
 ## 与其它门的关系
 
@@ -389,3 +470,29 @@ NOT RUN, never as host-passing-by-inference.
 - Exceptions: device-level legs.
 - Review trigger: M08 device-ACK contract change; cursor store schema
   change.
+
+### NEW-10 — Generated code provenance and drift (Flutter 侧落地, P1)
+
+- Owner: imboy-flutter maintainers
+- Authority: PRD §6 NEW-10（imboy 仓 docs/design/engineering-rules-v2/PRD.md）
+- Scope: 全部 Riverpod codegen 产物（63 个 .g.dart / 71 个 Hash，含 11 个
+  非 `_provider` 后缀产物）与其源（build.yaml generate_for + part owner）
+- Enforcement: ci_blocking
+- Entry point: `.github/workflows/quality.yml` flutter-analyze →
+  `Materialize CI environment`（`ci_gen_env.sh --check-riverpod`，
+  生成即检查，无第二次完整生成）；canonical local command
+  `bash .github/scripts/ci_gen_env.sh --check-riverpod`。
+- Tests: `test/tooling/test_ci_gen_env_riverpod.py` 10 场景（六类漂移负例
+  各一 + 正例 + 脏树不提前退出 + 非 provider 后缀覆盖 + owner/part
+  双注解去重）。
+- Evidence: 篡改 `_$chatNotifierHash` → 实际生成（wrote 136 outputs）后
+  stale FAIL exit 1 并列路径；恢复后 PASS exit 0。审计基线 afeeb327d 的
+  7 处旧 Hash 漂移已在本车道以生成器输出修复（genB2.patch），两轮
+  clean→生成 manifest+patch 三重字节一致。
+  证据目录：`~/imboy-new10-riverpod-evidence-20261215/`（仓外）。
+- Exceptions: **GitCode 远端门未覆盖**（`.gitcode/workflows/quality.yml`
+  仅 analyzer ratchet，无 build_runner 腿）；iOS/macOS 原生 CI 未验证
+  （本车道未跑设备/原生演练）。backend 侧 generated-code-provenance.yml
+  为 PRD 拟议文件，尚未实体化——Flutter 接线拟定文本见上文专章。
+- Review trigger: riverpod_generator 升级、build.yaml generate_for 结构
+  变更、part/owner 组织调整；GitCode 门接入拍板。

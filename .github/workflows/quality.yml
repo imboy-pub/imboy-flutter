@@ -269,6 +269,17 @@ jobs:
         with:
           fetch-depth: 0
 
+      # NEW-10（2026-12-15）：干净树检查独立于 Materialize——漂移检查以
+      # "已提交内容"为比较基准，脏树（有未提交改动）会让 snapshot 基准失真。
+      # 独立步骤保证失败可见于 step 级别，而非混在 Materialize 日志中。
+      - name: Assert clean working tree
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::working tree is not clean; Riverpod drift check compares committed contents"
+            git status --porcelain
+            exit 1
+          fi
+
       - name: Setup Flutter
         id: flutter-sdk
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
@@ -283,10 +294,14 @@ jobs:
         run: python3 scripts/check_sdk_compatibility.py
 
       - name: Get dependencies
-        run: bash .github/scripts/ci_retry_build_downloads.sh flutter pub get
+        run: bash .github/scripts/ci_retry_build_downloads.sh flutter pub get --enforce-lockfile
 
+      # NEW-10：Materialize 兼任 Riverpod 产物漂移门——同一 build_runner
+      # 生成即检查（生成前 snapshot → 生成 → restore 前比较），不增加
+      # 第二次完整生成。六类漂移任一非零即红：stale / missing / 漏提交 /
+      # 被忽略产物 / part owner / generate_for 漏登记。
       - name: Materialize CI environment
-        run: bash .github/scripts/ci_gen_env.sh
+        run: bash .github/scripts/ci_gen_env.sh --check-riverpod
 
       - name: Analyze (ratchet — errors==0 / warnings==0 / infos==0)
         run: |
