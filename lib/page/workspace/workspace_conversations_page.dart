@@ -77,6 +77,11 @@ class _WorkspaceConversationsPageState
         if (event.data is ConversationModel &&
             (event.data as ConversationModel).type == 'C2G') {
           _scheduleRefresh();
+          return;
+        }
+        if (event.dataType == 'OrganizationDirectReadSync' ||
+            event.dataType == 'OrganizationDirectSaved') {
+          _scheduleRefresh();
         }
       }),
     );
@@ -254,15 +259,19 @@ class _WorkspaceConversationsPageState
   List<OrganizationDirectConversation> _visibleDms(
     List<OrganizationDirectConversation> rows,
   ) {
-    final allow = switch (widget.filter) {
-      WorkspaceMessageFilter.all || WorkspaceMessageFilter.dm => true,
-      _ => false,
-    };
-    if (!allow) return const [];
+    bool matchesFilter(OrganizationDirectConversation row) =>
+        switch (widget.filter) {
+          WorkspaceMessageFilter.all || WorkspaceMessageFilter.dm => true,
+          WorkspaceMessageFilter.unread => row.unreadCount > 0,
+          _ => false,
+        };
     final query = _search.text.trim().toLowerCase();
-    if (query.isEmpty) return rows;
     return rows
-        .where((row) => row.displayTitle.toLowerCase().contains(query))
+        .where(
+          (row) =>
+              matchesFilter(row) &&
+              row.displayTitle.toLowerCase().contains(query),
+        )
         .toList(growable: false);
   }
 
@@ -556,16 +565,38 @@ class _DirectMessageRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primaryContainer,
-                shape: BoxShape.circle,
+            BadgeWidget(
+              key: ValueKey('workspace-direct-unread-${dm.id}'),
+              showBadge: dm.unreadCount > 0,
+              semanticLabel: t.common.unreadCount(count: '${dm.unreadCount}'),
+              content: Text(
+                dm.unreadCount > 99 ? '99+' : '${dm.unreadCount}',
+                style: context
+                    .textStyle(
+                      FontSizeType.caption2,
+                      color: AppColors.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    )
+                    .copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
               ),
-              child: Icon(
-                CupertinoIcons.person_fill,
-                color: theme.colorScheme.onPrimaryContainer,
+              color: AppColors.iosRed,
+              padding: const EdgeInsets.all(5),
+              top: -4,
+              left: -4,
+              right: null,
+              child: Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primaryContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  CupertinoIcons.person_fill,
+                  color: theme.colorScheme.onPrimaryContainer,
+                ),
               ),
             ),
             AppSpacing.horizontalMedium,

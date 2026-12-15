@@ -65,6 +65,8 @@ class _OrganizationDirectConversationPageState
   bool _loadingMore = false;
   bool _sending = false;
   String? _error;
+  final Set<String> _markedReadIds = <String>{};
+  bool _markingRead = false;
 
   bool _searchActive = false;
   bool _searching = false;
@@ -141,6 +143,47 @@ class _OrganizationDirectConversationPageState
     });
     await _persistCache();
     await _loadLocal();
+    await _markVisibleRead();
+  }
+
+  Future<void> _markVisibleRead() async {
+    if (_markingRead || !mounted) return;
+    final uid = _uid;
+    if (uid.isEmpty) return;
+    final pending = <String>[];
+    for (final row in _history) {
+      if (row.msgId.isEmpty || row.to != uid) continue;
+      if (_markedReadIds.contains(row.msgId)) continue;
+      pending.add(row.msgId);
+    }
+    if (pending.isEmpty) return;
+    _markingRead = true;
+    try {
+      final api = ref.read(organizationDirectConversationApiProvider);
+      for (var start = 0; start < pending.length; start += 64) {
+        if (!mounted) return;
+        final end = (start + 64).clamp(0, pending.length).toInt();
+        final batch = pending.sublist(start, end);
+        final result = await api.markRead(
+          widget.organizationId,
+          widget.conversationId,
+          batch,
+        );
+        _markedReadIds.addAll(result.msgIds.isEmpty ? batch : result.msgIds);
+      }
+      if (!mounted) return;
+      ref.invalidate(
+        organizationDirectConversationsProvider((
+          uid: uid,
+          organizationId: widget.organizationId,
+        )),
+      );
+    } on Object {
+      // Leave ids unmarked so a later refresh/open can retry; personal read
+      // state is never touched by organization direct failures.
+    } finally {
+      _markingRead = false;
+    }
   }
 
   Future<void> _refresh() async {
@@ -172,6 +215,7 @@ class _OrganizationDirectConversationPageState
       });
       await _persistCache();
       await _loadLocal();
+      await _markVisibleRead();
     } on OrganizationDirectApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -182,6 +226,16 @@ class _OrganizationDirectConversationPageState
           _decoded.clear();
         }
       });
+      if (e.isForbidden || e.isUnauthorized) {
+        final uid = _uid;
+        if (uid.isNotEmpty) {
+          await _cache.clearConversation(
+            uid,
+            widget.organizationId,
+            widget.conversationId,
+          );
+        }
+      }
     } on Object catch (e) {
       if (!mounted) return;
       setState(() {
@@ -215,6 +269,7 @@ class _OrganizationDirectConversationPageState
         _loadingMore = false;
       });
       await _persistCache();
+      await _markVisibleRead();
     } on Object catch (e) {
       if (!mounted) return;
       setState(() {

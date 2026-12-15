@@ -130,6 +130,7 @@ void main() {
             'peer_user_id': 7266418340025468931,
             'peer_nickname': '同事',
             'peer_avatar': 'avatar',
+            'unread_count': 3,
           },
         ],
         'has_more': true,
@@ -139,6 +140,9 @@ void main() {
       expect(page.list.single.organizationId, _orgId);
       expect(page.list.single.peerUserId, _peerId);
       expect(page.list.single.displayTitle, '同事');
+      expect(page.list.single.unreadCount, 3);
+      expect(page.list.single.toJson()['unread_count'], 3);
+      expect(page.list.single.copyWith(unreadCount: 0).unreadCount, 0);
       expect(page.cursor, _convId);
       expect(page.hasMore, isTrue);
 
@@ -283,6 +287,43 @@ void main() {
       });
     });
 
+    test('markRead posts msg_ids and parses read result', () async {
+      final adapter = useAdapter(
+        200,
+        _ok({
+          'organization_id': 7266418340025468930,
+          'conversation_id': 7266418340025469001,
+          'msg_ids': ['m1', 'm2'],
+          'read_at': 1734249600000,
+        }),
+      );
+      final api = OrganizationDirectConversationApi();
+      final result = await api.markRead(_orgId, _convId, ['m1', 'm2']);
+      expect(result.organizationId, _orgId);
+      expect(result.conversationId, _convId);
+      expect(result.msgIds, ['m1', 'm2']);
+      expect(result.readAt, 1734249600000);
+      final req = adapter.requests.single;
+      expect(req.$1, 'POST');
+      expect(
+        req.$2,
+        '/api/v1/organizations/$_orgId/direct-conversations/$_convId/read',
+      );
+      expect(req.$3, {
+        'msg_ids': ['m1', 'm2'],
+      });
+    });
+
+    test('markRead with empty ids performs no request', () async {
+      final adapter = useAdapter(500, <String, dynamic>{
+        'error': <String, dynamic>{},
+      });
+      final api = OrganizationDirectConversationApi();
+      final result = await api.markRead(_orgId, _convId, const []);
+      expect(adapter.requests, isEmpty);
+      expect(result.msgIds, isEmpty);
+    });
+
     test('403 maps to forbidden', () async {
       useAdapter(403, {
         'error': {'code': 403, 'message': 'forbidden'},
@@ -323,6 +364,41 @@ void main() {
       expect(cache.readOrganizationForConversation('u2', _convId), '');
       expect(cache.readOrganizationForConversation('u1', 'other'), '');
     });
+
+    test(
+      'clearConversation/clearOrganization purge stale cache on denial',
+      () async {
+        final cache = const OrganizationDirectConversationCache();
+        final row = OrganizationDirectConversation(
+          id: _convId,
+          organizationId: _orgId,
+          peerUserId: _peerId,
+        );
+        final message = OrganizationDirectHistoryMessage(
+          msgId: 'm1',
+          conversationId: _convId,
+          from: _peerId,
+          to: 'u1',
+          payload: {'text': 'secret'},
+          convSeq: 1,
+          createdAt: 1000,
+        );
+        await cache.writeList('u1', _orgId, [row]);
+        await cache.writeHistory('u1', _orgId, _convId, [message]);
+        expect(cache.readOrganizationForConversation('u1', _convId), _orgId);
+
+        await cache.clearConversation('u1', _orgId, _convId);
+        expect(cache.readHistory('u1', _orgId, _convId), isEmpty);
+        expect(cache.readOrganizationForConversation('u1', _convId), '');
+
+        await cache.writeList('u1', _orgId, [row]);
+        await cache.writeHistory('u1', _orgId, _convId, [message]);
+        await cache.clearOrganization('u1', _orgId);
+        expect(cache.readList('u1', _orgId), isEmpty);
+        expect(cache.readHistory('u1', _orgId, _convId), isEmpty);
+        expect(cache.readOrganizationForConversation('u1', _convId), '');
+      },
+    );
 
     test('history cache is scoped by account/org/conversation', () async {
       final cache = const OrganizationDirectConversationCache();

@@ -67,7 +67,7 @@ final organizationDirectConversationsProvider = FutureProvider.autoDispose
         return ordered;
       } on OrganizationDirectApiException catch (e) {
         if (e.isUnauthorized || e.isForbidden) {
-          await cache.writeList(uid, orgId, const []);
+          await cache.clearOrganization(uid, orgId);
           return const [];
         }
         return cache.readList(uid, orgId);

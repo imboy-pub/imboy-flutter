@@ -105,6 +105,38 @@ class OrganizationDirectConversationCache {
     }
   }
 
+  Future<void> clearConversation(
+    String uid,
+    String orgId,
+    String convId,
+  ) async {
+    if (uid.isEmpty || orgId.isEmpty || convId.isEmpty) return;
+    if (!StorageService.initialized) return;
+    try {
+      await StorageService.to.remove(_historyKey(uid, orgId, convId));
+      await StorageService.to.remove(_orgKey(uid, convId));
+    } on Object {
+      // Best-effort display cache purge; auth authority stays server-side.
+    }
+  }
+
+  /// Clears every known org direct cache entry for one account + organization.
+  /// Used when the server refuses access (removed/suspended member) so stale
+  /// list/history/mapping rows cannot resurrect old conversations.
+  Future<void> clearOrganization(String uid, String orgId) async {
+    if (uid.isEmpty || orgId.isEmpty || !StorageService.initialized) return;
+    final knownIds = <String>{for (final row in readList(uid, orgId)) row.id};
+    try {
+      await StorageService.to.remove(_listKey(uid, orgId));
+      for (final convId in knownIds) {
+        await StorageService.to.remove(_historyKey(uid, orgId, convId));
+        await StorageService.to.remove(_orgKey(uid, convId));
+      }
+    } on Object {
+      // Best-effort display cache purge.
+    }
+  }
+
   Future<void> writeHistory(
     String uid,
     String orgId,

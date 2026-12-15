@@ -54,6 +54,7 @@ class OrganizationDirectConversation {
     required this.peerUserId,
     this.peerNickname = '',
     this.peerAvatar = '',
+    this.unreadCount = 0,
   });
 
   final EntityId id;
@@ -61,6 +62,7 @@ class OrganizationDirectConversation {
   final EntityId peerUserId;
   final String peerNickname;
   final String peerAvatar;
+  final int unreadCount;
 
   factory OrganizationDirectConversation.fromJson(Map<String, dynamic> json) =>
       OrganizationDirectConversation(
@@ -69,6 +71,7 @@ class OrganizationDirectConversation {
         peerUserId: entityIdOf(json['peer_user_id']),
         peerNickname: parseModelString(json['peer_nickname']),
         peerAvatar: parseModelString(json['peer_avatar']),
+        unreadCount: parseModelInt(json['unread_count']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -77,7 +80,18 @@ class OrganizationDirectConversation {
     'peer_user_id': peerUserId,
     'peer_nickname': peerNickname,
     'peer_avatar': peerAvatar,
+    'unread_count': unreadCount,
   };
+
+  OrganizationDirectConversation copyWith({int? unreadCount}) =>
+      OrganizationDirectConversation(
+        id: id,
+        organizationId: organizationId,
+        peerUserId: peerUserId,
+        peerNickname: peerNickname,
+        peerAvatar: peerAvatar,
+        unreadCount: unreadCount ?? this.unreadCount,
+      );
 
   String get displayTitle {
     final nick = peerNickname.trim();
@@ -250,6 +264,32 @@ class OrganizationDirectHistoryPage {
       messages: messages,
       nextSeq: parseModelInt(json['next_seq']),
       hasMore: json['has_more'] == true,
+    );
+  }
+}
+
+class OrganizationDirectReadResult {
+  const OrganizationDirectReadResult({
+    required this.organizationId,
+    required this.conversationId,
+    required this.msgIds,
+    required this.readAt,
+  });
+
+  final String organizationId;
+  final String conversationId;
+  final List<String> msgIds;
+  final int readAt;
+
+  factory OrganizationDirectReadResult.fromJson(Map<String, dynamic> json) {
+    final raw = json['msg_ids'];
+    return OrganizationDirectReadResult(
+      organizationId: entityIdOf(json['organization_id']),
+      conversationId: entityIdOf(json['conversation_id']),
+      msgIds: raw is List
+          ? raw.map((e) => e.toString()).toList(growable: false)
+          : const <String>[],
+      readAt: parseModelInt(json['read_at']),
     );
   }
 }
