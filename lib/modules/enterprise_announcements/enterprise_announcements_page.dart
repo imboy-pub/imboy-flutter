@@ -13,9 +13,15 @@ import 'package:imboy/store/repository/user_repo_provider.dart';
 import 'package:imboy/theme/default/app_spacing.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'announcement_native_reminders.dart';
 import 'enterprise_announcement_api.dart';
 
 typedef AnnouncementScope = ({String accountKey, String organizationId});
+
+final announcementNativeRemindersProvider =
+    Provider<AnnouncementNativeReminders>(
+      (_) => AnnouncementNativeReminders.instance,
+    );
 
 final announcementScopeProvider = Provider<AnnouncementScope>((ref) {
   return (
@@ -229,14 +235,18 @@ class _EnterpriseAnnouncementsPageState
       }
       if (!mounted || !_matches(ref.read(announcementScopeProvider))) return;
       _readComplete = true;
-      await ref
-          .read(notificationServiceProvider)
-          .cancelOrganizationAnnouncement(
-            NotificationAnnouncementRoute(
-              organizationId: widget.scope.organizationId,
-              messageId: item.messageId,
-            ),
-          );
+      final announcement = NotificationAnnouncementRoute(
+        organizationId: widget.scope.organizationId,
+        messageId: item.messageId,
+      );
+      await Future.wait([
+        ref
+            .read(notificationServiceProvider)
+            .cancelOrganizationAnnouncement(announcement),
+        ref
+            .read(announcementNativeRemindersProvider)
+            .clearRead(widget.scope.accountKey, announcement),
+      ]);
     } on OrganizationApiException catch (error) {
       if (!mounted) return;
       setState(() => _readFailed = true);
