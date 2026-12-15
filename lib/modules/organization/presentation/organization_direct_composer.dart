@@ -29,6 +29,7 @@ class OrganizationDirectComposer extends StatelessWidget {
           children: [
             IconButton(
               key: const ValueKey('org-direct-attach'),
+              tooltip: context.t.attachmentManager.title,
               icon: const Icon(CupertinoIcons.paperclip),
               onPressed: sending ? null : onAttach,
             ),
