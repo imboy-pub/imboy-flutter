@@ -65,8 +65,14 @@ class UserDeviceNotifier extends _$UserDeviceNotifier {
   }
 
   /// 分页查询设备列表
-  Future<List<UserDeviceModel>> fetchPage({int page = 1, int size = 10}) async {
-    state = state.copyWith(isLoading: true);
+  ///
+  /// [silent] 为 true 时不切换 isLoading（用于后台状态刷新，避免覆盖已展示列表）。
+  Future<List<UserDeviceModel>> fetchPage({
+    int page = 1,
+    int size = 10,
+    bool silent = false,
+  }) async {
+    if (!silent) state = state.copyWith(isLoading: true);
     try {
       List<UserDeviceModel> list = [];
       page = page > 1 ? page : 1;
@@ -148,7 +154,7 @@ class UserDeviceNotifier extends _$UserDeviceNotifier {
     } on Exception {
       // 不再吞异常返回空列表(会让页面误显"无设备"而非"加载失败")。
       // 复位 isLoading 后向上抛,由 UserDevicePage 的 AsyncStateView 展示错误+重试。
-      state = state.copyWith(isLoading: false);
+      if (!silent) state = state.copyWith(isLoading: false);
       rethrow;
     }
   }
@@ -418,8 +424,12 @@ class UserDeviceNotifier extends _$UserDeviceNotifier {
   }
 
   /// 加载设备列表
-  Future<void> loadDevices({int page = 1, int size = 10}) async {
-    await fetchPage(page: page, size: size);
+  Future<void> loadDevices({
+    int page = 1,
+    int size = 10,
+    bool silent = false,
+  }) async {
+    await fetchPage(page: page, size: size, silent: silent);
   }
 
   /// 获取当前设备类型

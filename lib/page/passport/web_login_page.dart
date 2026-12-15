@@ -43,6 +43,7 @@ import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/store/service/user_profile_service.dart';
+import 'package:imboy/service/websocket.dart';
 
 part 'web_login_page.g.dart';
 part 'web_login_qr.dart';
@@ -190,6 +191,10 @@ class _WebLoginPageState extends ConsumerState<WebLoginPage> {
   /// auth 已落地后的统一出口；重复调用幂等（go 到同一路由）。
   void _goWebShellAfterAuth() {
     if (!mounted) return;
+    // 扫码登录（loginAfterQr）不会像账号密码登录那样主动建连，Web 登录页
+    // 是进入壳前的统一出口：此处补一次幂等 openSocket，否则设备管理会
+    // 把当前设备显示为「离线」（服务端在线表只登记 WS 会话）。
+    unawaited(WebSocketService.to.openSocket(from: 'webAuthLanded'));
     context.go(kIsWeb ? '/web_shell' : '/bottom_navigation');
   }
 

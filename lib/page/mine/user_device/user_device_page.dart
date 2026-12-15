@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:imboy/component/ui/app_loading.dart';
@@ -9,6 +11,7 @@ import 'package:imboy/component/ui/async_state_view.dart';
 import 'package:imboy/component/ui/ios_settings_ui.dart';
 import 'package:imboy/config/init.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/service/events/events.dart';
 import 'package:imboy/store/model/user_device_model.dart';
 import 'package:imboy/theme/default/app_colors.dart';
 import 'package:imboy/theme/default/app_radius.dart';
@@ -28,11 +31,45 @@ class UserDevicePage extends ConsumerStatefulWidget {
 
 class _UserDevicePageState extends ConsumerState<UserDevicePage> {
   Object? _error;
+  StreamSubscription<WebSocketStatusChangedEvent>? _wsStatusSub;
+  bool _refreshOnWsConnectedPending = false;
 
   @override
   void initState() {
     super.initState();
+    // 在线状态来自服务端 WS 在线表：重连/首次连上后静默刷新一次，
+    // 避免页面打开早于握手时把当前设备一直显示为「离线」。
+    _wsStatusSub = AppEventBus.on<WebSocketStatusChangedEvent>().listen((
+      event,
+    ) {
+      if (event.status == 'connected') {
+        unawaited(_refreshOnWsConnected());
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _wsStatusSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshOnWsConnected() async {
+    if (_refreshOnWsConnectedPending) return;
+    _refreshOnWsConnectedPending = true;
+    try {
+      // 服务端在升级后才执行 websocket_init 登记在线设备，稍等再拉取。
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (!mounted) return;
+      await ref
+          .read(userDeviceProvider.notifier)
+          .loadDevices(page: 1, size: 1000, silent: true);
+    } on Exception {
+      // 后台刷新失败时保留已展示的列表，不覆盖成错误页。
+    } finally {
+      _refreshOnWsConnectedPending = false;
+    }
   }
 
   Future<void> _load() async {
