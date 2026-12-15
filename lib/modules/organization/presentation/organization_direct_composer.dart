@@ -30,6 +30,7 @@ class OrganizationDirectComposer extends StatelessWidget {
             IconButton(
               key: const ValueKey('org-direct-attach'),
               icon: const Icon(CupertinoIcons.paperclip),
+              tooltip: context.t.customerService.attachAction,
               onPressed: sending ? null : onAttach,
             ),
             Expanded(

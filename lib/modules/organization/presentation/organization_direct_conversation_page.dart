@@ -570,6 +570,7 @@ class _OrganizationDirectConversationPageState
           IconButton(
             key: const ValueKey('org-direct-refresh'),
             icon: const Icon(CupertinoIcons.arrow_clockwise),
+            tooltip: context.t.common.buttonRefresh,
             onPressed: _refresh,
           ),
         ],
@@ -596,6 +597,7 @@ class _OrganizationDirectConversationPageState
                   IconButton(
                     key: const ValueKey('org-direct-search-close'),
                     icon: const Icon(CupertinoIcons.clear),
+                    tooltip: context.t.organization.common.close,
                     onPressed: _closeSearch,
                   ),
               ],
