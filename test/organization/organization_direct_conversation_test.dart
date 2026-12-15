@@ -365,6 +365,41 @@ void main() {
       expect(cache.readOrganizationForConversation('u1', 'other'), '');
     });
 
+    test(
+      'clearConversation/clearOrganization purge stale cache on denial',
+      () async {
+        final cache = const OrganizationDirectConversationCache();
+        final row = OrganizationDirectConversation(
+          id: _convId,
+          organizationId: _orgId,
+          peerUserId: _peerId,
+        );
+        final message = OrganizationDirectHistoryMessage(
+          msgId: 'm1',
+          conversationId: _convId,
+          from: _peerId,
+          to: 'u1',
+          payload: {'text': 'secret'},
+          convSeq: 1,
+          createdAt: 1000,
+        );
+        await cache.writeList('u1', _orgId, [row]);
+        await cache.writeHistory('u1', _orgId, _convId, [message]);
+        expect(cache.readOrganizationForConversation('u1', _convId), _orgId);
+
+        await cache.clearConversation('u1', _orgId, _convId);
+        expect(cache.readHistory('u1', _orgId, _convId), isEmpty);
+        expect(cache.readOrganizationForConversation('u1', _convId), '');
+
+        await cache.writeList('u1', _orgId, [row]);
+        await cache.writeHistory('u1', _orgId, _convId, [message]);
+        await cache.clearOrganization('u1', _orgId);
+        expect(cache.readList('u1', _orgId), isEmpty);
+        expect(cache.readHistory('u1', _orgId, _convId), isEmpty);
+        expect(cache.readOrganizationForConversation('u1', _convId), '');
+      },
+    );
+
     test('history cache is scoped by account/org/conversation', () async {
       final cache = const OrganizationDirectConversationCache();
       final message = OrganizationDirectHistoryMessage(

@@ -226,6 +226,16 @@ class _OrganizationDirectConversationPageState
           _decoded.clear();
         }
       });
+      if (e.isForbidden || e.isUnauthorized) {
+        final uid = _uid;
+        if (uid.isNotEmpty) {
+          await _cache.clearConversation(
+            uid,
+            widget.organizationId,
+            widget.conversationId,
+          );
+        }
+      }
     } on Object catch (e) {
       if (!mounted) return;
       setState(() {
