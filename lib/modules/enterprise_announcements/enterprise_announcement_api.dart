@@ -17,7 +17,7 @@ class EnterpriseAnnouncement {
       url = json['url'] as String,
       senderDisplayName = json['sender_display_name'] as String,
       important = json['important'] as bool,
-      deliveredAt = DateTime.parse(json['delivered_at'] as String),
+      deliveredAt = _parseDeliveredAt(json['delivered_at']),
       read = json['read'] as bool;
 
   final String messageId;
@@ -29,6 +29,15 @@ class EnterpriseAnnouncement {
   final bool important;
   final DateTime deliveredAt;
   final bool read;
+
+  static DateTime _parseDeliveredAt(Object? value) => switch (value) {
+    int milliseconds => DateTime.fromMillisecondsSinceEpoch(
+      milliseconds,
+      isUtc: true,
+    ),
+    String timestamp => DateTime.parse(timestamp),
+    _ => throw const FormatException('Invalid announcement delivery time'),
+  };
 
   static String _parseMessageId(Object? value) {
     if (value is! String || !_positiveDecimal.hasMatch(value)) {
