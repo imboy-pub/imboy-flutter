@@ -31,11 +31,16 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart'
     show kDebugMode, kIsWeb, visibleForTesting;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart' show BuildContext;
 import 'package:go_router/go_router.dart';
 
 import 'package:imboy/component/helper/func.dart' show iPrint;
 import 'package:imboy/config/init.dart' show navigatorKey;
+import 'package:imboy/component/http/http_client.dart';
+import 'package:imboy/modules/enterprise_announcements/enterprise_announcement_api.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_api.dart'
+    show OrganizationApiException;
 import 'package:imboy/service/auth_session_scope.dart';
 import 'package:imboy/service/notification.dart'
     show navigateToOrganizationAnnouncement;
@@ -174,6 +179,8 @@ bool defaultJPushEnabledCheck() =>
 Future<void> _defaultJPushTokenInjector(String registrationId) =>
     PushNotificationService.instance.setToken(registrationId);
 
+enum JPushAnnouncementTapAccess { denied, unread, read }
+
 /// JPush SDK 接线（一次性 initialize；幂等，重复调用直接返回）。
 class JPushSdkWiring {
   /// 生产形态（全部默认出口；测试用 [JPushSdkWiring.withDefaults] 注入）。
@@ -189,6 +196,8 @@ class JPushSdkWiring {
     JPushPluginChannel? plugin,
     Future<void> Function(String registrationId)? tokenInjector,
     void Function(NotificationParseResult result)? tapRouter,
+    Future<JPushAnnouncementTapAccess> Function(NotificationAnnouncementRoute)?
+    authorizeAnnouncement,
     bool Function()? enabledCheck,
     Object? Function()? readConsent,
     int registrationIdPollAttempts = _registrationIdPollAttempts,
@@ -201,6 +210,7 @@ class JPushSdkWiring {
              0,
              OptionalSdkConsent.instance.grant(OptionalSdkPurpose.push),
            )),
+       _authorizeAnnouncement = authorizeAnnouncement ?? _verifyAnnouncementTap,
        _enabledCheck = enabledCheck ?? defaultJPushEnabledCheck,
        _readConsent =
            readConsent ??
@@ -213,6 +223,10 @@ class JPushSdkWiring {
   final JPushPluginChannel _plugin;
   final Future<void> Function(String registrationId) _tokenInjector;
   final void Function(NotificationParseResult result) _tapRouter;
+  final Future<JPushAnnouncementTapAccess> Function(
+    NotificationAnnouncementRoute,
+  )
+  _authorizeAnnouncement;
   final bool Function() _enabledCheck;
   final Object? Function() _readConsent;
   final int _pollAttempts;
@@ -290,10 +304,51 @@ class JPushSdkWiring {
 
   /// 通知点击（后台/前台）→ 解析 → 登录守卫路由。
   Future<void> handleOpenNotification(Map<String, dynamic> event) async {
-    if (_readConsent() == null) return;
-    iPrint('[JPush] 通知点击');
-    final Map<String, dynamic> payload = extractJPushRoutingPayload(event);
-    _tapRouter(parseNotificationPayload(payload));
+    final grant = _readConsent();
+    if (grant == null) return;
+    final payload = extractJPushRoutingPayload(event);
+    final result = parseNotificationPayload(payload);
+    if (resolveNotificationType(payload) !=
+        NotificationType.organizationAnnouncement) {
+      iPrint('[JPush] 通知点击');
+      _tapRouter(result);
+      return;
+    }
+    await _handleAnnouncementTap(event, result, grant);
+  }
+
+  Future<void> _handleAnnouncementTap(
+    Map<dynamic, dynamic> event,
+    NotificationParseResult result,
+    Object grant,
+  ) async {
+    if (result is! NotificationAnnouncementRoute) return;
+    final activeGrant = _activeGrant;
+    JPushAnnouncementTapAccess access;
+    try {
+      access = await _authorizeAnnouncement(result);
+    } on Exception {
+      return;
+    }
+    if (_readConsent() != grant || _activeGrant != activeGrant) {
+      return;
+    }
+    if (access != JPushAnnouncementTapAccess.denied) {
+      iPrint('[JPush] 公告通知点击');
+      _tapRouter(result);
+    }
+    if (access == JPushAnnouncementTapAccess.unread) return;
+    final extras = event['extras'];
+    final envelope = extras is Map ? extras : event;
+    final rawId = envelope['cn.jpush.android.NOTIFICATION_ID'];
+    final id = rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '');
+    if (id == null || id <= 0 || id > 0x7fffffff) return;
+    try {
+      await const MethodChannel('jpush')
+          .invokeMethod<bool>('clearNotification', id);
+    } on Exception {
+      iPrint('[JPush] 公告通知单条清理失败');
+    }
   }
 
   /// 冷启动通知补投（getLaunchAppNotification；非通知拉起时为空 map）。
@@ -304,9 +359,15 @@ class JPushSdkWiring {
       if (_activeGrant == grant &&
           _readConsent() == grant &&
           launch.isNotEmpty) {
-        iPrint('[JPush] 冷启动通知点击补投');
-        final Map<String, dynamic> payload = extractJPushRoutingPayload(launch);
-        _tapRouter(parseNotificationPayload(payload));
+        final payload = extractJPushRoutingPayload(launch);
+        final result = parseNotificationPayload(payload);
+        if (resolveNotificationType(payload) ==
+            NotificationType.organizationAnnouncement) {
+          await _handleAnnouncementTap(launch, result, grant);
+        } else {
+          iPrint('[JPush] 冷启动通知点击补投');
+          _tapRouter(result);
+        }
       }
     } on Exception catch (e) {
       iPrint('[JPush] 冷启动通知查询失败: $e');
@@ -346,6 +407,30 @@ class JPushSdkWiring {
     } on Exception catch (e) {
       iPrint('[JPush] RegistrationID 获取失败: $e');
     }
+  }
+}
+
+Future<JPushAnnouncementTapAccess> _verifyAnnouncementTap(
+  NotificationAnnouncementRoute route,
+) async {
+  final session = authSessionReader.current;
+  if (!authSessionReader.isCurrent(session)) {
+    return JPushAnnouncementTapAccess.denied;
+  }
+  try {
+    final item = await EnterpriseAnnouncementApi(HttpClient.client)
+        .detail(route.organizationId, route.messageId);
+    if (!authSessionReader.isCurrent(session)) {
+      return JPushAnnouncementTapAccess.denied;
+    }
+    return item.read
+        ? JPushAnnouncementTapAccess.read
+        : JPushAnnouncementTapAccess.unread;
+  } on OrganizationApiException catch (error) {
+    if (!error.isForbidden && !error.isNotFound && !error.isUnauthorized) {
+      rethrow;
+    }
+    return JPushAnnouncementTapAccess.denied;
   }
 }
 
