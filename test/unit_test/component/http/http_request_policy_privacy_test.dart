@@ -106,6 +106,19 @@ void main() {
     },
   );
 
+  test('Web device management list/rename/kick use private method aliases', () {
+    for (final (method, path, wrongMethod) in [
+      ('GET', '/api/v1/user_device/page', 'POST'),
+      ('POST', '/api/v1/user_device/change_name', 'GET'),
+      ('POST', '/api/v1/user_device/kick', 'GET'),
+    ]) {
+      final alias = path.replaceFirst('/api/v1/', '/api/v1/web/');
+      expect(map(method, path).path, alias);
+      expect(webHumanPublicPaths, isNot(contains(alias)));
+      expect(() => map(wrongMethod, path), throwsFormatException);
+    }
+  });
+
   test('self region selection is a private loopback-only exact Web POST', () {
     final local = Uri.parse('http://127.0.0.1:9814');
     final route = Uri.parse(webSelfRegionSelectionPath);

@@ -10,7 +10,7 @@ python3 scripts/check_web_delivery_config.py || exit $?
 test -s web/pkg/vodozemac_bindings_dart.js
 test -s web/pkg/vodozemac_bindings_dart_bg.wasm
 echo "🔨 构建 ImBoy Web 应用（生产版本）..."
-flutter build web --release --no-tree-shake-icons
+flutter build web --release --no-tree-shake-icons --no-web-resources-cdn
 
 if [ $? -eq 0 ]; then
   echo "✅ 构建成功！输出目录: build/web"

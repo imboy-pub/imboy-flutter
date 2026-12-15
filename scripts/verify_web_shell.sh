@@ -89,7 +89,7 @@ if $READY && ! $QUICK; then
   run_check delivery-config python3 scripts/check_web_delivery_config.py
 fi
 if $READY && ! $QUICK; then
-  run_check build flutter build web --release --no-tree-shake-icons
+  run_check build flutter build web --release --no-tree-shake-icons --no-web-resources-cdn
 fi
 
 # One plan owns VM/Chrome selection and machine-event evidence. Prerequisite
