@@ -19,8 +19,12 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:imboy/modules/enterprise_announcements/announcement_native_reminders.dart';
 import 'package:imboy/service/jpush_flutter_binding.dart';
 import 'package:imboy/service/notification_payload_rules.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _NativeReminders extends Mock implements AnnouncementNativeReminders {}
 
 class _FakeJPushPlugin implements JPushPluginChannel {
   _FakeJPushPlugin({this.registrationIds = const <String>[]});
@@ -37,6 +41,7 @@ class _FakeJPushPlugin implements JPushPluginChannel {
 
   /// registerHandlers 捕获的回调。
   Future<void> Function(Map<String, dynamic>)? onOpenNotification;
+  Future<void> Function(Map<String, dynamic>)? onReceiveNotification;
   Future<void> Function(Map<String, dynamic>)? onConnected;
 
   int registrationIdFetchCount = 0;
@@ -60,6 +65,7 @@ class _FakeJPushPlugin implements JPushPluginChannel {
   }) {
     if (registerHandlersError != null) throw registerHandlersError!;
     this.onOpenNotification = onOpenNotification;
+    this.onReceiveNotification = onReceiveNotification;
     this.onConnected = onConnected;
   }
 
@@ -215,6 +221,48 @@ void main() {
     await tap;
     expect(routes, isEmpty);
   });
+
+  test(
+    'receiving a native announcement records coordinates without routing',
+    () async {
+      const route = NotificationAnnouncementRoute(
+        organizationId: '9001',
+        messageId: '9002',
+      );
+      registerFallbackValue(route);
+      final reminders = _NativeReminders();
+      final plugin = _FakeJPushPlugin();
+      final seen = <NotificationParseResult>[];
+      final wiring = JPushSdkWiring.withDefaults(
+        plugin: plugin,
+        nativeReminders: reminders,
+        tapRouter: seen.add,
+        enabledCheck: () => true,
+        registrationIdPollAttempts: 1,
+      );
+      await wiring.initialize();
+      await plugin.onReceiveNotification!({
+        'title': 'unused test title',
+        'extras': {
+          'cn.jpush.android.NOTIFICATION_ID': 37,
+          'cn.jpush.android.EXTRA': route.toPayload(),
+        },
+      });
+      await plugin.onReceiveNotification!({
+        'notify_type': 'message',
+        'peer_id': '42',
+        'cn.jpush.android.NOTIFICATION_ID': 12,
+      });
+      final recorded =
+          verify(() => reminders.remember(37, captureAny())).captured.single
+              as NotificationAnnouncementRoute;
+      expect(recorded.toPayload(), route.toPayload());
+      expect(seen, isEmpty);
+      await wiring.stop();
+      verify(() => reminders.invalidate()).called(1);
+      verifyNoMoreInteractions(reminders);
+    },
+  );
 
   group('initialize — 优雅降级', () {
     test('未启用 → setup/注册/冷启动查询全部跳过', () async {

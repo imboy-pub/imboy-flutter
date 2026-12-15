@@ -31,13 +31,13 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart'
     show kDebugMode, kIsWeb, visibleForTesting;
-import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart' show BuildContext;
 import 'package:go_router/go_router.dart';
 
 import 'package:imboy/component/helper/func.dart' show iPrint;
 import 'package:imboy/config/init.dart' show navigatorKey;
 import 'package:imboy/component/http/http_client.dart';
+import 'package:imboy/modules/enterprise_announcements/announcement_native_reminders.dart';
 import 'package:imboy/modules/enterprise_announcements/enterprise_announcement_api.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_api.dart'
     show OrganizationApiException;
@@ -194,6 +194,7 @@ class JPushSdkWiring {
 
   JPushSdkWiring.withDefaults({
     JPushPluginChannel? plugin,
+    AnnouncementNativeReminders? nativeReminders,
     Future<void> Function(String registrationId)? tokenInjector,
     void Function(NotificationParseResult result)? tapRouter,
     Future<JPushAnnouncementTapAccess> Function(NotificationAnnouncementRoute)?
@@ -202,6 +203,9 @@ class JPushSdkWiring {
     Object? Function()? readConsent,
     int registrationIdPollAttempts = _registrationIdPollAttempts,
   }) : _plugin = plugin ?? JPushFlutterPluginChannel(),
+       _nativeReminders =
+           nativeReminders ??
+           (plugin == null ? AnnouncementNativeReminders.instance : null),
        _tokenInjector = tokenInjector ?? _defaultJPushTokenInjector,
        _tapRouter =
            tapRouter ??
@@ -221,6 +225,7 @@ class JPushSdkWiring {
        _pollAttempts = registrationIdPollAttempts;
 
   final JPushPluginChannel _plugin;
+  final AnnouncementNativeReminders? _nativeReminders;
   final Future<void> Function(String registrationId) _tokenInjector;
   final void Function(NotificationParseResult result) _tapRouter;
   final Future<JPushAnnouncementTapAccess> Function(
@@ -233,9 +238,12 @@ class JPushSdkWiring {
 
   bool _initialized = false;
   Object? _activeGrant;
+  int _announcementTapGeneration = 0;
   bool _stopRequired = false;
 
   Future<void> stop() async {
+    _announcementTapGeneration++;
+    _nativeReminders?.invalidate();
     if (!_stopRequired) return;
     _activeGrant = null;
     _lastInjectedRid = null;
@@ -275,8 +283,17 @@ class JPushSdkWiring {
             await handleOpenNotification(event);
           }
         },
-        onReceiveNotification: (_) async {
+        onReceiveNotification: (event) async {
           if (_activeGrant == grant && _readConsent() == grant) {
+            final payload = extractJPushRoutingPayload(event);
+            if (resolveNotificationType(payload) ==
+                NotificationType.organizationAnnouncement) {
+              final route = parseNotificationPayload(payload);
+              final id = _announcementNotificationId(event);
+              if (route is NotificationAnnouncementRoute && id != null) {
+                _nativeReminders?.remember(id, route);
+              }
+            }
             iPrint('[JPush] 前台通知到达（不路由）');
           }
         },
@@ -323,29 +340,34 @@ class JPushSdkWiring {
     Object grant,
   ) async {
     if (result is! NotificationAnnouncementRoute) return;
-    final activeGrant = _activeGrant;
+    final generation = _announcementTapGeneration;
+    final id = _announcementNotificationId(event);
+    final reminderVersion = id == null ? null : _nativeReminders?.version(id);
     JPushAnnouncementTapAccess access;
     try {
       access = await _authorizeAnnouncement(result);
     } on Exception {
       return;
     }
-    if (_readConsent() != grant || _activeGrant != activeGrant) {
+    if (_readConsent() != grant || generation != _announcementTapGeneration) {
       return;
+    }
+    final ownsId =
+        id != null &&
+        (_nativeReminders?.matchesTap(id, result, reminderVersion) ?? true);
+    if (access == JPushAnnouncementTapAccess.unread && id != null && ownsId) {
+      _nativeReminders?.remember(id, result);
     }
     if (access != JPushAnnouncementTapAccess.denied) {
       iPrint('[JPush] 公告通知点击');
       _tapRouter(result);
     }
-    if (access == JPushAnnouncementTapAccess.unread) return;
-    final extras = event['extras'];
-    final envelope = extras is Map ? extras : event;
-    final rawId = envelope['cn.jpush.android.NOTIFICATION_ID'];
-    final id = rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '');
-    if (id == null || id <= 0 || id > 0x7fffffff) return;
+    if (access == JPushAnnouncementTapAccess.unread || id == null || !ownsId) {
+      return;
+    }
+    _nativeReminders?.forget(id);
     try {
-      await const MethodChannel('jpush')
-          .invokeMethod<bool>('clearNotification', id);
+      await clearJPushReminderById(id);
     } on Exception {
       iPrint('[JPush] 公告通知单条清理失败');
     }
@@ -408,6 +430,14 @@ class JPushSdkWiring {
       iPrint('[JPush] RegistrationID 获取失败: $e');
     }
   }
+}
+
+int? _announcementNotificationId(Map<dynamic, dynamic> event) {
+  final extras = event['extras'];
+  final envelope = extras is Map ? extras : event;
+  final rawId = envelope['cn.jpush.android.NOTIFICATION_ID'];
+  final id = rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '');
+  return id != null && id > 0 && id <= 0x7fffffff ? id : null;
 }
 
 Future<JPushAnnouncementTapAccess> _verifyAnnouncementTap(
