@@ -93,7 +93,7 @@ void main() {
     // encrypt 写入消息顶层 e2ee 字段的 metadata 随帧出网（服务端与被动
     // 观察者可见）。新增字段 = 扩大可见元数据面；塞入明文/密钥字段则
     // 直接破坏 E2EE 承诺。锁死 metadata map 字面量的键集合。
-    test('e2ee metadata 字段锁定为路由三元组 + peer 视角，无明文/密钥字段', () {
+    test('e2ee metadata 字段锁定为路由三元组 + peer 视角 + session_scope，无明文/密钥字段', () {
       final source = File('lib/service/e2ee/olm_protocol.dart')
           .readAsStringSync();
       const opening = 'E2eeCiphertext(res.ciphertext, {';
@@ -111,6 +111,11 @@ void main() {
         'peer_device_id',
         'message_type',
         'session_id',
+        // 组织单聊（T22）：session_scope=组织密钥域 id（不透明串），
+        // 接收端解密前据此选域定位 Olm 存储（_storeUid），必须随帧
+        // 明文；条件键（个人域不写入），值域为服务端已持有的组织绑定。
+        // C 裁定 FIX_REQUEST--0147，理由详见 RC-B-0017 与 B 线 FINAL §5。
+        'session_scope',
       });
     });
   });

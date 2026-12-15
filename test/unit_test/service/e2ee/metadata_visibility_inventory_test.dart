@@ -344,7 +344,7 @@ void main() {
   // 5. Olm/Megolm protocol_metadata 外露键（源码合同）
   // ─────────────────────────────────────────────────────────────────────
 
-  test('Olm protocol_metadata 键集合 == 白名单（7 键）', () {
+  test('Olm protocol_metadata 键集合 == 白名单（8 键）', () {
     final source = readLib('service/e2ee/olm_protocol.dart');
     final keys = mapLiteralKeys(
       source,
@@ -360,11 +360,19 @@ void main() {
         'peer_device_id',
         'message_type',
         'session_id',
+        // 组织单聊（T22）新增：session_scope=组织密钥域 id（不透明串）。
+        // 接收端在解密前据此选域定位 Olm 存储（olm_session_service
+        // _storeUid），必须随帧明文；值域是服务端本就持有的组织绑定，
+        // 边际暴露为零（C 裁定 FIX_REQUEST--0147，RC-B-0017）。
+        'session_scope',
       },
       reason:
           'Olm 信封的 protocol_metadata 以明文随帧传输：含 peer_uid/'
-          'peer_device_id（身份与设备关联）与 session_id（会话连续性）。'
-          '变更需同步 privacy-profile.md §会话标识',
+          'peer_device_id（身份与设备关联）、session_id（会话连续性）与 '
+          'session_scope（组织密钥域 id，接收端选域解密用，条件键——'
+          '个人域不写入）。变更需同步 privacy-profile.md §会话标识'
+          '（该文档已按 236b8e354 移出产品源控，变更理由记录于 RC-B-0017'
+          ' 与 B 线 FINAL §5）',
     );
   });
 
