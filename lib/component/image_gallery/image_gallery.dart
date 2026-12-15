@@ -263,12 +263,15 @@ Future<void> zoomInPhotoViewGallery(
   List<dynamic> items,
 ) async {
   iPrint("zoomInPhotoViewGallery");
+  final uris = items
+      .whereType<String>()
+      .where((e) => e.isNotEmpty)
+      .toList(growable: false);
+  if (uris.isEmpty) return;
   final size = MediaQuery.of(context).size;
-  List<dynamic> galleryItems = [];
-  for (var e in items) {
-    galleryItems.add(
-      cachedImageProvider(e as String, w: size.width.toDouble()),
-    );
+  List<ImageProvider> galleryItems = [];
+  for (final e in uris) {
+    galleryItems.add(cachedImageProvider(e, w: size.width.toDouble()));
   }
   showCupertinoModalPopup<void>(
     context: context,
@@ -278,7 +281,13 @@ Future<void> zoomInPhotoViewGallery(
         scrollPhysics: const BouncingScrollPhysics(),
         builder: (BuildContext context, int index) {
           return PhotoViewGalleryPageOptions(
-            imageProvider: galleryItems[index] as ImageProvider<Object>,
+            imageProvider: galleryItems[index],
+            errorBuilder: (context, _, _) => Center(
+              child: Text(
+                t.common.operationFailedAgainLater,
+                style: context.textStyle(FontSizeType.body),
+              ),
+            ),
             initialScale: PhotoViewComputedScale.contained * 0.8,
           );
         },

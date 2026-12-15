@@ -74,6 +74,28 @@ class FeedbackPageNotifier extends _$FeedbackPageNotifier {
     return list;
   }
 
+  /// 按 feedbackId 恢复单条反馈详情。
+  ///
+  /// 详情路由只保证路径参数可靠（extra 在 Web 路由重建/刷新时会丢失）：
+  /// 先查列表缓存，未命中再拉一次列表接口并回填缓存。查无记录返回 null。
+  Future<FeedbackModel?> findById(String feedbackId) async {
+    for (final item in state.itemList) {
+      if (item.feedbackId == feedbackId) return item;
+    }
+    final list = await page(page: 1, size: 1000);
+    FeedbackModel? found;
+    for (final item in list) {
+      if (item.feedbackId == feedbackId) {
+        found = item;
+        break;
+      }
+    }
+    if (found != null) {
+      state = state.copyWith(itemList: list);
+    }
+    return found;
+  }
+
   /// 加载数据并更新状态
   Future<void> loadData({int page = 1, int size = 1000}) async {
     state = state.copyWith(isLoading: true);

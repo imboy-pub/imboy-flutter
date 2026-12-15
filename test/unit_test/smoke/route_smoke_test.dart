@@ -100,7 +100,7 @@ void main() {
     });
   }
 
-  for (final name in ['qrcode_group', 'qrcode_channel', 'feedback_detail']) {
+  for (final name in ['qrcode_group', 'qrcode_channel']) {
     testWidgets('missing $name extra cannot certify placeholder rendering', (
       tester,
     ) async {
@@ -112,6 +112,19 @@ void main() {
       expect(error, isA<StateError>());
     });
   }
+
+  testWidgets('feedback_detail recovers by route id when extra is missing', (
+    tester,
+  ) async {
+    final route = smokeRoutes.singleWhere(
+      (route) => route.name == 'feedback_detail',
+    );
+    final error = await renderRoute(
+      tester,
+      SmokeRoute(name: route.name, location: route.location),
+    );
+    expect(error, isNull);
+  });
 
   group('controlled alias terminal contract', () {
     testWidgets('explicit target renders the real detail page', (tester) async {

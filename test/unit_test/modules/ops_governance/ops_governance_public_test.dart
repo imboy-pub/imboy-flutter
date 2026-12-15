@@ -13,7 +13,7 @@ void main() {
       expect(UpgradePage.new, isA<Function>());
 
       final model = FeedbackModel(
-        feedbackId: 1,
+        feedbackId: '1',
         appVsn: '0.0.1',
         type: 'bug_report',
         rating: '5.0',
@@ -24,7 +24,10 @@ void main() {
         createdAt: 0,
         updatedAt: 0,
       );
-      expect(FeedbackDetailPage(model: model), isA<FeedbackDetailPage>());
+      expect(
+        FeedbackDetailPage(feedbackId: model.feedbackId, initialModel: model),
+        isA<FeedbackDetailPage>(),
+      );
     },
   );
 }

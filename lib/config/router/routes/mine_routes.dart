@@ -225,11 +225,23 @@ List<RouteBase> mineRoutes() => [
         path: '/detail/:feedbackId',
         name: 'feedback_detail',
         pageBuilder: (context, state) {
-          // 从状态管理或其他方式获取 model 数据
-          // 这里需要传递 FeedbackModel，可以通过 state.extra 或其他方式
-          final extra = state.extra as Map<String, dynamic>?;
-          final model = extra?['model'] as FeedbackModel?;
-          if (model == null) {
+          // 路由位置本身携带 feedbackId，extra 仅作首帧优化。
+          // Web 端 go_router 会把不可 JSON 序列化的 extra 丢弃（或恢复为
+          // Map），刷新、浏览器历史导航、弹窗引起路由重建时 extra 可能
+          // 为 null；此时由页面按 feedbackId 从列表缓存/接口恢复，不能
+          // 直接落到「页面数据不存在或已失效」占位页。
+          final feedbackId = state.pathParameters['feedbackId'] ?? '';
+          final rawExtra = state.extra;
+          FeedbackModel? model;
+          if (rawExtra is Map) {
+            final raw = rawExtra['model'];
+            if (raw is FeedbackModel) {
+              model = raw;
+            } else if (raw is Map) {
+              model = FeedbackModel.fromJson(Map<String, dynamic>.from(raw));
+            }
+          }
+          if (feedbackId.isEmpty && model == null) {
             return CupertinoPage(
               key: state.pageKey,
               child: CupertinoPageScaffold(
@@ -239,7 +251,12 @@ List<RouteBase> mineRoutes() => [
           }
           return CupertinoPage(
             key: state.pageKey,
-            child: FeedbackDetailPage(model: model),
+            child: FeedbackDetailPage(
+              feedbackId: feedbackId.isNotEmpty
+                  ? feedbackId
+                  : model!.feedbackId,
+              initialModel: model,
+            ),
           );
         },
       ),

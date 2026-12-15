@@ -130,6 +130,10 @@ class FeedbackModel {
     return [];
   }
 
+  /// 供 go_router 等需要 JSON 序列化 extra 的通道使用；
+  /// 字段名与 [FeedbackModel.fromJson] 对齐，保证序列化后可无损还原。
+  Map<String, dynamic> toJson() => toMap();
+
   Map<String, dynamic> toMap() {
     final Map<String, dynamic> data = <String, dynamic>{};
     data['feedback_id'] = feedbackId;
