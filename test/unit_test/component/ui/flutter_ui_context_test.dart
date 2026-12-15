@@ -9,8 +9,6 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:highlight_text/highlight_text.dart';
 import 'package:material_ui/material_ui.dart';
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart' as legacy;
 import 'package:imboy/component/ui/legacy_material_bridge.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -96,12 +94,14 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.byType(legacy.TabBar), findsOneWidget);
-        final tabContext = tester.element(find.byType(legacy.TabBar));
+        // emoji_picker_flutter 5.0 起面板内部从 legacy material 迁到
+        // material_ui 独立包，页签/搜索框按 material_ui 类型定位。
+        expect(find.byType(TabBar), findsOneWidget);
+        final tabContext = tester.element(find.byType(TabBar));
         expect(Theme.of(tabContext).brightness, brightness);
         expect(MaterialLocalizations.of(tabContext).closeButtonTooltip, '关闭');
 
-        await tester.tap(find.byType(legacy.Tab).last);
+        await tester.tap(find.byType(Tab).last);
         await tester.pumpAndSettle();
         await tester.tap(find.text('🐱'));
         await tester.pumpAndSettle();
@@ -110,8 +110,8 @@ void main() {
         await tester.tap(find.byType(SearchButton));
         await tester.pumpAndSettle();
         expect(find.byType(DefaultSearchView), findsOneWidget);
-        expect(find.byType(legacy.TextField), findsOneWidget);
-        await tester.enterText(find.byType(legacy.TextField), 'smile');
+        expect(find.byType(TextField), findsOneWidget);
+        await tester.enterText(find.byType(TextField), 'smile');
         await tester.pumpAndSettle();
         expect(find.text('😀'), findsOneWidget);
         expect(find.text('🐱'), findsNothing);
@@ -194,47 +194,40 @@ void main() {
       },
     );
 
-    testWidgets(
-      'rating masks use the new theme and selection still changes: $brightness',
-      (tester) async {
-        double? selected;
-        final theme = _theme(brightness);
-        await tester.pumpWidget(
-          _newUiRoot(
-            RatingBar.builder(
-              initialRating: 1,
-              itemCount: 3,
-              itemSize: 40,
-              glow: false,
-              itemBuilder: (_, index) => Icon(
-                Icons.star,
-                key: ValueKey('rating-item-$index'),
-                color: Colors.amber,
-              ),
-              onRatingUpdate: (value) => selected = value,
+    testWidgets('rating bar renders and selection still changes: $brightness', (
+      tester,
+    ) async {
+      double? selected;
+      final theme = _theme(brightness);
+      await tester.pumpWidget(
+        _newUiRoot(
+          RatingBar.builder(
+            initialRating: 1,
+            itemCount: 3,
+            itemSize: 40,
+            glowStyle: RatingGlow.none,
+            itemBuilder: (_, index) => Icon(
+              Icons.star,
+              key: ValueKey('rating-item-$index'),
+              color: Colors.amber,
             ),
-            theme,
+            onRatingUpdate: (value) => selected = value,
           ),
-        );
-        await tester.pumpAndSettle();
+          theme,
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        final masks = find.descendant(
-          of: find.byType(RatingBar),
-          matching: find.byType(ColorFiltered),
-        );
-        expect(masks, findsNWidgets(2));
-        expect(
-          tester
-              .widgetList<ColorFiltered>(masks)
-              .map((widget) => widget.colorFilter),
-          everyElement(ColorFilter.mode(theme.disabledColor, BlendMode.srcIn)),
-        );
-        await tester.tap(find.byKey(const ValueKey('rating-item-2')));
-        await tester.pumpAndSettle();
-        expect(selected, 3);
-        expect(masks, findsNothing);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      // flutter_rating_bar 5.0 重写：未评级部分改为 glyph 着色
+      //（RatingUnratedStyle.mask），不再有 ColorFiltered 遮罩包裹，
+      // 且默认色不再取 legacy theme.disabledColor。本用例改按行为口径：
+      // 渲染完整、点选生效、无异常。5.0 点选在抬手时生效。
+      expect(find.byKey(const ValueKey('rating-item-0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rating-item-2')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('rating-item-2')));
+      await tester.pumpAndSettle();
+      expect(selected, 3);
+      expect(tester.takeException(), isNull);
+    });
   }
 }

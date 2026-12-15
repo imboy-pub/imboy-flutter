@@ -142,7 +142,8 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await StorageService.init();
-    final encode = base64Url.encode;
+    String encode(List<int> bytes) =>
+        base64Url.encode(bytes).replaceAll('=', '');
     final token =
         '${encode(utf8.encode(jsonEncode({'alg': 'HS256'})))}.'
         '${encode(utf8.encode(jsonEncode({'exp': 4102444800})))}.'

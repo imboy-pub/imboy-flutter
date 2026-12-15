@@ -64,7 +64,7 @@ final class GroupAnnouncementNotifierProvider
 }
 
 String _$groupAnnouncementNotifierHash() =>
-    r'7340b597309ea2fb70ecba01fca4ee6837878201';
+    r'ed714c6b68ed2d059dcad3bffb4ab38919747b5d';
 
 /// 群组公告 Notifier
 

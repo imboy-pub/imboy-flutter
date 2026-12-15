@@ -60,7 +60,7 @@ final class P2pCallScreenNotifierProvider
 }
 
 String _$p2pCallScreenNotifierHash() =>
-    r'08c03d3f0ae439c2b4696a0dead1ef205b761d5d';
+    r'baced9302fca886080aade28bfb05ca9dc35f335';
 
 /// P2P Call Screen Provider
 ///

@@ -190,7 +190,8 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({Keys.currentUid: '100'});
     await StorageService.init();
-    final encode = base64Url.encode;
+    String encode(List<int> bytes) =>
+        base64Url.encode(bytes).replaceAll('=', '');
     final secure = <String, String?>{
       'secure_token':
           '${encode(utf8.encode(jsonEncode({'alg': 'HS256'})))}.'

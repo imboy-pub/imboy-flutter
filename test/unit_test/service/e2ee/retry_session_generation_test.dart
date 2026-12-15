@@ -94,7 +94,8 @@ void main() {
     UserRepoLocal.to.clearAuthTransitionFailureForTest();
     transport = _UnexpectedTransport();
     imboy_http.HttpClient.adapterForTest = transport;
-    final encode = base64Url.encode;
+    String encode(List<int> bytes) =>
+        base64Url.encode(bytes).replaceAll('=', '');
     final secure = <String, String?>{
       'secure_token':
           '${encode(utf8.encode(jsonEncode({'alg': 'HS256'})))}.'

@@ -984,6 +984,8 @@ class ChatInputState extends State<ChatInput> with TickerProviderStateMixin {
                       }
                     },
                     config: Config(
+                      // 5.0 默认 emojiSet 改为英文集；显式传全集保持多语言表情搜索。
+                      emojiSet: getEmojiSetFromAllLocales,
                       checkPlatformCompatibility: true,
                       emojiViewConfig: EmojiViewConfig(
                         columns: columns,

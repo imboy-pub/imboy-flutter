@@ -258,15 +258,13 @@ class _FeedbackDetailPageState extends ConsumerState<FeedbackDetailPage> {
                         allowHalfRating: true,
                         itemCount: 5,
                         itemSize: 32,
-                        itemPadding: const EdgeInsets.symmetric(
-                          horizontal: 4.0,
-                        ),
+                        itemSpacing: 8.0,
                         itemBuilder: (context, _) => const Icon(
                           CupertinoIcons.star_fill,
                           color: AppColors.iosYellow,
                         ),
-                        onRatingUpdate: (rating) {},
-                        ignoreGestures: true,
+                        // 只读展示条：省略 onRatingUpdate 即为 read-only（5.0 语义，
+                        // 替代旧 ignoreGestures）。
                       ),
                     ),
                   ],

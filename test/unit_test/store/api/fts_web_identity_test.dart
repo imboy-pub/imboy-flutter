@@ -39,7 +39,8 @@ void main() {
   test('raw FTS identities, filter and route retain adjacent IDs', () async {
     SharedPreferences.setMockInitialValues({Keys.currentUid: '1001'});
     await StorageService.init();
-    final encode = base64Url.encode;
+    String encode(List<int> bytes) =>
+        base64Url.encode(bytes).replaceAll('=', '');
     final token =
         '${encode(utf8.encode(jsonEncode({'alg': 'HS256'})))}.${encode(utf8.encode(jsonEncode({'exp': 4102444800})))}.${encode(utf8.encode('synthetic'))}';
     const secure = MethodChannel(

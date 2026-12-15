@@ -128,6 +128,8 @@ Config buildComposerEmojiConfig(
   final brightness = Theme.of(context).brightness;
   final iconColor = AppColors.getTextColor(brightness, isSecondary: true);
   return Config(
+    // 5.0 默认 emojiSet 改为英文集；显式传全集保持多语言表情搜索。
+    emojiSet: getEmojiSetFromAllLocales,
     height: kComposerEmojiPanelHeight,
     emojiViewConfig: EmojiViewConfig(
       columns: columns,

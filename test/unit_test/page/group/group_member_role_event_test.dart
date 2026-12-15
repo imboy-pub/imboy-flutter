@@ -159,7 +159,7 @@ class _RoleEventPages implements HttpClientAdapter {
 
 void _pinSyntheticToken() {
   const secure = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
-  final encode = base64Url.encode;
+  String encode(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
   final token =
       '${encode(utf8.encode(jsonEncode({'alg': 'HS256'})))}.'
       '${encode(utf8.encode(jsonEncode({'exp': 4102444800})))}.'

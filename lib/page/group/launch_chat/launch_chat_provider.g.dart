@@ -45,7 +45,7 @@ final class LaunchChatNotifierProvider
 }
 
 String _$launchChatNotifierHash() =>
-    r'0d24e0986bbdd1b69cad2073d428943cecaf4ab6';
+    r'67d0d64d6f202490ed0616c5d3dcc78c1548d0a4';
 
 /// 发起聊天 Notifier
 

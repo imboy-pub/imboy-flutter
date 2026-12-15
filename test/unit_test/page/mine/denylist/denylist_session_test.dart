@@ -86,7 +86,8 @@ void main() {
   test('delayed unblock response cannot delete another account row', () async {
     SharedPreferences.setMockInitialValues({Keys.currentUid: '1001'});
     await StorageService.init();
-    final encode = base64Url.encode;
+    String encode(List<int> bytes) =>
+        base64Url.encode(bytes).replaceAll('=', '');
     final token =
         '${encode(utf8.encode(jsonEncode({'alg': 'HS256'})))}.${encode(utf8.encode(jsonEncode({'exp': 4102444800})))}.${encode(utf8.encode('synthetic'))}';
     const channel = MethodChannel(
@@ -134,7 +135,8 @@ void main() {
     SharedPreferences.setMockInitialValues({Keys.currentUid: '1001'});
     await StorageService.init();
     await StorageService.to.setString(Keys.currentUid, '1001');
-    final encode = base64Url.encode;
+    String encode(List<int> bytes) =>
+        base64Url.encode(bytes).replaceAll('=', '');
     final token =
         '${encode(utf8.encode(jsonEncode({'alg': 'HS256'})))}.${encode(utf8.encode(jsonEncode({'exp': 4102444800})))}.${encode(utf8.encode('synthetic'))}';
     const channel = MethodChannel(
@@ -183,7 +185,8 @@ void main() {
     SharedPreferences.setMockInitialValues({Keys.currentUid: '1001'});
     await StorageService.init();
     await StorageService.to.setString(Keys.currentUid, '1001');
-    final encode = base64Url.encode;
+    String encode(List<int> bytes) =>
+        base64Url.encode(bytes).replaceAll('=', '');
     final token =
         '${encode(utf8.encode(jsonEncode({'alg': 'HS256'})))}.${encode(utf8.encode(jsonEncode({'exp': 4102444800})))}.${encode(utf8.encode('synthetic'))}';
     const channel = MethodChannel(

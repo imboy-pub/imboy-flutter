@@ -44,7 +44,7 @@ final class ProfileNotifierProvider
   }
 }
 
-String _$profileNotifierHash() => r'9e4c1cf1189569cc1cb50c16945fc98bec3f4965';
+String _$profileNotifierHash() => r'72e0183579cdc14e96f2c4fc88e3ce996bc71384';
 
 /// 个人资料 Provider
 
