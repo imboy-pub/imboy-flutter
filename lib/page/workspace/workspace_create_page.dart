@@ -16,6 +16,7 @@ import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/store/api/workspace_api.dart';
 import 'package:imboy/page/workspace/workspace_data_providers.dart';
 import 'package:imboy/page/workspace/workspace_view_widgets.dart';
+import 'package:imboy/page/workspace_shell/single_workspace_display.dart';
 import 'package:imboy/page/workspace_shell/workspace_shell_provider.dart';
 import 'package:imboy/theme/default/app_spacing.dart';
 
@@ -74,73 +75,77 @@ class _WorkspaceCreatePageState extends ConsumerState<WorkspaceCreatePage> {
   Widget build(BuildContext context) {
     final t = context.t;
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: Text(t.workspace.createTitle)),
-      body: ListView(
-        padding: AppSpacing.allRegular,
-        children: [
-          Text(
-            t.workspace.createDesc,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+    // T28：单工作区确认时本页是「创建工作区」入口页，深链/误入一律由
+    // Gate 送回工作台（未确认时原样保留，见 single_workspace_display.dart）。
+    return SingleWorkspaceRedirectGate(
+      child: Scaffold(
+        appBar: AppBar(title: Text(t.workspace.createTitle)),
+        body: ListView(
+          padding: AppSpacing.allRegular,
+          children: [
+            Text(
+              t.workspace.createDesc,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-          ),
-          AppSpacing.verticalRegular,
-          TextField(
-            key: const ValueKey('workspace-create-name-field'),
-            controller: _nameCtrl,
-            maxLength: 200,
-            decoration: InputDecoration(
-              labelText: t.workspace.createNameLabel,
-              hintText: t.workspace.createNameHint,
-              border: const OutlineInputBorder(),
+            AppSpacing.verticalRegular,
+            TextField(
+              key: const ValueKey('workspace-create-name-field'),
+              controller: _nameCtrl,
+              maxLength: 200,
+              decoration: InputDecoration(
+                labelText: t.workspace.createNameLabel,
+                hintText: t.workspace.createNameHint,
+                border: const OutlineInputBorder(),
+              ),
             ),
-          ),
-          AppSpacing.verticalRegular,
-          WorkspaceSectionCard(
-            title: t.workspace.createTemplateTitle,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _TemplateRow(
-                  icon: CupertinoIcons.antenna_radiowaves_left_right,
-                  text: t.workspace.createTemplateChannel,
-                ),
-                _TemplateRow(
-                  icon: CupertinoIcons.person_2,
-                  text: t.workspace.createTemplateGroup,
-                ),
-                _TemplateRow(
-                  icon: CupertinoIcons.checkmark_seal,
-                  text: t.workspace.createTemplateOwner,
-                ),
-              ],
+            AppSpacing.verticalRegular,
+            WorkspaceSectionCard(
+              title: t.workspace.createTemplateTitle,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _TemplateRow(
+                    icon: CupertinoIcons.antenna_radiowaves_left_right,
+                    text: t.workspace.createTemplateChannel,
+                  ),
+                  _TemplateRow(
+                    icon: CupertinoIcons.person_2,
+                    text: t.workspace.createTemplateGroup,
+                  ),
+                  _TemplateRow(
+                    icon: CupertinoIcons.checkmark_seal,
+                    text: t.workspace.createTemplateOwner,
+                  ),
+                ],
+              ),
             ),
-          ),
-          AppSpacing.verticalRegular,
-          FilledButton(
-            key: const ValueKey('workspace-create-submit'),
-            onPressed: _submitting ? null : _submit,
-            child: _submitting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(t.workspace.createSubmit),
-          ),
-          AppSpacing.verticalSmall,
-          // 工作区团队码加入（T2.6）落位：§5.1 把企业上下文里的「加入工作区」
-          // 统一改成「加入企业」后，工作区码加入不再挂在企业选择器页脚；
-          // 它是「建工作区」的姊妹动作，因此跟随创建入口放在这里（仍可发现，
-          // 不再冒充企业加入）。
-          TextButton.icon(
-            key: const ValueKey('workspace-create-join-by-code'),
-            onPressed: () => context.push('/workspace/join'),
-            icon: const Icon(CupertinoIcons.person_add, size: 18),
-            label: Text(t.workspace.joinByTeamCode),
-          ),
-        ],
+            AppSpacing.verticalRegular,
+            FilledButton(
+              key: const ValueKey('workspace-create-submit'),
+              onPressed: _submitting ? null : _submit,
+              child: _submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(t.workspace.createSubmit),
+            ),
+            AppSpacing.verticalSmall,
+            // 工作区团队码加入（T2.6）落位：§5.1 把企业上下文里的「加入工作区」
+            // 统一改成「加入企业」后，工作区码加入不再挂在企业选择器页脚；
+            // 它是「建工作区」的姊妹动作，因此跟随创建入口放在这里（仍可发现，
+            // 不再冒充企业加入）。
+            TextButton.icon(
+              key: const ValueKey('workspace-create-join-by-code'),
+              onPressed: () => context.push('/workspace/join'),
+              icon: const Icon(CupertinoIcons.person_add, size: 18),
+              label: Text(t.workspace.joinByTeamCode),
+            ),
+          ],
+        ),
       ),
     );
   }
