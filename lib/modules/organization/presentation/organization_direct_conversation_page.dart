@@ -19,6 +19,7 @@ import 'package:imboy/modules/organization/domain/organization_direct_read_state
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_api.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_cache.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_message_service.dart';
+import 'package:imboy/modules/organization/presentation/organization_direct_message_bubble.dart';
 import 'package:imboy/modules/organization/presentation/organization_direct_conversation_provider.dart';
 import 'package:imboy/page/chat/chat/attachment_handler.dart';
 import 'package:imboy/page/chat/chat/services/chat_network_service.dart';
@@ -59,6 +60,7 @@ class _OrganizationDirectConversationPageState
   final _cache = const OrganizationDirectConversationCache();
   final _input = TextEditingController();
   final _search = TextEditingController();
+  final _listScroll = ScrollController();
   final _subscriptions = <StreamSubscription<dynamic>>[];
 
   List<OrganizationDirectHistoryMessage> _history = const [];
@@ -74,6 +76,8 @@ class _OrganizationDirectConversationPageState
   final Set<String> _markedReadIds = <String>{};
   bool _markingRead = false;
   bool _markReadQueued = false;
+  bool _followNewest = true;
+  String _listSignature = '';
 
   bool _searchActive = false;
   bool _searching = false;
@@ -127,6 +131,7 @@ class _OrganizationDirectConversationPageState
     }
     _input.dispose();
     _search.dispose();
+    _listScroll.dispose();
     super.dispose();
   }
 
@@ -690,6 +695,7 @@ class _OrganizationDirectConversationPageState
       );
     }
     items.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    _trackNewest(items);
     if (items.isEmpty) {
       return Center(
         child: Text(
@@ -701,57 +707,59 @@ class _OrganizationDirectConversationPageState
         ),
       );
     }
-    return ListView.builder(
-      key: ValueKey('org-direct-messages-${widget.conversationId}'),
-      padding: AppSpacing.allRegular,
-      itemCount: items.length + (_hasMore ? 1 : 0),
-      itemBuilder: (context, index) {
-        if (index >= items.length) {
-          return Center(
-            child: CupertinoButton(
-              key: const ValueKey('org-direct-load-more'),
-              onPressed: _loadingMore ? null : () => unawaited(_loadMore()),
-              child: Text(
-                _loadingMore
-                    ? context.t.common.loading
-                    : context.t.common.loadMore,
-              ),
-            ),
-          );
-        }
-        final item = items[index];
-        return Align(
-          alignment: item.mine ? Alignment.centerRight : Alignment.centerLeft,
-          child: GestureDetector(
-            key: ValueKey('org-direct-msg-${item.id}'),
-            onTap: item.failed && item.pending != null
-                ? () => unawaited(_retry(item.pending!))
-                : null,
-            child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 4),
-              padding: AppSpacing.allSmall,
-              decoration: BoxDecoration(
-                color: item.mine
-                    ? AppColors.primary
-                    : (brightness == Brightness.dark
-                          ? AppColors.darkSurface
-                          : AppColors.lightSurface),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                item.text,
-                style: context.textStyle(
-                  FontSizeType.body,
-                  color: item.mine
-                      ? AppColors.onPrimary
-                      : AppColors.getTextColor(brightness),
+    return NotificationListener<ScrollUpdateNotification>(
+      onNotification: _onListScroll,
+      child: ListView.builder(
+        controller: _listScroll,
+        key: ValueKey('org-direct-messages-${widget.conversationId}'),
+        padding: AppSpacing.allRegular,
+        itemCount: items.length + (_hasMore ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (index >= items.length) {
+            return Center(
+              child: CupertinoButton(
+                key: const ValueKey('org-direct-load-more'),
+                onPressed: _loadingMore ? null : () => unawaited(_loadMore()),
+                child: Text(
+                  _loadingMore
+                      ? context.t.common.loading
+                      : context.t.common.loadMore,
                 ),
               ),
-            ),
-          ),
-        );
-      },
+            );
+          }
+          final item = items[index];
+          return OrganizationDirectMessageBubble(
+            item: item,
+            brightness: brightness,
+            onRetry: item.failed && item.pending != null
+                ? () => unawaited(_retry(item.pending!))
+                : null,
+          );
+        },
+      ),
     );
+  }
+
+  /// The list follows the newest row only while the reader is at (or near) the
+  /// bottom; a reader higher up keeps their position when a row arrives.
+  bool _onListScroll(ScrollUpdateNotification notification) {
+    if (notification.depth != 0) return false;
+    final position = notification.metrics;
+    _followNewest =
+        position.maxScrollExtent - position.pixels < AppSpacing.xxxLarge;
+    return false;
+  }
+
+  /// Scrolls to the newest row once a changed list has been laid out.
+  void _trackNewest(List<OrganizationDirectMessageItem> items) {
+    final signature = '${items.length}:${items.last.id}';
+    if (signature == _listSignature) return;
+    _listSignature = signature;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_followNewest || !_listScroll.hasClients) return;
+      _listScroll.jumpTo(_listScroll.position.maxScrollExtent);
+    });
   }
 
   Widget _composer() {
