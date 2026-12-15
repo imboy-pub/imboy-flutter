@@ -9,14 +9,18 @@ import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_chat_core/flutter_chat_core.dart' show Message;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_message_item.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_read_state.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_api.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_cache.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_message_service.dart';
+import 'package:imboy/modules/organization/presentation/organization_direct_composer.dart';
+import 'package:imboy/modules/organization/presentation/organization_direct_message_bubble.dart';
 import 'package:imboy/modules/organization/presentation/organization_direct_conversation_provider.dart';
 import 'package:imboy/page/chat/chat/attachment_handler.dart';
 import 'package:imboy/page/chat/chat/services/chat_network_service.dart';
@@ -57,6 +61,7 @@ class _OrganizationDirectConversationPageState
   final _cache = const OrganizationDirectConversationCache();
   final _input = TextEditingController();
   final _search = TextEditingController();
+  final _listScroll = ScrollController();
   final _subscriptions = <StreamSubscription<dynamic>>[];
 
   List<OrganizationDirectHistoryMessage> _history = const [];
@@ -71,6 +76,11 @@ class _OrganizationDirectConversationPageState
   String? _error;
   final Set<String> _markedReadIds = <String>{};
   bool _markingRead = false;
+  bool _markReadQueued = false;
+  final _readRetryPolicy = OrganizationDirectReadRetry();
+  Timer? _readRetry;
+  bool _followNewest = true;
+  String _listSignature = '';
 
   bool _searchActive = false;
   bool _searching = false;
@@ -103,7 +113,7 @@ class _OrganizationDirectConversationPageState
           final data = event.data;
           if (data is Map &&
               '${data['conversation_id']}' == widget.conversationId) {
-            unawaited(_loadLocal());
+            unawaited(_onLocalSaved());
           }
           return;
         }
@@ -124,6 +134,8 @@ class _OrganizationDirectConversationPageState
     }
     _input.dispose();
     _search.dispose();
+    _listScroll.dispose();
+    _readRetry?.cancel();
     super.dispose();
   }
 
@@ -150,16 +162,27 @@ class _OrganizationDirectConversationPageState
     await _markVisibleRead();
   }
 
+  /// A row saved by the realtime path is on screen at once: reload the local
+  /// rows and mark it read instead of waiting for the next history refresh.
+  Future<void> _onLocalSaved() async {
+    await _loadLocal();
+    await _markVisibleRead();
+  }
+
   Future<void> _markVisibleRead() async {
-    if (_markingRead || !mounted) return;
-    final uid = _uid;
-    if (uid.isEmpty) return;
-    final pending = <String>[];
-    for (final row in _history) {
-      if (row.msgId.isEmpty || row.to != uid) continue;
-      if (_markedReadIds.contains(row.msgId)) continue;
-      pending.add(row.msgId);
+    if (!mounted) return;
+    // A row that lands while a batch is in flight is picked up by the rerun.
+    if (_markingRead) {
+      _markReadQueued = true;
+      return;
     }
+    final uid = _uid;
+    final pending = pendingOrganizationDirectReadIds(
+      uid: uid,
+      history: _history,
+      local: _local,
+      markedReadIds: _markedReadIds,
+    );
     if (pending.isEmpty) return;
     _markingRead = true;
     try {
@@ -175,6 +198,7 @@ class _OrganizationDirectConversationPageState
         );
         _markedReadIds.addAll(result.msgIds.isEmpty ? batch : result.msgIds);
       }
+      _readRetryPolicy.reset();
       if (!mounted) return;
       ref.invalidate(
         organizationDirectConversationsProvider((
@@ -183,11 +207,28 @@ class _OrganizationDirectConversationPageState
         )),
       );
     } on Object {
-      // Leave ids unmarked so a later refresh/open can retry; personal read
-      // state is never touched by organization direct failures.
+      // Personal read state is never touched by organization direct failures;
+      // unmarked ids are picked up again by the retry or a later refresh.
+      _scheduleReadRetry();
     } finally {
       _markingRead = false;
+      if (_markReadQueued && mounted) {
+        _markReadQueued = false;
+        unawaited(_markVisibleRead());
+      }
     }
+  }
+
+  /// Retries a failed mark-read a few times, then gives up so a dead endpoint
+  /// is not polled forever (a later refresh or reopen picks the ids up again).
+  void _scheduleReadRetry() {
+    final delay = _readRetryPolicy.nextDelay();
+    if (!mounted || delay == null) return;
+    _readRetry?.cancel();
+    _readRetry = Timer(delay, () {
+      _readRetry = null;
+      unawaited(_markVisibleRead());
+    });
   }
 
   Future<void> _refresh() async {
@@ -643,13 +684,13 @@ class _OrganizationDirectConversationPageState
     if (_loading && _history.isEmpty && _local.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
-    final items = <_MessageItem>[];
+    final items = <OrganizationDirectMessageItem>[];
     final historyIds = <String>{};
     for (final row in _history) {
       historyIds.add(row.msgId);
       final local = _localText[row.msgId];
       items.add(
-        _MessageItem(
+        OrganizationDirectMessageItem(
           id: row.msgId,
           mine: row.from == _uid,
           createdAt: row.createdAt,
@@ -661,7 +702,7 @@ class _OrganizationDirectConversationPageState
     for (final row in _local) {
       if (historyIds.contains(row.id)) continue;
       items.add(
-        _MessageItem(
+        OrganizationDirectMessageItem(
           id: row.id,
           mine: row.isAuthor == 1,
           createdAt: row.createdAt,
@@ -672,6 +713,7 @@ class _OrganizationDirectConversationPageState
       );
     }
     items.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    _trackNewest(items);
     if (items.isEmpty) {
       return Center(
         child: Text(
@@ -683,109 +725,65 @@ class _OrganizationDirectConversationPageState
         ),
       );
     }
-    return ListView.builder(
-      key: ValueKey('org-direct-messages-${widget.conversationId}'),
-      padding: AppSpacing.allRegular,
-      itemCount: items.length + (_hasMore ? 1 : 0),
-      itemBuilder: (context, index) {
-        if (index >= items.length) {
-          return Center(
-            child: CupertinoButton(
-              key: const ValueKey('org-direct-load-more'),
-              onPressed: _loadingMore ? null : () => unawaited(_loadMore()),
-              child: Text(
-                _loadingMore
-                    ? context.t.common.loading
-                    : context.t.common.loadMore,
-              ),
-            ),
-          );
-        }
-        final item = items[index];
-        return Align(
-          alignment: item.mine ? Alignment.centerRight : Alignment.centerLeft,
-          child: GestureDetector(
-            key: ValueKey('org-direct-msg-${item.id}'),
-            onTap: item.failed && item.pending != null
-                ? () => unawaited(_retry(item.pending!))
-                : null,
-            child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 4),
-              padding: AppSpacing.allSmall,
-              decoration: BoxDecoration(
-                color: item.mine
-                    ? AppColors.primary
-                    : (brightness == Brightness.dark
-                          ? AppColors.darkSurface
-                          : AppColors.lightSurface),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                item.text,
-                style: context.textStyle(
-                  FontSizeType.body,
-                  color: item.mine
-                      ? AppColors.onPrimary
-                      : AppColors.getTextColor(brightness),
+    return NotificationListener<ScrollUpdateNotification>(
+      onNotification: _onListScroll,
+      child: ListView.builder(
+        controller: _listScroll,
+        key: ValueKey('org-direct-messages-${widget.conversationId}'),
+        padding: AppSpacing.allRegular,
+        itemCount: items.length + (_hasMore ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (index >= items.length) {
+            return Center(
+              child: CupertinoButton(
+                key: const ValueKey('org-direct-load-more'),
+                onPressed: _loadingMore ? null : () => unawaited(_loadMore()),
+                child: Text(
+                  _loadingMore
+                      ? context.t.common.loading
+                      : context.t.common.loadMore,
                 ),
               ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _composer() {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: AppSpacing.allRegular,
-        child: Row(
-          children: [
-            IconButton(
-              key: const ValueKey('org-direct-attach'),
-              icon: const Icon(CupertinoIcons.paperclip),
-              onPressed: _sending ? null : () => unawaited(_pickAttachment()),
-            ),
-            Expanded(
-              child: TextField(
-                key: const ValueKey('org-direct-input'),
-                controller: _input,
-                minLines: 1,
-                maxLines: 4,
-                decoration: const InputDecoration(border: OutlineInputBorder()),
-              ),
-            ),
-            AppSpacing.horizontalSmall,
-            CupertinoButton.filled(
-              key: const ValueKey('org-direct-send'),
-              onPressed: _sending ? null : () => unawaited(_send()),
-              child: Text(
-                _sending ? context.t.chat.sending : context.t.chat.send,
-              ),
-            ),
-          ],
-        ),
+            );
+          }
+          final item = items[index];
+          return OrganizationDirectMessageBubble(
+            item: item,
+            brightness: brightness,
+            onRetry: item.failed && item.pending != null
+                ? () => unawaited(_retry(item.pending!))
+                : null,
+          );
+        },
       ),
     );
   }
-}
 
-class _MessageItem {
-  const _MessageItem({
-    required this.id,
-    required this.mine,
-    required this.createdAt,
-    required this.text,
-    this.failed = false,
-    this.pending,
-  });
+  /// The list follows the newest row only while the reader is at (or near) the
+  /// bottom; a reader higher up keeps their position when a row arrives.
+  bool _onListScroll(ScrollUpdateNotification notification) {
+    if (notification.depth != 0) return false;
+    final position = notification.metrics;
+    _followNewest =
+        position.maxScrollExtent - position.pixels < AppSpacing.xxxLarge;
+    return false;
+  }
 
-  final String id;
-  final bool mine;
-  final int createdAt;
-  final String text;
-  final bool failed;
-  final MessageModel? pending;
+  /// Scrolls to the newest row once a changed list has been laid out.
+  void _trackNewest(List<OrganizationDirectMessageItem> items) {
+    final signature = '${items.length}:${items.last.id}';
+    if (signature == _listSignature) return;
+    _listSignature = signature;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_followNewest || !_listScroll.hasClients) return;
+      _listScroll.jumpTo(_listScroll.position.maxScrollExtent);
+    });
+  }
+
+  Widget _composer() => OrganizationDirectComposer(
+    input: _input,
+    sending: _sending,
+    onAttach: () => unawaited(_pickAttachment()),
+    onSend: () => unawaited(_send()),
+  );
 }
