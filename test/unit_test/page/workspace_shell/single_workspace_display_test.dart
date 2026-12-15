@@ -26,6 +26,8 @@ import 'package:go_router/go_router.dart';
 
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/modules/organization/domain/organization_models.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
+import 'package:imboy/modules/organization/presentation/organization_direct_conversation_provider.dart';
 import 'package:imboy/page/mine/setting/setting_page.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_api.dart';
 import 'package:imboy/modules/organization/presentation/organization_entry_provider.dart'
@@ -170,6 +172,16 @@ Future<ProviderContainer> _pumpShell(
           .overrideWith((ref) async => const <Map<String, dynamic>>[]),
       workspaceGroupSchedulesProvider('200')
           .overrideWith((ref) async => const <Map<String, dynamic>>[]),
+      // 组织单聊列表（T23）在壳内按 (uid, 组织) 拉取；本文件聚焦 T28 顶栏
+      // 与入口可见性，直接给空集避免遗留异步请求 Timer。
+      organizationDirectConversationsProvider((
+        uid: '1',
+        organizationId: '10',
+      )).overrideWith((ref) async => const <OrganizationDirectConversation>[]),
+      organizationDirectConversationsProvider((
+        uid: '1',
+        organizationId: '20',
+      )).overrideWith((ref) async => const <OrganizationDirectConversation>[]),
       workspaceAccessContextReaderProvider.overrideWith((ref) {
         final uid = ref.watch(currentUserProvider)?.uid ?? '';
         return () => (
