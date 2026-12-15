@@ -53,6 +53,7 @@ class TranslationsJaJp extends Translations with BaseTranslations<AppLocale, Tra
 	@override late final _Translations$contact$ja_JP contact = _Translations$contact$ja_JP._(_root);
 	@override late final _Translations$customerService$ja_JP customerService = _Translations$customerService$ja_JP._(_root);
 	@override late final _Translations$discovery$ja_JP discovery = _Translations$discovery$ja_JP._(_root);
+	@override late final _Translations$enterpriseAnnouncements$ja_JP enterpriseAnnouncements = _Translations$enterpriseAnnouncements$ja_JP._(_root);
 	@override late final _Translations$enterpriseApp$ja_JP enterpriseApp = _Translations$enterpriseApp$ja_JP._(_root);
 	@override late final _Translations$enterpriseOa$ja_JP enterpriseOa = _Translations$enterpriseOa$ja_JP._(_root);
 	@override late final _Translations$error$ja_JP error = _Translations$error$ja_JP._(_root);
@@ -2071,6 +2072,17 @@ class _Translations$discovery$ja_JP extends Translations$discovery$zh_CN {
 	@override String get momentAtWho => '誰に通知しますか？';
 	@override String get momentLocation => '位置情報';
 	@override String get momentLocationNone => '位置情報を表示しない';
+}
+
+// Path: enterpriseAnnouncements
+class _Translations$enterpriseAnnouncements$ja_JP extends Translations$enterpriseAnnouncements$zh_CN {
+	_Translations$enterpriseAnnouncements$ja_JP._(TranslationsJaJp root) : this._root = root, super.internal(root);
+
+	final TranslationsJaJp _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => '企業のお知らせ';
+	@override String get nextPage => '次のページ';
 }
 
 // Path: enterpriseApp
@@ -6091,6 +6103,8 @@ extension on TranslationsJaJp {
 			'discovery.momentAtWho' => '誰に通知しますか？',
 			'discovery.momentLocation' => '位置情報',
 			'discovery.momentLocationNone' => '位置情報を表示しない',
+			'enterpriseAnnouncements.title' => '企業のお知らせ',
+			'enterpriseAnnouncements.nextPage' => '次のページ',
 			'enterpriseApp.title' => '企業アプリ',
 			'enterpriseApp.badgeAppDelegated' => 'アプリ代送',
 			'enterpriseApp.badgeHumanDelegated' => '人がアプリ経由',
@@ -6220,10 +6234,10 @@ extension on TranslationsJaJp {
 			'error.e2eeErrTimeout' => '暗号化がタイムアウトしました。ネットワーク接続を確認して再度お試しください',
 			'error.e2eeErrNetwork' => 'ネットワークエラーのため暗号化に失敗しました。メッセージは送信されませんでした',
 			'error.e2eeErrPolicyNotReady' => 'エンドツーエンド暗号化のポリシーがまだ準備できていません。後でもう一度お試しください',
-			'error.liveRoomTitleRequired' => 'タイトルを入力してください',
-			'group.enterSameGroup' => '近くの友達と同じグループチャットに入る',
 			_ => null,
 		} ?? switch (path) {
+			'error.liveRoomTitleRequired' => 'タイトルを入力してください',
+			'group.enterSameGroup' => '近くの友達と同じグループチャットに入る',
 			'group.enterTheGroup' => 'このグループに入る',
 			'group.groupAlias' => 'グループ内のニックネーム',
 			'group.groupAlbum' => 'グループアルバム',
@@ -6734,10 +6748,10 @@ extension on TranslationsJaJp {
 			'organization.invitations.emptyRecord' => '招待の記録がありません',
 			'organization.invitations.orgLine' => ({required Object orgId}) => '企業 ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => '招待 ${invitationId}',
-			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '対象 ${targetUserId} · ${subtitle}',
-			'organization.invitations.acceptNotice' => '招待をタップするとそのまま受諾できます（トークン不要）；\n受諾後のメンバーシップはサーバーが正となります。',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '対象 ${targetUserId} · ${subtitle}',
+			'organization.invitations.acceptNotice' => '招待をタップするとそのまま受諾できます（トークン不要）；\n受諾後のメンバーシップはサーバーが正となります。',
 			'organization.invitations.revokeAction' => '取り消し',
 			'organization.invitations.acceptAction' => '招待を受諾',
 			'organization.invitations.rejectAction' => '拒否',
@@ -7248,10 +7262,10 @@ extension on TranslationsJaJp {
 			'talkRecord.exportTitle' => 'テキストを書き出す',
 			'talkRecord.fieldTitleLabel' => 'タイトル',
 			'talkRecord.fieldTitlePlaceholder' => '任意。後で探しやすくなります',
-			'talkRecord.filterAll' => 'すべて',
-			'talkRecord.filterOwned' => '自分が作成',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterAll' => 'すべて',
+			'talkRecord.filterOwned' => '自分が作成',
 			'talkRecord.filterShared' => '共有されています',
 			'talkRecord.grantEditCandidateEmpty' => '許可できる候補がいません',
 			'talkRecord.grantEditCandidateSearchHint' => '名前またはアカウントを検索',

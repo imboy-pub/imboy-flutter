@@ -53,6 +53,7 @@ class TranslationsZhHant extends Translations with BaseTranslations<AppLocale, T
 	@override late final Translations$contact$zh_Hant contact = Translations$contact$zh_Hant.internal(_root);
 	@override late final Translations$customerService$zh_Hant customerService = Translations$customerService$zh_Hant.internal(_root);
 	@override late final Translations$discovery$zh_Hant discovery = Translations$discovery$zh_Hant.internal(_root);
+	@override late final Translations$enterpriseAnnouncements$zh_Hant enterpriseAnnouncements = Translations$enterpriseAnnouncements$zh_Hant.internal(_root);
 	@override late final Translations$enterpriseApp$zh_Hant enterpriseApp = Translations$enterpriseApp$zh_Hant.internal(_root);
 	@override late final Translations$enterpriseOa$zh_Hant enterpriseOa = Translations$enterpriseOa$zh_Hant.internal(_root);
 	@override late final Translations$error$zh_Hant error = Translations$error$zh_Hant.internal(_root);
@@ -2071,6 +2072,17 @@ class Translations$discovery$zh_Hant extends Translations$discovery$zh_CN {
 	@override String momentAtReminded({required Object name}) => '提醒了 ${name} 查看';
 	@override String momentAtRemindedMore({required Object name, required Object count}) => '提醒了 ${name} 等${count}人查看';
 	@override String momentAtCount({required Object count}) => '${count} 人查看';
+}
+
+// Path: enterpriseAnnouncements
+class Translations$enterpriseAnnouncements$zh_Hant extends Translations$enterpriseAnnouncements$zh_CN {
+	Translations$enterpriseAnnouncements$zh_Hant.internal(TranslationsZhHant root) : this._root = root, super.internal(root);
+
+	final TranslationsZhHant _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => '企業公告';
+	@override String get nextPage => '下一頁';
 }
 
 // Path: enterpriseApp
@@ -6091,6 +6103,8 @@ extension on TranslationsZhHant {
 			'discovery.momentAtReminded' => ({required Object name}) => '提醒了 ${name} 查看',
 			'discovery.momentAtRemindedMore' => ({required Object name, required Object count}) => '提醒了 ${name} 等${count}人查看',
 			'discovery.momentAtCount' => ({required Object count}) => '${count} 人查看',
+			'enterpriseAnnouncements.title' => '企業公告',
+			'enterpriseAnnouncements.nextPage' => '下一頁',
 			'enterpriseApp.title' => '企業應用',
 			'enterpriseApp.badgeAppDelegated' => '應用代發',
 			'enterpriseApp.badgeHumanDelegated' => '人員經應用',
@@ -6220,10 +6234,10 @@ extension on TranslationsZhHant {
 			'error.e2eeErrTimeout' => '加密超時，請檢查網路連線後重試',
 			'error.e2eeErrNetwork' => '網路錯誤，加密失敗，訊息未傳送',
 			'error.e2eeErrPolicyNotReady' => '端對端加密策略尚未就緒，請稍後重試',
-			'error.liveRoomTitleRequired' => '標題不能為空',
-			'group.enterSameGroup' => '與身邊的朋友進入同一個群組聊天',
 			_ => null,
 		} ?? switch (path) {
+			'error.liveRoomTitleRequired' => '標題不能為空',
+			'group.enterSameGroup' => '與身邊的朋友進入同一個群組聊天',
 			'group.enterTheGroup' => '進入該群組',
 			'group.groupAlias' => '我在本群組的暱稱',
 			'group.groupAlbum' => '群相簿',
@@ -6734,10 +6748,10 @@ extension on TranslationsZhHant {
 			'organization.invitations.emptyRecord' => '尚無邀請記錄',
 			'organization.invitations.orgLine' => ({required Object orgId}) => '企業 ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => '邀請 ${invitationId}',
-			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '目標 ${targetUserId} · ${subtitle}',
-			'organization.invitations.acceptNotice' => '點擊邀請即可直接接受（無需令牌）；\n接受成功後成員資格以伺服器為準。',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '目標 ${targetUserId} · ${subtitle}',
+			'organization.invitations.acceptNotice' => '點擊邀請即可直接接受（無需令牌）；\n接受成功後成員資格以伺服器為準。',
 			'organization.invitations.revokeAction' => '撤銷',
 			'organization.invitations.acceptAction' => '接受邀請',
 			'organization.invitations.rejectAction' => '拒絕',
@@ -7248,10 +7262,10 @@ extension on TranslationsZhHant {
 			'talkRecord.exportTitle' => '匯出文字',
 			'talkRecord.fieldTitleLabel' => '標題',
 			'talkRecord.fieldTitlePlaceholder' => '選填，方便日後查找',
-			'talkRecord.filterAll' => '全部',
-			'talkRecord.filterOwned' => '我建立',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterAll' => '全部',
+			'talkRecord.filterOwned' => '我建立',
 			'talkRecord.filterShared' => '共享給我',
 			'talkRecord.grantEditCandidateEmpty' => '沒有可授權的候選人',
 			'talkRecord.grantEditCandidateSearchHint' => '搜尋姓名或帳號',

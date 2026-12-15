@@ -53,6 +53,7 @@ class TranslationsArSa extends Translations with BaseTranslations<AppLocale, Tra
 	@override late final _Translations$contact$ar_SA contact = _Translations$contact$ar_SA._(_root);
 	@override late final _Translations$customerService$ar_SA customerService = _Translations$customerService$ar_SA._(_root);
 	@override late final _Translations$discovery$ar_SA discovery = _Translations$discovery$ar_SA._(_root);
+	@override late final _Translations$enterpriseAnnouncements$ar_SA enterpriseAnnouncements = _Translations$enterpriseAnnouncements$ar_SA._(_root);
 	@override late final _Translations$enterpriseApp$ar_SA enterpriseApp = _Translations$enterpriseApp$ar_SA._(_root);
 	@override late final _Translations$enterpriseOa$ar_SA enterpriseOa = _Translations$enterpriseOa$ar_SA._(_root);
 	@override late final _Translations$error$ar_SA error = _Translations$error$ar_SA._(_root);
@@ -2083,6 +2084,17 @@ class _Translations$discovery$ar_SA extends Translations$discovery$zh_CN {
 	@override String momentAtReminded({required Object name}) => 'نبّهت ${name}';
 	@override String momentAtRemindedMore({required Object name, required Object count}) => 'نبّهت ${name} و${count} آخرين';
 	@override String momentAtCount({required Object count}) => '${count} أشخاص';
+}
+
+// Path: enterpriseAnnouncements
+class _Translations$enterpriseAnnouncements$ar_SA extends Translations$enterpriseAnnouncements$zh_CN {
+	_Translations$enterpriseAnnouncements$ar_SA._(TranslationsArSa root) : this._root = root, super.internal(root);
+
+	final TranslationsArSa _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => 'إعلانات المؤسسة';
+	@override String get nextPage => 'الصفحة التالية';
 }
 
 // Path: enterpriseApp
@@ -6103,6 +6115,8 @@ extension on TranslationsArSa {
 			'discovery.momentAtReminded' => ({required Object name}) => 'نبّهت ${name}',
 			'discovery.momentAtRemindedMore' => ({required Object name, required Object count}) => 'نبّهت ${name} و${count} آخرين',
 			'discovery.momentAtCount' => ({required Object count}) => '${count} أشخاص',
+			'enterpriseAnnouncements.title' => 'إعلانات المؤسسة',
+			'enterpriseAnnouncements.nextPage' => 'الصفحة التالية',
 			'enterpriseApp.title' => 'تطبيق المؤسسة',
 			'enterpriseApp.badgeAppDelegated' => 'أرسله التطبيق',
 			'enterpriseApp.badgeHumanDelegated' => 'شخص عبر التطبيق',
@@ -6232,10 +6246,10 @@ extension on TranslationsArSa {
 			'error.e2eeErrTimeout' => 'انتهت مهلة التشفير، تحقق من الشبكة وأعد المحاولة',
 			'error.e2eeErrNetwork' => 'خطأ شبكة، فشل التشفير، لم تُرسل الرسالة',
 			'error.e2eeErrPolicyNotReady' => 'سياسة التشفير من الطرف إلى الطرف ليست جاهزة بعد، حاول مرة أخرى لاحقاً',
-			'error.liveRoomTitleRequired' => 'أدخل العنوان',
-			'group.enterSameGroup' => 'انضم إلى نفس المجموعة مع الأصدقاء من حولك',
 			_ => null,
 		} ?? switch (path) {
+			'error.liveRoomTitleRequired' => 'أدخل العنوان',
+			'group.enterSameGroup' => 'انضم إلى نفس المجموعة مع الأصدقاء من حولك',
 			'group.enterTheGroup' => 'الانضمام إلى هذه المجموعة',
 			'group.groupAlias' => 'لقبي في هذه المجموعة',
 			'group.groupAlbum' => 'ألبوم المجموعة',
@@ -6746,10 +6760,10 @@ extension on TranslationsArSa {
 			'organization.invitations.emptyRecord' => 'لا توجد سجلات دعوات',
 			'organization.invitations.orgLine' => ({required Object orgId}) => 'المنظمة ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'الدعوة ${invitationId}',
-			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'الهدف ${targetUserId} · ${subtitle}',
-			'organization.invitations.acceptNotice' => 'انقر على الدعوة لقبولها مباشرة — لا حاجة إلى رمز؛\nوبعد القبول يكون القرار في العضوية للخادم.',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'الهدف ${targetUserId} · ${subtitle}',
+			'organization.invitations.acceptNotice' => 'انقر على الدعوة لقبولها مباشرة — لا حاجة إلى رمز؛\nوبعد القبول يكون القرار في العضوية للخادم.',
 			'organization.invitations.revokeAction' => 'إلغاء',
 			'organization.invitations.acceptAction' => 'قبول الدعوة',
 			'organization.invitations.rejectAction' => 'رفض',
@@ -7260,10 +7274,10 @@ extension on TranslationsArSa {
 			'talkRecord.exportTitle' => 'تصدير النص',
 			'talkRecord.fieldTitleLabel' => 'العنوان',
 			'talkRecord.fieldTitlePlaceholder' => 'اختياري، لتسهيل الوصول لاحقًا',
-			'talkRecord.filterAll' => 'الكل',
-			'talkRecord.filterOwned' => 'أنشأتها',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterAll' => 'الكل',
+			'talkRecord.filterOwned' => 'أنشأتها',
 			'talkRecord.filterShared' => 'مُشاركة معي',
 			'talkRecord.grantEditCandidateEmpty' => 'لا يوجد مرشحون للتخويل',
 			'talkRecord.grantEditCandidateSearchHint' => 'ابحث بالاسم أو الحساب',

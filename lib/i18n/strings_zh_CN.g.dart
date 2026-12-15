@@ -55,6 +55,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
 	late final Translations$contact$zh_CN contact = Translations$contact$zh_CN.internal(_root);
 	late final Translations$customerService$zh_CN customerService = Translations$customerService$zh_CN.internal(_root);
 	late final Translations$discovery$zh_CN discovery = Translations$discovery$zh_CN.internal(_root);
+	late final Translations$enterpriseAnnouncements$zh_CN enterpriseAnnouncements = Translations$enterpriseAnnouncements$zh_CN.internal(_root);
 	late final Translations$enterpriseApp$zh_CN enterpriseApp = Translations$enterpriseApp$zh_CN.internal(_root);
 	late final Translations$enterpriseOa$zh_CN enterpriseOa = Translations$enterpriseOa$zh_CN.internal(_root);
 	late final Translations$error$zh_CN error = Translations$error$zh_CN.internal(_root);
@@ -5800,6 +5801,21 @@ class Translations$discovery$zh_CN {
 
 	/// zh-CN: '${count}人'
 	String momentAtCount({required Object count}) => '${count}人';
+}
+
+// Path: enterpriseAnnouncements
+class Translations$enterpriseAnnouncements$zh_CN {
+	Translations$enterpriseAnnouncements$zh_CN.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// zh-CN: '企业公告'
+	String get title => '企业公告';
+
+	/// zh-CN: '下一页'
+	String get nextPage => '下一页';
 }
 
 // Path: enterpriseApp
@@ -13202,6 +13218,8 @@ extension on Translations {
 			'discovery.momentAtReminded' => ({required Object name}) => '提醒了 ${name}',
 			'discovery.momentAtRemindedMore' => ({required Object name, required Object count}) => '提醒了 ${name} 等${count}人',
 			'discovery.momentAtCount' => ({required Object count}) => '${count}人',
+			'enterpriseAnnouncements.title' => '企业公告',
+			'enterpriseAnnouncements.nextPage' => '下一页',
 			'enterpriseApp.title' => '企业应用',
 			'enterpriseApp.badgeAppDelegated' => '应用代发',
 			'enterpriseApp.badgeHumanDelegated' => '人工经应用',
@@ -13331,10 +13349,10 @@ extension on Translations {
 			'error.e2eeErrTimeout' => '加密超时，请检查网络连接后重试',
 			'error.e2eeErrNetwork' => '网络错误，加密失败，消息未发送',
 			'error.e2eeErrPolicyNotReady' => '端到端加密策略尚未就绪，请稍后重试',
-			'error.liveRoomTitleRequired' => '标题不能为空',
-			'group.enterSameGroup' => '与身边的朋友进入同一个群聊',
 			_ => null,
 		} ?? switch (path) {
+			'error.liveRoomTitleRequired' => '标题不能为空',
+			'group.enterSameGroup' => '与身边的朋友进入同一个群聊',
 			'group.enterTheGroup' => '进入该群',
 			'group.groupAlias' => '我在本群的昵称',
 			'group.groupAlbum' => '群相册',
@@ -13845,10 +13863,10 @@ extension on Translations {
 			'organization.invitations.emptyRecord' => '暂无邀请记录',
 			'organization.invitations.orgLine' => ({required Object orgId}) => '企业 ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => '邀请 ${invitationId}',
-			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '目标 ${targetUserId} · ${subtitle}',
-			'organization.invitations.acceptNotice' => '点击邀请即可直接接受（无需口令）；\n接受成功后成员资格以服务端为准。',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '目标 ${targetUserId} · ${subtitle}',
+			'organization.invitations.acceptNotice' => '点击邀请即可直接接受（无需口令）；\n接受成功后成员资格以服务端为准。',
 			'organization.invitations.revokeAction' => '撤销',
 			'organization.invitations.acceptAction' => '接受邀请',
 			'organization.invitations.rejectAction' => '拒绝',
@@ -14359,10 +14377,10 @@ extension on Translations {
 			'talkRecord.shareMyPermissionReadonly' => '你可以查看与回听本记录；分享权限由创建者管理。',
 			'talkRecord.shareVisibilityOfRecord' => ({required Object visibility}) => '当前记录可见范围：${visibility}',
 			'talkRecord.shareEditorCannotManageAcl' => '编辑者不能管理分享权限或删除记录；如需调整，请联系创建者。',
-			'talkRecord.shareSaveFeedback' => '权限已保存',
-			'talkRecord.shareConflictHint' => '授权已被他人更新，请刷新后重试。',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.shareSaveFeedback' => '权限已保存',
+			'talkRecord.shareConflictHint' => '授权已被他人更新，请刷新后重试。',
 			'talkRecord.shareSendCard' => '发送卡片',
 			'talkRecord.shareCardSending' => '处理中…',
 			'talkRecord.shareSendCardHint' => '生成面聊记录卡片发送给同事；对方打开时按其权限查看。',
