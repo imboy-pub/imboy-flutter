@@ -88,11 +88,11 @@ FLYER_VENDOR_DIRS = (
 # wechat_picker_library 是 picker 的类型基座（ThemeData 扩展、PickerPageRoute
 # 等），必须与 picker 同源同迁，且版本解算要求它与 git 依赖同源。
 UI_VENDOR_HOSTED = {
-    "emoji_picker_flutter": "^4.5.4",
+    "emoji_picker_flutter": "^5.0.0",
     "extended_image": "^10.1.0",
     "flutter_easyloading": "^4.0.2",
     "flutter_markdown_plus": "^1.0.12",
-    "flutter_rating_bar": "^4.0.1",
+    "flutter_rating_bar": "^5.0.0",
     "flutter_slidable": "^5.2.0",
     "highlight_text": "^1.8.0",
     "intl_phone_number_input": "^0.7.5",
