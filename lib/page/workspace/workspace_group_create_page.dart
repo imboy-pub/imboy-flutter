@@ -354,7 +354,7 @@ class _WorkspaceGroupCreatePageState
         AppLoading.dismiss();
         if (mounted && _isCurrent(generation) && route?.isCurrent == true) {
           AppLoading.showToast(t.group.groupCreated);
-          Navigator.of(context).pop();
+          Navigator.of(context).pop(receipt.createdId);
         }
         return;
       }
@@ -373,7 +373,7 @@ class _WorkspaceGroupCreatePageState
             AppLoading.showError(r.error ?? t.common.tipFailed);
           } else {
             AppLoading.showToast(t.group.groupCreated);
-            Navigator.of(context).pop();
+            Navigator.of(context).pop(r.gid);
           }
         }
         return;

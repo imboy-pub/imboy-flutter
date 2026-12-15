@@ -75,6 +75,7 @@ Future<CreationFlowOutcome> runCreationReceiptFlow({
   required String operation,
   required String scopeId,
   required bool capabilityEnabled,
+  bool queryExistingIntentFirst = false,
   required Map<String, dynamic>? newPayload,
   required String? Function(Map<String, dynamic> payload) extractCreatedId,
   void Function()? guard,
@@ -140,7 +141,8 @@ Future<CreationFlowOutcome> runCreationReceiptFlow({
     final result = await dispatch(
       requestId: requestId,
       storedPayload: storedPayload,
-      recoverOnly: dispatch_.recoverOnly,
+      recoverOnly:
+          dispatch_.recoverOnly || (queryExistingIntentFirst && intent != null),
     );
     guard?.call();
 
