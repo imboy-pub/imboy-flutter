@@ -284,9 +284,10 @@ class _WorkspaceGroupCreatePageState
       }
     } on GroupMemberApiException catch (failure) {
       if (!_isCurrent(generation) || route?.isCurrent != true) return;
-      AppLoading.showError(
-        failure.message.isEmpty ? t.common.tipFailed : failure.message,
-      );
+      final message = failure.rejectedMembers.isNotEmpty
+          ? t.enterpriseApp.error409Hint
+          : failure.message;
+      AppLoading.showError(message.isEmpty ? t.common.tipFailed : message);
       setState(() {
         _selected.removeAll(failure.rejectedMembers.keys);
         _eligibility.removeWhere(
@@ -354,14 +355,19 @@ class _WorkspaceGroupCreatePageState
         AppLoading.dismiss();
         if (mounted && _isCurrent(generation) && route?.isCurrent == true) {
           AppLoading.showToast(t.group.groupCreated);
-          Navigator.of(context).pop(receipt.createdId);
+          final group = receipt.payload['group'];
+          final confirmedTitle = group is Map ? group['title'] : null;
+          Navigator.of(context).pop((
+            id: receipt.createdId,
+            title: confirmedTitle is String ? confirmedTitle : '',
+          ));
         }
         return;
       }
       if (receipt.failure == CreationFlowFailure.capabilityMissing &&
           !receipt.pendingIntentBlocked) {
         // 能力未启用且无未知意图：键less workspace 建群回退（成员集语义
-        // 不变；初始名是合同增量，回退路径不带）。
+        // 不变）。
         final r = await GroupApi().createWorkspaceGroup(
           workspaceId: workspaceId,
           memberUserIds: memberUserIds,
@@ -373,7 +379,7 @@ class _WorkspaceGroupCreatePageState
             AppLoading.showError(r.error ?? t.common.tipFailed);
           } else {
             AppLoading.showToast(t.group.groupCreated);
-            Navigator.of(context).pop(r.gid);
+            Navigator.of(context).pop((id: r.gid, title: title));
           }
         }
         return;
