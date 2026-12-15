@@ -284,9 +284,10 @@ class _WorkspaceGroupCreatePageState
       }
     } on GroupMemberApiException catch (failure) {
       if (!_isCurrent(generation) || route?.isCurrent != true) return;
-      AppLoading.showError(
-        failure.message.isEmpty ? t.common.tipFailed : failure.message,
-      );
+      final message = failure.rejectedMembers.isNotEmpty
+          ? t.enterpriseApp.error409Hint
+          : failure.message;
+      AppLoading.showError(message.isEmpty ? t.common.tipFailed : message);
       setState(() {
         _selected.removeAll(failure.rejectedMembers.keys);
         _eligibility.removeWhere(
