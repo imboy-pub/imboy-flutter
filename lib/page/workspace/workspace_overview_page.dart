@@ -25,6 +25,7 @@ import 'package:imboy/page/workspace/workspace_view_widgets.dart';
 import 'package:imboy/page/workspace/workspace_projects_page.dart';
 import 'package:imboy/page/workspace/workspace_groups_page.dart';
 import 'package:imboy/page/workspace/workspace_channels_page.dart';
+import 'package:imboy/page/workspace_shell/single_workspace_display.dart';
 import 'package:imboy/page/workspace_shell/workspace_shell_provider.dart';
 import 'package:imboy/theme/default/app_colors.dart';
 import 'package:imboy/theme/default/app_spacing.dart';
@@ -82,8 +83,10 @@ class _OverviewBody extends ConsumerWidget {
     return ListView(
       padding: AppSpacing.allRegular,
       children: [
-        // 当前工作区卡片（T1：切换器退出顶栏后的概览页兜底入口）
-        if (ws != null) _WorkspaceSwitchCard(ws: ws),
+        // 当前工作区卡片（T1：切换器退出顶栏后的概览页兜底入口）。
+        // T28：单工作区确认时隐藏（未确认/失败一律保留，保守退路）。
+        if (ws != null && !ref.watch(singleWorkspaceDisplayProvider).isActive)
+          _WorkspaceSwitchCard(ws: ws),
         AppSpacing.verticalSmall,
         WorkspaceSectionCard(
           title: t.workspace.overviewResources,

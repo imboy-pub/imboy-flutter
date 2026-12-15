@@ -330,19 +330,30 @@ class DepartmentMember {
 /// Org 默认 Workspace 指针（C05：默认 workspace 是「指向事实」而非
 /// 授权）。defaultWorkspaceId 为空串 = 服务端出站 null（未设置）；
 /// 该事实**不构成**任何 workspace membership（两者独立，负例有测试）。
+///
+/// T28（G4 单工作区展示）：`singleActiveWorkspace` 承载服务端可选布尔
+/// `single_active_workspace`——true 表示该组织当前恰有一个 active 工作区
+/// 且默认关系指向它。除 `true` 外的一切（false/缺失/null/非布尔）都是
+/// 「未确认」，消费方（single_workspace_display.dart）不得据此隐藏入口。
 class DefaultWorkspaceRef {
   final EntityId organizationId;
   final EntityId defaultWorkspaceId;
 
+  /// 服务端可选确认：该组织当前恰有一个 active 工作区（缺省 = null = 未确认）。
+  final bool? singleActiveWorkspace;
+
   const DefaultWorkspaceRef({
     required this.organizationId,
     this.defaultWorkspaceId = '',
+    this.singleActiveWorkspace,
   });
 
   factory DefaultWorkspaceRef.fromJson(Map<String, dynamic> json) {
+    final raw = json['single_active_workspace'];
     return DefaultWorkspaceRef(
       organizationId: entityIdOf(json['organization_id']),
       defaultWorkspaceId: entityIdOf(json['default_workspace_id']),
+      singleActiveWorkspace: raw is bool ? raw : null,
     );
   }
 

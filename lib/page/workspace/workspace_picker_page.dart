@@ -19,6 +19,7 @@ import 'package:imboy/component/helper/func.dart' show avatarImageProvider;
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/store/model/workspace_model.dart';
 import 'package:imboy/page/workspace/workspace_view_widgets.dart';
+import 'package:imboy/page/workspace_shell/single_workspace_display.dart';
 import 'package:imboy/page/workspace_shell/workspace_shell_provider.dart';
 import 'package:imboy/modules/organization/infrastructure/current_organization_store.dart';
 import 'package:imboy/modules/organization/presentation/organization_routes.dart';
@@ -48,68 +49,74 @@ class WorkspacePickerPage extends ConsumerWidget {
     final visible = org == null
         ? shell.workspaces
         : shell.workspaces.where((ws) => ws.belongsToOrg(org.id)).toList();
-    return Scaffold(
-      appBar: AppBar(title: Text(t.workspace.pickerTitle)),
-      // GZAPP-04：顶部企业行常驻（企业切换入口，§5.1「切换企业」语义）。
-      body: Column(
-        children: [
-          const _OrgContextTile(),
-          Expanded(
-            child: shell.isLoading && !shell.hasWorkspace
-                ? const WorkspaceLoadingView()
-                : shell.error != null && !shell.hasWorkspace
-                ? WorkspaceErrorView(
-                    message: shell.error!,
-                    onRetry: () =>
-                        ref.read(workspaceShellProvider.notifier).loadMine(),
-                  )
-                : visible.isEmpty
-                ? WorkspaceEmptyView(
-                    icon: CupertinoIcons.rectangle_stack,
-                    title: t.workspace.pickerEmptyTitle,
-                    subtitle: t.workspace.pickerEmptySubtitle,
-                    actions: [
-                      FilledButton.tonalIcon(
-                        key: const ValueKey(
-                          'workspace-picker-empty-create-entry',
+    // T28：单工作区确认时本页是「多工作区概念」页面，深链/误入一律由
+    // Gate 送回工作台（未确认时原样保留，见 single_workspace_display.dart）。
+    return SingleWorkspaceRedirectGate(
+      child: Scaffold(
+        appBar: AppBar(title: Text(t.workspace.pickerTitle)),
+        // GZAPP-04：顶部企业行常驻（企业切换入口，§5.1「切换企业」语义）。
+        body: Column(
+          children: [
+            const _OrgContextTile(),
+            Expanded(
+              child: shell.isLoading && !shell.hasWorkspace
+                  ? const WorkspaceLoadingView()
+                  : shell.error != null && !shell.hasWorkspace
+                  ? WorkspaceErrorView(
+                      message: shell.error!,
+                      onRetry: () =>
+                          ref.read(workspaceShellProvider.notifier).loadMine(),
+                    )
+                  : visible.isEmpty
+                  ? WorkspaceEmptyView(
+                      icon: CupertinoIcons.rectangle_stack,
+                      title: t.workspace.pickerEmptyTitle,
+                      subtitle: t.workspace.pickerEmptySubtitle,
+                      actions: [
+                        FilledButton.tonalIcon(
+                          key: const ValueKey(
+                            'workspace-picker-empty-create-entry',
+                          ),
+                          onPressed: () => context.push('/workspace/create'),
+                          icon: const Icon(CupertinoIcons.add),
+                          label: Text(t.workspace.createEntry),
                         ),
-                        onPressed: () => context.push('/workspace/create'),
-                        icon: const Icon(CupertinoIcons.add),
-                        label: Text(t.workspace.createEntry),
-                      ),
-                      // 「加入企业」入口不在本页：顶部企业行「切换企业」
-                      // → 企业选择器常驻承接（§5.1 单一入口）。
-                    ],
-                  )
-                : ListView.separated(
-                    padding: AppSpacing.allRegular,
-                    // 列表项 + 底部常驻「创建工作区」入口 footer。
-                    itemCount: visible.length + 1,
-                    separatorBuilder: (_, _) => AppSpacing.verticalSmall,
-                    itemBuilder: (context, index) {
-                      if (index == visible.length) {
-                        return _PickerActionTile(
-                          key: const ValueKey('workspace-picker-create-entry'),
-                          icon: CupertinoIcons.add,
-                          label: t.workspace.createEntry,
-                          onTap: () => context.push('/workspace/create'),
+                        // 「加入企业」入口不在本页：顶部企业行「切换企业」
+                        // → 企业选择器常驻承接（§5.1 单一入口）。
+                      ],
+                    )
+                  : ListView.separated(
+                      padding: AppSpacing.allRegular,
+                      // 列表项 + 底部常驻「创建工作区」入口 footer。
+                      itemCount: visible.length + 1,
+                      separatorBuilder: (_, _) => AppSpacing.verticalSmall,
+                      itemBuilder: (context, index) {
+                        if (index == visible.length) {
+                          return _PickerActionTile(
+                            key: const ValueKey(
+                              'workspace-picker-create-entry',
+                            ),
+                            icon: CupertinoIcons.add,
+                            label: t.workspace.createEntry,
+                            onTap: () => context.push('/workspace/create'),
+                          );
+                        }
+                        final ws = visible[index];
+                        return _WorkspaceTile(
+                          ws: ws,
+                          selected: ws.id == shell.currentWorkspaceId,
+                          onTap: () {
+                            ref
+                                .read(workspaceShellProvider.notifier)
+                                .selectWorkspace(ws.id);
+                            Navigator.of(context).pop();
+                          },
                         );
-                      }
-                      final ws = visible[index];
-                      return _WorkspaceTile(
-                        ws: ws,
-                        selected: ws.id == shell.currentWorkspaceId,
-                        onTap: () {
-                          ref
-                              .read(workspaceShellProvider.notifier)
-                              .selectWorkspace(ws.id);
-                          Navigator.of(context).pop();
-                        },
-                      );
-                    },
-                  ),
-          ),
-        ],
+                      },
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }

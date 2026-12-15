@@ -37,6 +37,7 @@ import 'package:imboy/page/chat_shell/experience_provider.dart';
 import 'package:imboy/page/workspace/workspace_data_providers.dart';
 import 'package:imboy/page/workspace/workspace_view_widgets.dart'
     show WorkspaceRoleBadge;
+import 'package:imboy/page/workspace_shell/single_workspace_display.dart';
 import 'package:imboy/page/workspace_shell/workspace_shell_provider.dart';
 import 'package:imboy/store/model/workspace_model.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
@@ -198,6 +199,9 @@ class _WorkspaceAccountSheet extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
     final current = shell.current;
     final myRole = _myRole(ref, current?.id ?? '', user?.uid ?? '');
+    // T28：单工作区确认时隐藏工作区切换列表与创建入口（未确认/加载/
+    // 失败一律保留，保守退路；见 single_workspace_display.dart）。
+    final singleWorkspace = ref.watch(singleWorkspaceDisplayProvider).isActive;
 
     return SafeArea(
       top: false,
@@ -214,19 +218,24 @@ class _WorkspaceAccountSheet extends ConsumerWidget {
               avatar: user?.avatar ?? '',
               role: myRole,
             ),
-            AppSpacing.verticalSmall,
-            // 工作区列表：当前项高亮，点击即切换（按当前企业收敛，见 _scopedWorkspaces）
-            _WorkspaceList(
-              workspaces: _scopedWorkspaces(
-                shell.workspaces,
-                currentOrgOrNull(),
+            // 工作区列表：当前项高亮，点击即切换（按当前企业收敛，见
+            // _scopedWorkspaces）；单工作区确认时整块隐藏（T28）。
+            if (!singleWorkspace) ...[
+              AppSpacing.verticalSmall,
+              _WorkspaceList(
+                workspaces: _scopedWorkspaces(
+                  shell.workspaces,
+                  currentOrgOrNull(),
+                ),
+                currentId: shell.currentWorkspaceId,
+                onSelect: (wsId) {
+                  Navigator.pop(context);
+                  ref
+                      .read(workspaceShellProvider.notifier)
+                      .selectWorkspace(wsId);
+                },
               ),
-              currentId: shell.currentWorkspaceId,
-              onSelect: (wsId) {
-                Navigator.pop(context);
-                ref.read(workspaceShellProvider.notifier).selectWorkspace(wsId);
-              },
-            ),
+            ],
             AppSpacing.verticalSmall,
             _OrganizationEntries(
               org: currentOrgOrNull(),
@@ -249,13 +258,15 @@ class _WorkspaceAccountSheet extends ConsumerWidget {
             ),
             const Divider(height: AppSpacing.xLarge),
             // 创建/加入工作区双入口（T1.1：断头入口收编进账户 Sheet，
-            // 单工作区用户也能从这里发起创建或加入）
-            _SheetActionTile(
-              key: const ValueKey('workspace-account-sheet-create-entry'),
-              icon: CupertinoIcons.rectangle_stack_badge_plus,
-              label: t.workspace.createEntry,
-              onTap: () => _popAndPush(context, '/workspace/create'),
-            ),
+            // 单工作区用户也能从这里发起创建或加入）；T28 单工作区确认
+            // 时创建入口隐藏（加入企业入口保留，属企业级动作）。
+            if (!singleWorkspace)
+              _SheetActionTile(
+                key: const ValueKey('workspace-account-sheet-create-entry'),
+                icon: CupertinoIcons.rectangle_stack_badge_plus,
+                label: t.workspace.createEntry,
+                onTap: () => _popAndPush(context, '/workspace/create'),
+              ),
             // 计划 §5.1：「加入工作区」改为真正的「加入企业」——文案与行为
             // 同时换（禁止只替换文案后仍走工作区码）；落到企业邀请码加入动作。
             _SheetActionTile(

@@ -25,6 +25,7 @@ import 'package:imboy/page/workspace/workspace_view_widgets.dart';
 import 'package:imboy/page/workspace/workspace_group_agenda_views.dart';
 import 'package:imboy/page/mine/mine/mine_page.dart';
 import 'package:imboy/page/mine/mine/mine_shortcut.dart';
+import 'package:imboy/page/workspace_shell/single_workspace_display.dart';
 import 'package:imboy/page/workspace_shell/space_switcher_button.dart';
 import 'package:imboy/page/workspace_shell/workspace_message_filter.dart';
 import 'package:imboy/page/workspace_shell/workspace_message_toolbar.dart';
@@ -129,14 +130,19 @@ class _EnterpriseShellPageState extends ConsumerState<EnterpriseShellPage> {
     final labels = destinations.map(_label).toList();
     // spec D1：顶栏上下文「企业名 · 工作区名」两级，所有 tab 稳定可见；
     // 真源为 org detail provider + currentWorkspaceProvider，缺失段自然省略。
+    // T28（G4）：服务端确认单工作区时顶栏只显示企业名（隐藏工作区段；
+    // 未确认/加载/失败一律保持两级，见 single_workspace_display.dart）。
     final orgName =
         ref.watch(_mineOrganizationProvider(_scope)).asData?.value.name ?? '';
     final wsName = ref.watch(currentWorkspaceProvider)?.name ?? '';
-    final contextSubtitle = [
-      if (orgName.isNotEmpty) orgName,
-      if (wsName.isNotEmpty)
-        t.organization.experienceUi.workspaceContext(name: wsName),
-    ].join(' · ');
+    final singleWorkspace = ref.watch(singleWorkspaceDisplayProvider).isActive;
+    final contextSubtitle = singleWorkspace
+        ? orgName
+        : [
+            if (orgName.isNotEmpty) orgName,
+            if (wsName.isNotEmpty)
+              t.organization.experienceUi.workspaceContext(name: wsName),
+          ].join(' · ');
     final icons = destinations.map(_icon).toList();
     // 工作台始终可见，应用入口仍按实时授权配置显示。
     final index = destinations.contains(_selected)
@@ -163,22 +169,25 @@ class _EnterpriseShellPageState extends ConsumerState<EnterpriseShellPage> {
       spaceName: orgName,
       inRail: useRail,
     );
-    return _frame(
-      destinations,
-      labels,
-      icons,
-      index,
-      useRail,
-      select,
-      spaceSwitcher,
-      _content(
+    // T28：单工作区确认的前台恢复重验观察者（展示层，不触碰切换流程）。
+    return SingleWorkspaceLifecycleObserver(
+      child: _frame(
         destinations,
-        configs,
-        entries,
+        labels,
+        icons,
         index,
-        labels[index],
-        contextSubtitle,
-        useRail ? null : spaceSwitcher,
+        useRail,
+        select,
+        spaceSwitcher,
+        _content(
+          destinations,
+          configs,
+          entries,
+          index,
+          labels[index],
+          contextSubtitle,
+          useRail ? null : spaceSwitcher,
+        ),
       ),
     );
   }
