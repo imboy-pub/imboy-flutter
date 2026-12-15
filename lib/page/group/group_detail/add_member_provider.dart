@@ -176,16 +176,22 @@ class AddMemberNotifier extends _$AddMemberNotifier {
 /// 添加群成员服务
 class AddMemberService {
   Future<bool> joinGroup(String groupId, List<String> memberUserIds) async {
-    final provider = GroupMemberApi();
-    // join 失败改为抛 GroupMemberApiException（批次152）；此处保持既有
-    // 「失败返回 false」语义
-    Map<String, dynamic>? payload;
     try {
-      payload = await provider.join(gid: groupId, memberUserIds: memberUserIds);
+      return await inviteGroupMembers(groupId, memberUserIds);
     } on GroupMemberApiException {
       return false;
     }
+  }
 
+  /// 企业邀请需要逐人失败原因；成功后沿用群成员本地写回。
+  Future<bool> inviteGroupMembers(
+    String groupId,
+    List<String> memberUserIds,
+  ) async {
+    final payload = await GroupMemberApi().join(
+      gid: groupId,
+      memberUserIds: memberUserIds,
+    );
     if (payload != null) {
       final gRepo = GroupRepo();
       final g = await gRepo.findById(groupId);

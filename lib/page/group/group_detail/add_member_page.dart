@@ -13,6 +13,11 @@ import 'package:imboy/component/ui/avatar.dart';
 import 'package:imboy/component/ui/common_bar.dart';
 import 'package:imboy/component/ui/nodata_view.dart';
 import 'package:imboy/store/model/contact_model.dart';
+import 'package:imboy/store/api/group_api.dart';
+import 'package:imboy/store/model/channel_decimal_id.dart';
+import 'package:imboy/store/repository/user_repo_provider.dart';
+import 'package:imboy/page/workspace/workspace_group_create_page.dart';
+import 'package:imboy/page/workspace/workspace_view_widgets.dart';
 import 'package:imboy/store/model/group_member_model.dart';
 import 'package:imboy/store/repository/contact_repo_sqlite.dart';
 import 'package:imboy/store/repository/group_member_repo_sqlite.dart';
@@ -24,17 +29,76 @@ import 'package:imboy/theme/default/font_types.dart';
 
 import 'add_member_provider.dart';
 
+final addMemberGroupApiProvider = Provider<GroupApi>((ref) => GroupApi());
+
+/// null 表示个人群，工作区群返回服务端绑定的工作区 ID。
+final _addMemberWorkspaceProvider = FutureProvider.autoDispose
+    .family<String?, String>((ref, groupId) async {
+      final actor = ref.watch(currentUserProvider.select((user) => user?.uid));
+      if (actor == null || actor.isEmpty) {
+        throw StateError('Group session missing');
+      }
+      final group = await ref
+          .watch(addMemberGroupApiProvider)
+          .detail(gid: groupId, strict: true, syncEncryptionMode: false);
+      if (channelDecimalId(group['id']) != groupId) {
+        throw StateError('Group scope could not be verified');
+      }
+      if (group['scope'] == 'personal') return null;
+      final workspaceId = channelDecimalId(group['workspace_id']);
+      if (group['scope'] != 'workspace' || workspaceId == null) {
+        throw StateError('Group scope could not be verified');
+      }
+      return workspaceId;
+    });
+
 /// 添加群成员页面
-class AddMemberPage extends ConsumerStatefulWidget {
+class AddMemberPage extends ConsumerWidget {
   final String groupId;
 
   const AddMemberPage({super.key, required this.groupId});
 
   @override
-  ConsumerState<AddMemberPage> createState() => AddMemberPageState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final workspace = ref.watch(_addMemberWorkspaceProvider(groupId));
+    return workspace.when(
+      skipLoadingOnRefresh: false,
+      loading: () => Scaffold(
+        appBar: AppBar(title: Text(t.common.selectContacts)),
+        body: const WorkspaceLoadingView(),
+      ),
+      error: (error, _) => Scaffold(
+        appBar: AppBar(title: Text(t.common.selectContacts)),
+        body: WorkspaceErrorView(
+          message: workspaceErrorMessage(error),
+          onRetry: () => ref.invalidate(_addMemberWorkspaceProvider(groupId)),
+        ),
+      ),
+      data: (workspaceId) => workspaceId == null
+          ? _PersonalAddMemberPage(key: ValueKey(groupId), groupId: groupId)
+          : WorkspaceGroupCreatePage(
+              key: ValueKey((workspaceId, groupId)),
+              workspaceId: workspaceId,
+              inviteGroupId: groupId,
+              inviteMembers: (uids) =>
+                  AddMemberService().inviteGroupMembers(groupId, uids),
+            ),
+    );
+  }
 }
 
-class AddMemberPageState extends ConsumerState<AddMemberPage> {
+class _PersonalAddMemberPage extends ConsumerStatefulWidget {
+  const _PersonalAddMemberPage({super.key, required this.groupId});
+
+  final String groupId;
+
+  @override
+  ConsumerState<_PersonalAddMemberPage> createState() =>
+      _PersonalAddMemberPageState();
+}
+
+class _PersonalAddMemberPageState
+    extends ConsumerState<_PersonalAddMemberPage> {
   @override
   void initState() {
     super.initState();
