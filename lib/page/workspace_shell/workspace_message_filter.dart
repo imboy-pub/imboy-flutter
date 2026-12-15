@@ -25,16 +25,18 @@ enum WorkspaceMessageFilter {
   bool get appliesToConversations => this != channel;
 }
 
-/// 筛选下拉当前真实可用的档位：全部/未读/群聊/频道。
+/// 筛选下拉当前真实可用的档位：全部/未读/单聊/群聊/频道。
 ///
-/// mentions / dm / internal / external / flagged 选中只会落空态（快照无
-/// 字段支撑），属「功能开发中」——广州第一期交付前不展示入口。
-// TODO 广州第一期交付后实现：服务端补齐 mention/单聊/内外部/标记字段后，
+/// 单聊（dm）仅展示企业组织单聊（按 organizationId 拉取、独立于工作区），
+/// 不含群聊 / 个人 C2C。mentions / internal / external / flagged 选中只会
+/// 落空态（快照无字段支撑），属「功能开发中」——广州第一期交付前不展示入口。
+// TODO 广州第一期交付后实现：服务端补齐 mention/内外部/标记字段后，
 // 把对应枚举值追加回本列表，并点亮
 // workspace_conversations_page 的 `_visibleRows` 对应分支。
 const List<WorkspaceMessageFilter> kVisibleWorkspaceMessageFilters = [
   WorkspaceMessageFilter.all,
   WorkspaceMessageFilter.unread,
+  WorkspaceMessageFilter.dm,
   WorkspaceMessageFilter.group,
   WorkspaceMessageFilter.channel,
 ];
