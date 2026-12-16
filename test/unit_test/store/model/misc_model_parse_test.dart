@@ -236,7 +236,7 @@ void main() {
         'created_at': 1767225600,
       });
 
-      expect(model.feedbackId, 9);
+      expect(model.feedbackId, '9');
       expect(model.appVsn, '71');
       expect(model.type, '100');
       expect(model.rating, '1.0');
