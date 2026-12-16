@@ -528,6 +528,7 @@ class ChatNetworkService {
     }
 
     final obj = getMsgFromTMsg(type, conversationUk3, message);
+    final organizationDirect = parseOrganizationDirectUk3(conversationUk3);
     final required = await _shouldEncryptOutbound(
       chatType: type,
       toId: obj.toId.toString(),
@@ -567,6 +568,10 @@ class ChatNetworkService {
               action: '',
               messageId: obj.id,
               messageType: obj.msgType ?? '',
+              conversationKind: organizationDirect == null
+                  ? null
+                  : kOrganizationDirectKind,
+              conversationId: organizationDirect?.conversationId,
             )
           : jsonDecode(cached['payload'] as String) as Map<String, dynamic>,
     );
@@ -605,6 +610,14 @@ class ChatNetworkService {
         ? (metadata['devices'] as Map).values
         : [metadata];
     if (envelopes.isEmpty) throw StateError('outbox envelope missing');
+    final organizationDirect = parseOrganizationDirectUk3(
+      message.conversationUk3,
+    );
+    final scopedConversation = organizationDirect == null
+        ? null
+        : organizationDirectCryptoConversationId(
+            organizationDirect.conversationId,
+          );
     for (final envelope in envelopes) {
       final result = ProtectedFrameV3.verifyOuterEnvelope({
         'meta_version': 3,
@@ -617,7 +630,9 @@ class ChatNetworkService {
           header['sender_uid'] != uid ||
           header['sender_did'] != deviceId ||
           header['destination'] != message.toId.toString() ||
-          header['message_type'] != message.msgType) {
+          header['message_type'] != message.msgType ||
+          (scopedConversation != null &&
+              header['conversation_id'] != scopedConversation)) {
         throw const E2eeSecurityException('outbox_context_mismatch');
       }
     }
