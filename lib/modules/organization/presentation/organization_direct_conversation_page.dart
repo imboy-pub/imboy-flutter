@@ -7,6 +7,9 @@ library;
 
 import 'dart:async';
 
+import 'package:imboy/modules/enterprise_announcements/announcement_native_reminders.dart';
+import 'package:imboy/service/auth_session_scope.dart';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_chat_core/flutter_chat_core.dart' show Message;
@@ -194,11 +197,24 @@ class _OrganizationDirectConversationPageState
         if (!mounted) return;
         final end = (start + 64).clamp(0, pending.length).toInt();
         final batch = pending.sublist(start, end);
+        final session = authSessionReader.current;
         final result = await api.markRead(
           widget.organizationId,
           widget.conversationId,
           batch,
         );
+        if (!mounted) return;
+        if (result.organizationId == widget.organizationId &&
+            result.conversationId == widget.conversationId &&
+            session.uid == uid &&
+            authSessionReader.isCurrent(session)) {
+          await AnnouncementNativeReminders.instance.clearDirectRead(
+            uid,
+            result.organizationId,
+            result.conversationId,
+            result.msgIds.where(batch.contains),
+          );
+        }
         _markedReadIds.addAll(result.msgIds.isEmpty ? batch : result.msgIds);
       }
       _readRetryPolicy.reset();

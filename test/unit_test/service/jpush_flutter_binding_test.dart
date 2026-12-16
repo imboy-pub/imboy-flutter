@@ -253,6 +253,21 @@ void main() {
         'peer_id': '42',
         'cn.jpush.android.NOTIFICATION_ID': 12,
       });
+      const direct = {
+        'notify_type': 'organization_direct',
+        'read_key':
+            '1e7dd42e6975ce62c9a47f2565435b7b51956284f102bdfab486e2b64ce0f783',
+      };
+      await plugin.onReceiveNotification!({
+        'extras': {
+          'cn.jpush.android.NOTIFICATION_ID': 44,
+          'cn.jpush.android.EXTRA': direct,
+        },
+      });
+      verify(() => reminders.forget(37)).called(1);
+      verify(() => reminders.forget(12)).called(1);
+      verify(() => reminders.forget(44)).called(1);
+      verify(() => reminders.rememberDirect(44, direct)).called(1);
       final recorded =
           verify(() => reminders.remember(37, captureAny())).captured.single
               as NotificationAnnouncementRoute;

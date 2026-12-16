@@ -28,6 +28,39 @@ const _second = NotificationAnnouncementRoute(
 
 void main() {
   test(
+    'direct reads match the recipient, organization, conversation and message',
+    () async {
+      final sessions = _Sessions()
+        ..current = (uid: '202', generation: 1, transitioning: false);
+      addTearDown(sessions.dispose);
+      final cleared = <int>[];
+      final store = AnnouncementNativeReminders(
+        sessions,
+        () => true,
+        (id) async => cleared.add(id),
+      );
+      const payload = {
+        'notify_type': 'organization_direct',
+        'read_key':
+            '1e7dd42e6975ce62c9a47f2565435b7b51956284f102bdfab486e2b64ce0f783',
+      };
+      store.remember(10, _first);
+      store.rememberDirect(11, payload);
+      store.rememberDirect(12, {...payload, 'read_key': 'invalid'});
+      await store.clearDirectRead('8', '9001', '424242', ['org-push-1']);
+      await store.clearDirectRead('202', '55', '424242', ['org-push-1']);
+      await store.clearDirectRead('202', '9001', '87', ['org-push-1']);
+      await store.clearDirectRead('202', '9001', '424242', ['x-90']);
+      expect(cleared, isEmpty);
+      await store.clearDirectRead('202', '9001', '424242', ['org-push-1']);
+      await store.clearDirectRead('202', '9001', '424242', ['org-push-1']);
+      expect(cleared, [11]);
+      await store.clearRead('202', _first);
+      expect(cleared, [11, 10]);
+    },
+  );
+
+  test(
     'read clears only matching native IDs and replay clears nothing twice',
     () async {
       final sessions = _Sessions();

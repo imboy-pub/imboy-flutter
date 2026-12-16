@@ -159,8 +159,9 @@ Map<String, dynamic> extractJPushRoutingPayload(Map<dynamic, dynamic> event) {
         (entry) => MapEntry(entry.key.toString(), entry.value),
       ),
     );
-    if (resolveNotificationType(routing) ==
-        NotificationType.organizationAnnouncement) {
+    if (routing['notify_type'] == 'organization_direct' ||
+        resolveNotificationType(routing) ==
+            NotificationType.organizationAnnouncement) {
       return routing;
     }
   }
@@ -286,12 +287,17 @@ class JPushSdkWiring {
         onReceiveNotification: (event) async {
           if (_activeGrant == grant && _readConsent() == grant) {
             final payload = extractJPushRoutingPayload(event);
-            if (resolveNotificationType(payload) ==
-                NotificationType.organizationAnnouncement) {
-              final route = parseNotificationPayload(payload);
-              final id = _announcementNotificationId(event);
-              if (route is NotificationAnnouncementRoute && id != null) {
-                _nativeReminders?.remember(id, route);
+            final id = _nativeNotificationId(event);
+            if (id != null) {
+              _nativeReminders?.forget(id);
+              if (payload['notify_type'] == 'organization_direct') {
+                _nativeReminders?.rememberDirect(id, payload);
+              } else if (resolveNotificationType(payload) ==
+                  NotificationType.organizationAnnouncement) {
+                final route = parseNotificationPayload(payload);
+                if (route is NotificationAnnouncementRoute) {
+                  _nativeReminders?.remember(id, route);
+                }
               }
             }
             iPrint('[JPush] 前台通知到达（不路由）');
@@ -341,7 +347,7 @@ class JPushSdkWiring {
   ) async {
     if (result is! NotificationAnnouncementRoute) return;
     final generation = _announcementTapGeneration;
-    final id = _announcementNotificationId(event);
+    final id = _nativeNotificationId(event);
     final reminderVersion = id == null ? null : _nativeReminders?.version(id);
     JPushAnnouncementTapAccess access;
     try {
@@ -432,7 +438,7 @@ class JPushSdkWiring {
   }
 }
 
-int? _announcementNotificationId(Map<dynamic, dynamic> event) {
+int? _nativeNotificationId(Map<dynamic, dynamic> event) {
   final extras = event['extras'];
   final envelope = extras is Map ? extras : event;
   final rawId = envelope['cn.jpush.android.NOTIFICATION_ID'];
