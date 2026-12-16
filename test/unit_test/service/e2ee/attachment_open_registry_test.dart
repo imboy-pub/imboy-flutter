@@ -27,12 +27,13 @@ Uint8List _plain(int n) =>
   String messageId = 'msg-1',
   String objectKey = 'u52278/2026/07/a.bin',
   int size = 100,
+  String conversationId = 'c2c:$kSender:$kReceiver',
 }) {
   final s = AttachmentEncryptor.seal(
     plaintext: _plain(size),
     bindingHash: AttachmentBinding.compute(
       messageId: messageId,
-      conversationId: 'c2c:$kSender:$kReceiver',
+      conversationId: conversationId,
       senderUid: kSender,
     ),
     attachmentId: 'image',
@@ -69,6 +70,31 @@ void main() {
     test('登记 → materialize 还原明文', () {
       final s = sealed();
       expect(register(s.payload), isTrue);
+      expect(
+        AttachmentOpenRegistry.materialize(s.objectKey, s.cipher),
+        equals(_plain(100)),
+      );
+    });
+
+    test('organization scope opens only with the original conversation', () {
+      const scopeRef = 'org_dm:900:901';
+      final s = sealed(conversationId: scopeRef);
+      expect(register(s.payload), isTrue);
+      expect(
+        () => AttachmentOpenRegistry.materialize(s.objectKey, s.cipher),
+        throwsA(isA<AttachmentOpenException>()),
+      );
+      expect(
+        AttachmentOpenRegistry.registerFromMessage(
+          payload: s.payload,
+          messageId: 'msg-1',
+          chatType: 'C2C',
+          fromUid: kSender,
+          toUid: kReceiver,
+          conversationScopeRef: scopeRef,
+        ),
+        isTrue,
+      );
       expect(
         AttachmentOpenRegistry.materialize(s.objectKey, s.cipher),
         equals(_plain(100)),

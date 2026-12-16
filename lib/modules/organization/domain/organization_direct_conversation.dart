@@ -30,6 +30,11 @@ String organizationDirectUk3(String organizationId, String conversationId) =>
   return (organizationId: orgId, conversationId: convId);
 }
 
+String organizationDirectAttachmentScopeRef(
+  String organizationId,
+  String conversationId,
+) => 'org_dm:$organizationId:$conversationId';
+
 final RegExp _digits = RegExp(r'^[0-9]{1,19}$');
 
 String organizationDirectCryptoConversationId(String conversationId) =>

@@ -62,7 +62,7 @@ import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/component/voice_record/voice_widget.dart' show AudioFile;
 import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart';
 import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart'
-    show parseOrganizationDirectUk3;
+    show organizationDirectAttachmentScopeRef, parseOrganizationDirectUk3;
 
 part 'attachment_handler_multi_image.dart';
 part 'attachment_handler_lifecycle.dart';
@@ -359,8 +359,10 @@ class ChatAttachmentHandler {
     if (orgDirect != null) {
       return (
         scope: 'org_dm',
-        scopeRef:
-            'org_dm:${orgDirect.organizationId}:${orgDirect.conversationId}',
+        scopeRef: organizationDirectAttachmentScopeRef(
+          orgDirect.organizationId,
+          orgDirect.conversationId,
+        ),
       );
     }
     final String t = (type ?? '').toUpperCase();

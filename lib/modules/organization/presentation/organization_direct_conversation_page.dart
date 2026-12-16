@@ -709,6 +709,10 @@ class _OrganizationDirectConversationPageState
               chatType: 'C2C',
               fromUid: row.from,
               toUid: row.to,
+              conversationScopeRef: organizationDirectAttachmentScopeRef(
+                widget.organizationId,
+                row.conversationId,
+              ),
             )) {
           return;
         }
