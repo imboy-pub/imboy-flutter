@@ -111,6 +111,8 @@ void main() {
         'peer_device_id',
         'message_type',
         'session_id',
+        // 组织密钥域 id：接收端解密前据此选域定位 Olm 存储；域为空时不写入
+        'session_scope',
       });
     });
   });

@@ -31,6 +31,7 @@ class GroupCreationReceiptService {
       account: account,
       operation: 'create_group',
       scopeId: groupCreationScopeId(workspaceId),
+      queryExistingIntentFirst: workspaceId != null && workspaceId.isNotEmpty,
       capabilityEnabled:
           AppManifestService.manifest?.groupCreateReceiptEnabled ?? false,
       newPayload: <String, dynamic>{

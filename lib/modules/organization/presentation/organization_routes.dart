@@ -25,6 +25,7 @@ library;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:imboy/modules/enterprise_announcements/enterprise_announcements_page.dart';
 import 'package:imboy/modules/organization/domain/organization_models.dart';
 import 'package:imboy/modules/attachments/organization_attachments_page.dart';
 
@@ -34,6 +35,7 @@ import 'organization_detail_page.dart';
 import 'organization_home_page.dart';
 import 'organization_invitations_page.dart';
 import 'organization_manage_page.dart';
+import 'organization_direct_conversation_page.dart';
 import 'organization_member_detail_page.dart';
 import 'organization_members_page.dart';
 import 'organization_picker_page.dart';
@@ -94,6 +96,20 @@ List<RouteBase> organizationRoutes() => [
         ),
         routes: [
           GoRoute(
+            path: 'announcements/:messageId',
+            name: 'organization_announcement',
+            pageBuilder: (context, state) => CupertinoPage(
+              key: state.pageKey,
+              child: OrganizationSessionBoundary(
+                builder: (accountKey) => EnterpriseAnnouncementDetailRoute(
+                  accountKey: accountKey,
+                  organizationId: state.pathParameters['orgId'] ?? '',
+                  messageId: state.pathParameters['messageId'] ?? '',
+                ),
+              ),
+            ),
+          ),
+          GoRoute(
             path: 'attachments',
             name: 'organization_attachments',
             pageBuilder: (context, state) => CupertinoPage(
@@ -147,6 +163,32 @@ List<RouteBase> organizationRoutes() => [
                     state.uri.queryParameters['department_name'] ?? '',
               ),
             ),
+          ),
+          // T23 组织单聊：按 organizationId 合并列表，不按工作区复制。
+          GoRoute(
+            path: 'direct/:conversationId',
+            name: 'organization_direct_conversation',
+            pageBuilder: (context, state) {
+              final extra = state.extra is Map<String, dynamic>
+                  ? state.extra as Map<String, dynamic>
+                  : const <String, dynamic>{};
+              final qp = state.uri.queryParameters;
+              return CupertinoPage(
+                key: state.pageKey,
+                child: OrganizationDirectConversationPage(
+                  organizationId: state.pathParameters['orgId'] ?? '',
+                  conversationId: state.pathParameters['conversationId'] ?? '',
+                  peerUserId:
+                      extra['peerUserId']?.toString() ??
+                      qp['peer_user_id'] ??
+                      '',
+                  peerTitle:
+                      extra['peerTitle']?.toString() ?? qp['title'] ?? '',
+                  peerAvatar:
+                      extra['peerAvatar']?.toString() ?? qp['avatar'] ?? '',
+                ),
+              );
+            },
           ),
           // GZAPP-C3 成员详情：静态段 'member' 与 'members' 不同路径段，
           // 不冲突（go_router 按完整段匹配）。

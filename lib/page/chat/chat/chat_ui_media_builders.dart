@@ -32,6 +32,8 @@ import 'package:imboy/component/chat/mention_text_reducer.dart'
 import 'package:imboy/component/chat/message_video_builder.dart'
     show imboyVideoMessageBuilder;
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/modules/enterprise_app/public.dart'
+    show HostedMessageBubbleDecoration;
 import 'package:imboy/page/chat/widget/message_semantics.dart';
 import 'package:imboy/service/voice_playback_service.dart';
 import 'package:provider/provider.dart' as flutter_provider;
@@ -130,7 +132,7 @@ Widget chatUiTextMessageBuilder(
   final maybeOnlyEmoji =
       projected.text.length <= kOnlyEmojiScanMaxChars &&
       isOnlyEmoji(projected.text);
-  return wrapWithReceivedHairline(
+  final bubble = wrapWithReceivedHairline(
     context,
     FlyerChatTextMessage(
       message: maybeOnlyEmoji
@@ -146,6 +148,11 @@ Widget chatUiTextMessageBuilder(
     isSentByMe: isSentByMe,
     isOnlyEmoji: maybeOnlyEmoji,
     shape: flutter_provider.Provider.of<ChatTheme>(context).shape,
+  );
+  return HostedMessageBubbleDecoration.decorate(
+    context: context,
+    metadata: message.metadata,
+    child: bubble,
   );
 }
 

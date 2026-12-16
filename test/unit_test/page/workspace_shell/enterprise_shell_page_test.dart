@@ -228,13 +228,14 @@ void main() {
     // 视图段：日程/待办与顶栏 tab 同文案，各出现两处（tab + 菜单项）。
     expect(find.text('日程'), findsWidgets);
     expect(find.text('待办'), findsWidgets);
-    // 筛选段：全部/未读/群聊/频道（真实可用项）。
+    // 筛选段：全部/未读/单聊/群聊/频道（真实可用项）。
     expect(find.text('未读'), findsOneWidget);
+    expect(find.text('单聊'), findsOneWidget);
     expect(find.text('群聊'), findsOneWidget);
     expect(find.text('频道'), findsOneWidget);
-    // 「功能开发中」项不展示：@我/单聊/内部聊天/外部聊天/标记/编辑
+    // 「功能开发中」项不展示：@我/内部聊天/外部聊天/标记/编辑
     // （TODO 广州第一期交付后实现）。
-    for (final hidden in ['@我', '单聊', '内部聊天', '外部聊天', '标记', '编辑']) {
+    for (final hidden in ['@我', '内部聊天', '外部聊天', '标记', '编辑']) {
       expect(find.text(hidden), findsNothing, reason: hidden);
     }
     // 选中「未读」：下拉收起，chip 同步切「未读」，空态单独措辞。

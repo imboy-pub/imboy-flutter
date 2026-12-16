@@ -27,6 +27,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/workspace/workspace_data_providers.dart';
+import 'package:imboy/page/workspace_shell/single_workspace_display.dart';
 
 import 'package:imboy/modules/organization/domain/organization_models.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_api.dart';
@@ -138,14 +139,20 @@ class _OrganizationToolsPageState extends ConsumerState<OrganizationToolsPage> {
     children: [
       ..._scopeNotes(),
       if (_workspaces.isEmpty) _emptyTile() else ..._wsTiles(),
-      const Divider(),
-      ListTile(
-        dense: true,
-        leading: const Icon(CupertinoIcons.chevron_right),
-        title: Text(t.organization.tools.moreInWorkspaceShell),
-        subtitle: Text(t.organization.tools.moreInWorkspaceShellHint),
-        onTap: () => context.push('/workspace'),
-      ),
+      // T28：单工作区确认（按本页 orgId，非壳级全局）时隐藏「更多在
+      // 工作区壳」入口；未确认/失败一律保留（保守退路）。
+      if (!ref
+          .watch(singleWorkspaceDisplayProvider)
+          .confirmedFor(widget.orgId)) ...[
+        const Divider(),
+        ListTile(
+          dense: true,
+          leading: const Icon(CupertinoIcons.chevron_right),
+          title: Text(t.organization.tools.moreInWorkspaceShell),
+          subtitle: Text(t.organization.tools.moreInWorkspaceShellHint),
+          onTap: () => context.push('/workspace'),
+        ),
+      ],
     ],
   );
 

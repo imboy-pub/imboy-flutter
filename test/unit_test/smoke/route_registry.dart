@@ -452,6 +452,10 @@ final List<SmokeRoute> smokeRoutes = <SmokeRoute>[
   const SmokeRoute(name: 'organization_home', location: '/organization'),
   const SmokeRoute(name: 'organization_detail', location: '/organization/9001'),
   const SmokeRoute(
+    name: 'organization_announcement',
+    location: '/organization/9001/announcements/9002',
+  ),
+  const SmokeRoute(
     name: 'organization_members',
     location: '/organization/9001/members',
   ),
@@ -491,6 +495,12 @@ final List<SmokeRoute> smokeRoutes = <SmokeRoute>[
   const SmokeRoute(
     name: 'organization_picker',
     location: '/organization/picker',
+  ),
+  // T23 组织单聊会话页（B）：location 经 extract_routes.dart 解析为
+  // /organization/:orgId/direct/:conversationId，动态参数沿用 9001/9002 惯例。
+  const SmokeRoute(
+    name: 'organization_direct_conversation',
+    location: '/organization/9001/direct/9002',
   ),
   const SmokeRoute(
     name: 'organization_directory',

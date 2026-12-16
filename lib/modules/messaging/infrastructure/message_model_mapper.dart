@@ -400,7 +400,7 @@ extension MessageModelMapper on MessageModel {
 
     // 保留撤回优先级和缺失/null 正文的空串语义；其他形状不转为可见正文。
     // Preserve revoked messages and null text; never stringify invalid bodies.
-    final textBody = payloadData['text'];
+    final textBody = legacyGroupTextFrom(payloadData) ?? payloadData['text'];
     if (!IMBoyMessageStatus.isRevokedStatus(status) &&
         (effectiveMsgType == MessageType.text ||
             effectiveMsgType == MessageType.textStream) &&

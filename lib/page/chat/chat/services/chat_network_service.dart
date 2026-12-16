@@ -37,6 +37,7 @@ import 'package:imboy/service/message_retry.dart';
 import 'package:imboy/service/olm_session_service.dart';
 import 'package:imboy/store/model/conversation_model.dart';
 import 'package:imboy/store/model/group_model.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
 import 'package:imboy/service/group_session_service.dart';
 import 'package:imboy/service/message_type_constants.dart';
@@ -527,6 +528,7 @@ class ChatNetworkService {
     }
 
     final obj = getMsgFromTMsg(type, conversationUk3, message);
+    final organizationDirect = parseOrganizationDirectUk3(conversationUk3);
     final required = await _shouldEncryptOutbound(
       chatType: type,
       toId: obj.toId.toString(),
@@ -566,6 +568,10 @@ class ChatNetworkService {
               action: '',
               messageId: obj.id,
               messageType: obj.msgType ?? '',
+              conversationKind: organizationDirect == null
+                  ? null
+                  : kOrganizationDirectKind,
+              conversationId: organizationDirect?.conversationId,
             )
           : jsonDecode(cached['payload'] as String) as Map<String, dynamic>,
     );
@@ -604,6 +610,14 @@ class ChatNetworkService {
         ? (metadata['devices'] as Map).values
         : [metadata];
     if (envelopes.isEmpty) throw StateError('outbox envelope missing');
+    final organizationDirect = parseOrganizationDirectUk3(
+      message.conversationUk3,
+    );
+    final scopedConversation = organizationDirect == null
+        ? null
+        : organizationDirectCryptoConversationId(
+            organizationDirect.conversationId,
+          );
     for (final envelope in envelopes) {
       final result = ProtectedFrameV3.verifyOuterEnvelope({
         'meta_version': 3,
@@ -616,7 +630,9 @@ class ChatNetworkService {
           header['sender_uid'] != uid ||
           header['sender_did'] != deviceId ||
           header['destination'] != message.toId.toString() ||
-          header['message_type'] != message.msgType) {
+          header['message_type'] != message.msgType ||
+          (scopedConversation != null &&
+              header['conversation_id'] != scopedConversation)) {
         throw const E2eeSecurityException('outbox_context_mismatch');
       }
     }
@@ -658,6 +674,11 @@ class ChatNetworkService {
 
     final String msgType = obj.msgType ?? '';
     final String action = obj.action ?? '';
+    final orgSelection = parseOrganizationDirectUk3(obj.conversationUk3);
+    final String? orgConversationId = orgSelection?.conversationId;
+    final String? orgConversationKind = orgSelection == null
+        ? null
+        : kOrganizationDirectKind;
     Map<String, dynamic>? e2ee;
     dynamic finalPayload;
 
@@ -698,6 +719,8 @@ class ChatNetworkService {
           messageId: obj.id,
           messageType: msgType,
           removeKeys: ['client_send_ts'],
+          conversationKind: orgConversationKind,
+          conversationId: orgConversationId,
         );
         if (!current()) return false;
         final protected = _requireEncryptedResult(encrypted);
@@ -756,6 +779,10 @@ class ChatNetworkService {
       'e2ee': e2ee,
       'payload': finalPayload,
       'created_at': obj.createdAt,
+      if (orgConversationId != null) ...{
+        'conversation_kind': kOrganizationDirectKind,
+        'conversation_id': orgConversationId,
+      },
     };
 
     OutboundMessage.attachPersonalQuoteReference(msg, payloadWithTs);
@@ -795,6 +822,24 @@ class ChatNetworkService {
     final String chatType = msg['type']?.toString() ?? '';
     final String msgAction = msg['action']?.toString() ?? '';
     final String? msgId = msg['id']?.toString();
+    String? orgConversationId;
+    if (msg.containsKey('conversation_kind') ||
+        msg.containsKey('conversation_id')) {
+      final kind = msg['conversation_kind']?.toString() ?? '';
+      final conv = msg['conversation_id']?.toString() ?? '';
+      final from = msg['from']?.toString() ?? '';
+      final to = msg['to']?.toString() ?? '';
+      final validConv = RegExp(r'^[0-9]{1,19}$').hasMatch(conv);
+      if (kind != kOrganizationDirectKind ||
+          !validConv ||
+          from != ownerUid ||
+          to.isEmpty ||
+          to == from) {
+        iPrint('🚫 [org-direct] invalid conversation selection: msgId=$msgId');
+        return false;
+      }
+      orgConversationId = conv;
+    }
     iPrint(
       'ChatNetworkService.sendMessage: msgId=$msgId, type=$chatType, action=$msgAction',
     );
@@ -841,6 +886,10 @@ class ChatNetworkService {
             messageId: msg['id']?.toString() ?? '',
             messageType: msg['msg_type']?.toString() ?? '',
             removeKeys: ['msg_type'],
+            conversationKind: orgConversationId == null
+                ? null
+                : kOrganizationDirectKind,
+            conversationId: orgConversationId,
           );
           if (!current()) return false;
           final protected = _requireEncryptedResult(encrypted);
@@ -1050,6 +1099,8 @@ class ChatNetworkService {
     required String messageId,
     required String messageType,
     List<String> removeKeys = const [],
+    String? conversationKind,
+    String? conversationId,
   }) async {
     final outboundUid = UserRepoLocal.to.currentUid;
     final outboundGeneration = UserRepoLocal.to.sessionGeneration;
@@ -1080,6 +1131,8 @@ class ChatNetworkService {
         messageType: messageType,
         outboundUid: outboundUid,
         outboundGeneration: outboundGeneration,
+        conversationKind: conversationKind,
+        conversationId: conversationId,
       );
       _requireOutboundSession(outboundUid, outboundGeneration);
       return _addEditRoutingMetadata(result, plaintextPayload, action);
@@ -1167,7 +1220,16 @@ class ChatNetworkService {
     required String messageType,
     required String outboundUid,
     required int outboundGeneration,
+    String? conversationKind,
+    String? conversationId,
   }) async {
+    final orgCryptoId =
+        conversationKind == kOrganizationDirectKind &&
+            conversationId != null &&
+            conversationId.isNotEmpty
+        ? organizationDirectCryptoConversationId(conversationId)
+        : null;
+    final sessionScope = orgCryptoId;
     _requireOutboundSession(outboundUid, outboundGeneration);
     await E2eeBootstrap.ensureReady(requiredSuite: ProtocolSuite.olm);
     _requireOutboundSession(outboundUid, outboundGeneration);
@@ -1269,6 +1331,7 @@ class ChatNetworkService {
         sessionRef = await OlmSessionService.to.ensureSessionId(
           target.uid,
           peerDid,
+          sessionScope: sessionScope,
         );
       } on Exception catch (e) {
         if (e.toString().contains('device_not_registered')) {
@@ -1310,6 +1373,8 @@ class ChatNetworkService {
           peerUid: target.uid,
           peerDeviceId: peerDid,
           scope: 'c2c',
+          conversationId: orgCryptoId,
+          sessionScope: sessionScope,
         ),
         messageId: messageId,
         senderUid: myUid,

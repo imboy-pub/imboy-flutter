@@ -100,6 +100,68 @@ void main() {
     return adapter;
   }
 
+  test('批量资格保留 TSID，并禁止已在群成员被选中', () async {
+    final adapter = useAdapter(
+      200,
+      okEnvelope(
+        payload: {
+          'items': [
+            {
+              'user_id': 9007199254740993,
+              'eligible': true,
+              'will_join_workspace': true,
+              'already_group_member': false,
+              'reason': null,
+            },
+            {
+              'user_id': '9007199254740994',
+              'eligible': true,
+              'will_join_workspace': false,
+              'already_group_member': true,
+              'reason': null,
+            },
+          ],
+        },
+      ),
+    );
+    final result = await OrganizationApi().groupMemberEligibility(
+      workspaceId: orgId,
+      groupId: '8',
+      userIds: ['9007199254740993', '9007199254740994', '9007199254740993'],
+    );
+    expect(adapter.requests.single.$2, '/api/v1/group_member/eligibility');
+    expect(adapter.requests.single.$3, {
+      'workspace_id': orgId,
+      'group_id': '8',
+      'user_ids': ['9007199254740993', '9007199254740994'],
+    });
+    expect(result['9007199254740993']?.willJoinWorkspace, isTrue);
+    expect(result['9007199254740994']?.eligible, isFalse);
+  });
+
+  test('服务端漏回用户时资格请求失败', () async {
+    useAdapter(200, okEnvelope(payload: {'items': <Object>[]}));
+    await expectLater(
+      OrganizationApi().groupMemberEligibility(
+        workspaceId: orgId,
+        userIds: ['9007199254740993'],
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('资格批次超限时不发送 HTTP 请求', () async {
+    final adapter = useAdapter(200, okEnvelope(payload: {'items': <Object>[]}));
+    await expectLater(
+      OrganizationApi().groupMemberEligibility(
+        workspaceId: orgId,
+        userIds: List.generate(201, (index) => '${index + 1}'),
+      ),
+      throwsArgumentError,
+    );
+    expect(adapter.requests, isEmpty);
+  });
+
   void expectRequests(
     _RecordingAdapter adapter, {
     required String method,

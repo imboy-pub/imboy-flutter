@@ -62,6 +62,7 @@ class AttachmentOpenRegistry {
     required String chatType,
     required String fromUid,
     required String toUid,
+    String? conversationScopeRef,
   }) {
     try {
       final descriptors = AttachmentOpener.descriptorsFrom(payload);
@@ -71,6 +72,7 @@ class AttachmentOpenRegistry {
         chatType: chatType,
         fromUid: fromUid,
         toUid: toUid,
+        conversationScopeRef: conversationScopeRef,
       );
       for (final descriptor in descriptors) {
         _put(descriptor.objectKey, AttachmentOpenSpec(descriptor, binding));

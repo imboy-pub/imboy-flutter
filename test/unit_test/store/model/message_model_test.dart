@@ -3,6 +3,67 @@ import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/store/model/message_model.dart';
 
 void main() {
+  test('legacy group text is derived without altering stored payloads', () {
+    MessageModel read(
+      Map<String, dynamic> payload, [
+      Map<String, dynamic>? extras,
+    ]) => MessageModel.fromJson({
+      'id': 'legacy-g1',
+      'type': 'C2G',
+      'msg_type': MessageType.text,
+      'status': 20,
+      'payload': payload,
+      ...?extras,
+    }, fromLocalStore: true);
+
+    final legacy = read({'content': 'Older group text'});
+    expect(
+      MessageModel.conversationSubtitleFromModel(legacy),
+      'Older group text',
+    );
+    expect(legacy.payload, {'content': 'Older group text'});
+    expect(
+      MessageModel.conversationSubtitleFromModel(read({'text': 'Plain text'})),
+      'Plain text',
+    );
+    expect(
+      MessageModel.conversationSubtitleFromModel(
+        read({'text': 'Preferred text', 'content': 'Other text'}),
+      ),
+      'Preferred text',
+    );
+    expect(
+      MessageModel.conversationSubtitleFromModel(
+        read({'text': '', 'content': 'Legacy fallback'}),
+      ),
+      'Legacy fallback',
+    );
+
+    for (final extras in [
+      {'type': 'C2C'},
+      {'msg_type': MessageType.linkCard},
+      {'status': 30},
+      {'action': 'message_revoke_ack'},
+      {
+        'e2ee': {'protocol_version': 3},
+      },
+    ]) {
+      final model = read({'content': 'Not a plaintext group fallback'}, extras);
+      expect(model.legacyGroupTextFrom(model.payloadMap), isNull);
+      expect(model.payload, {'content': 'Not a plaintext group fallback'});
+    }
+    for (final fields in [
+      {
+        'content': ['malformed'],
+      },
+      {'content': 'not selected', 'text': 12},
+      {'content': 'ignored', 'action': 'message_revoke_ack'},
+    ]) {
+      final model = read(fields);
+      expect(model.legacyGroupTextFrom(model.payloadMap), isNull);
+    }
+  });
+
   group('MessageModel TDD Tests - 字段名统一', () {
     test('应该正确解析包含 uri 字段的 payload', () {
       // GIVEN: 一个包含 uri 字段的 JSON

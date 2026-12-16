@@ -61,6 +61,8 @@ import 'package:flutter_chat_core/flutter_chat_core.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/component/voice_record/voice_widget.dart' show AudioFile;
 import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart'
+    show organizationDirectAttachmentScopeRef, parseOrganizationDirectUk3;
 
 part 'attachment_handler_multi_image.dart';
 part 'attachment_handler_lifecycle.dart';
@@ -351,6 +353,18 @@ class ChatAttachmentHandler {
     required String peerId,
     String? type,
   }) {
+    // 组织单聊域前缀优先于 type=C2C：企业附件必须落 org_dm 组织授权域，
+    // 不得按个人 c2c 会话键存储或授权。
+    final orgDirect = parseOrganizationDirectUk3(conversationUk3.trim());
+    if (orgDirect != null) {
+      return (
+        scope: 'org_dm',
+        scopeRef: organizationDirectAttachmentScopeRef(
+          orgDirect.organizationId,
+          orgDirect.conversationId,
+        ),
+      );
+    }
     final String t = (type ?? '').toUpperCase();
     // 1) 会话类型为权威源
     if (t == 'C2G') {

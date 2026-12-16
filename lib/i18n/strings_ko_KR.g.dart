@@ -53,6 +53,7 @@ class TranslationsKoKr extends Translations with BaseTranslations<AppLocale, Tra
 	@override late final _Translations$contact$ko_KR contact = _Translations$contact$ko_KR._(_root);
 	@override late final _Translations$customerService$ko_KR customerService = _Translations$customerService$ko_KR._(_root);
 	@override late final _Translations$discovery$ko_KR discovery = _Translations$discovery$ko_KR._(_root);
+	@override late final _Translations$enterpriseAnnouncements$ko_KR enterpriseAnnouncements = _Translations$enterpriseAnnouncements$ko_KR._(_root);
 	@override late final _Translations$enterpriseApp$ko_KR enterpriseApp = _Translations$enterpriseApp$ko_KR._(_root);
 	@override late final _Translations$enterpriseOa$ko_KR enterpriseOa = _Translations$enterpriseOa$ko_KR._(_root);
 	@override late final _Translations$error$ko_KR error = _Translations$error$ko_KR._(_root);
@@ -2071,6 +2072,17 @@ class _Translations$discovery$ko_KR extends Translations$discovery$zh_CN {
 	@override String momentLikesCountOnly({required Object count}) => '${count}명이 좋아합니다';
 	@override String get momentLocation => '위치';
 	@override String get momentLocationNone => '위치 표시 안 함';
+}
+
+// Path: enterpriseAnnouncements
+class _Translations$enterpriseAnnouncements$ko_KR extends Translations$enterpriseAnnouncements$zh_CN {
+	_Translations$enterpriseAnnouncements$ko_KR._(TranslationsKoKr root) : this._root = root, super.internal(root);
+
+	final TranslationsKoKr _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => '기업 공지';
+	@override String get nextPage => '다음 페이지';
 }
 
 // Path: enterpriseApp
@@ -6091,6 +6103,8 @@ extension on TranslationsKoKr {
 			'discovery.momentLikesCountOnly' => ({required Object count}) => '${count}명이 좋아합니다',
 			'discovery.momentLocation' => '위치',
 			'discovery.momentLocationNone' => '위치 표시 안 함',
+			'enterpriseAnnouncements.title' => '기업 공지',
+			'enterpriseAnnouncements.nextPage' => '다음 페이지',
 			'enterpriseApp.title' => '엔터프라이즈 앱',
 			'enterpriseApp.badgeAppDelegated' => '앱 대행 발송',
 			'enterpriseApp.badgeHumanDelegated' => '사람이 앱 경유',
@@ -6220,10 +6234,10 @@ extension on TranslationsKoKr {
 			'error.e2eeErrTimeout' => '암호화 시간 초과, 네트워크 연결을 확인하고 다시 시도해주세요',
 			'error.e2eeErrNetwork' => '네트워크 오류로 암호화 실패, 메시지가 전송되지 않았습니다',
 			'error.e2eeErrPolicyNotReady' => '종단 간 암호화 정책이 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요',
-			'error.liveRoomTitleRequired' => '제목을 입력해주세요',
-			'group.enterSameGroup' => '주변 친구와 같은 그룹 채팅에 들어가세요',
 			_ => null,
 		} ?? switch (path) {
+			'error.liveRoomTitleRequired' => '제목을 입력해주세요',
+			'group.enterSameGroup' => '주변 친구와 같은 그룹 채팅에 들어가세요',
 			'group.enterTheGroup' => '그룹 입장',
 			'group.groupAlias' => '그룹 내 내 닉네임',
 			'group.groupAlbum' => '그룹 앨범',
@@ -6734,10 +6748,10 @@ extension on TranslationsKoKr {
 			'organization.invitations.emptyRecord' => '초대 기록이 없습니다',
 			'organization.invitations.orgLine' => ({required Object orgId}) => '기업 ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => '초대 ${invitationId}',
-			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '대상 ${targetUserId} · ${subtitle}',
-			'organization.invitations.acceptNotice' => '초대를 탭하면 바로 수락할 수 있습니다(토큰 불필요).\n수락 후 멤버십은 서버 기준을 따릅니다.',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '대상 ${targetUserId} · ${subtitle}',
+			'organization.invitations.acceptNotice' => '초대를 탭하면 바로 수락할 수 있습니다(토큰 불필요).\n수락 후 멤버십은 서버 기준을 따릅니다.',
 			'organization.invitations.revokeAction' => '철회',
 			'organization.invitations.acceptAction' => '초대 수락',
 			'organization.invitations.rejectAction' => '거절',
@@ -7248,10 +7262,10 @@ extension on TranslationsKoKr {
 			'talkRecord.exportTitle' => '텍스트 내보내기',
 			'talkRecord.fieldTitleLabel' => '제목',
 			'talkRecord.fieldTitlePlaceholder' => '선택 사항. 나중에 찾기 쉽습니다',
-			'talkRecord.filterAll' => '전체',
-			'talkRecord.filterOwned' => '내가 생성',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.filterAll' => '전체',
+			'talkRecord.filterOwned' => '내가 생성',
 			'talkRecord.filterShared' => '나에게 공유됨',
 			'talkRecord.grantEditCandidateEmpty' => '승인할 수 있는 후보가 없습니다',
 			'talkRecord.grantEditCandidateSearchHint' => '이름 또는 계정 검색',

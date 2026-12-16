@@ -1,5 +1,6 @@
 import 'channel_share_payload.dart';
 
+import 'package:imboy/modules/enterprise_app/public.dart';
 import 'package:imboy/app_core/routing/channel_link.dart';
 import 'package:imboy/component/ui/common_bar.dart';
 import 'package:material_ui/material_ui.dart';
@@ -554,7 +555,10 @@ class _ChannelArticlePageState extends ConsumerState<ChannelArticlePage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  message.authorName ?? channelName ?? '',
+                  message.systemSenderName ??
+                      message.authorName ??
+                      channelName ??
+                      '',
                   style: context.textStyle(
                     FontSizeType.subheadline,
                     fontWeight: FontWeight.w600,
@@ -565,6 +569,10 @@ class _ChannelArticlePageState extends ConsumerState<ChannelArticlePage> {
                 AppSpacing.verticalTiny,
                 Row(
                   children: [
+                    if (message.systemSenderName != null) ...[
+                      const HostedSystemSenderChip(),
+                      AppSpacing.horizontalTiny,
+                    ],
                     Text(
                       channelRelativeTime(context, message.createdAt),
                       style: context.textStyle(

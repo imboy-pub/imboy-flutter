@@ -101,4 +101,53 @@ void main() {
       expect(api.requestCount, 1);
     });
   });
+
+  group('GroupMemberApi.join 整批拒绝', () {
+    test('保留请求内的精确 UID 和原因', () async {
+      final api = _FakeGroupMemberApi()
+        ..nextResponse = IMBoyHttpResponse.failure(
+          errCode: 409,
+          errMsg: 'batch_member_rejected',
+          payload: {
+            'rejected': [
+              {'user_id': 9007199254740993, 'reason': 'member_guest_denied'},
+            ],
+          },
+        );
+      await expectLater(
+        api.join(gid: '7', memberUserIds: ['9007199254740993', '9']),
+        throwsA(
+          isA<GroupMemberApiException>().having(
+            (error) => error.rejectedMembers,
+            'rejected members',
+            {'9007199254740993': 'member_guest_denied'},
+          ),
+        ),
+      );
+      expect(api.requestCount, 1);
+    });
+
+    test('出现未知 UID 时不使用失败名单', () async {
+      final api = _FakeGroupMemberApi()
+        ..nextResponse = IMBoyHttpResponse.failure(
+          errCode: 409,
+          payload: {
+            'rejected': [
+              {'user_id': '9', 'reason': 'member_guest_denied'},
+              {'user_id': '10', 'reason': 'member_removed_not_revivable'},
+            ],
+          },
+        );
+      await expectLater(
+        api.join(gid: '7', memberUserIds: ['9']),
+        throwsA(
+          isA<GroupMemberApiException>().having(
+            (error) => error.rejectedMembers,
+            'rejected members',
+            isEmpty,
+          ),
+        ),
+      );
+    });
+  });
 }

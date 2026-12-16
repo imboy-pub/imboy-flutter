@@ -127,6 +127,8 @@ class E2eeContext {
     this.peerUid,
     this.peerDeviceId,
     this.gid,
+    this.conversationId,
+    this.sessionScope,
     required this.scope,
   });
 
@@ -135,6 +137,12 @@ class E2eeContext {
 
   /// 非空＝群域；空＝单聊。
   final String? gid;
+
+  /// Optional domain-bound PFv3 conversation id (`organization_direct:<id>`).
+  final String? conversationId;
+
+  /// Optional Olm session storage scope; null keeps personal `(peerUid, did)`.
+  final String? sessionScope;
 
   /// `c2c` / `c2g`，对应 group_session_service 的 scope 语义。
   final String scope;

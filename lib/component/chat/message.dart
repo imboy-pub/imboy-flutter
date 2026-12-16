@@ -382,6 +382,7 @@ Future<void> confirmOpenFile(
   IMBoyCacheManager? cacheManager,
   Future<OpenResult> Function(String)? openFile,
   bool Function()? canOpen,
+  bool revalidate = false,
 }) async {
   final injected = cacheManager != null || openFile != null || canOpen != null;
   final owner = injected ? null : AccountLocalTaskOwner.capture();
@@ -421,6 +422,7 @@ Future<void> confirmOpenFile(
     owner!,
     session!,
     generation,
+    revalidate: revalidate,
   );
 }
 
@@ -470,8 +472,9 @@ Future<void> _openReceivedFile(
   String name,
   AccountLocalTaskOwner owner,
   AuthSessionScope session,
-  int generation,
-) async {
+  int generation, {
+  required bool revalidate,
+}) async {
   final cache = IMBoyCacheManager();
   void check() {
     requireWebWriter();
@@ -496,6 +499,7 @@ Future<void> _openReceivedFile(
     } else {
       final tmpF = await cache.getSingleFile(
         uri,
+        revalidate: revalidate,
         validateImageData: false,
         owner: owner,
       );

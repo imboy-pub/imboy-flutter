@@ -98,12 +98,15 @@ class AttachmentOpener {
     required String chatType,
     required String fromUid,
     required String toUid,
+    String? conversationScopeRef,
   }) {
-    final String? conv = AttachmentConversationRef.of(
-      chatType: chatType,
-      fromUid: fromUid,
-      toUid: toUid,
-    );
+    final String? conv =
+        conversationScopeRef ??
+        AttachmentConversationRef.of(
+          chatType: chatType,
+          fromUid: fromUid,
+          toUid: toUid,
+        );
     if (conv == null || conv.isEmpty) {
       throw AttachmentOpenException('推不出 conversation_id: chatType=$chatType');
     }

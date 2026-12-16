@@ -51,6 +51,7 @@ import 'package:imboy/page/qrcode/user_qrcode_page.dart';
 import 'package:imboy/page/qrcode/group_qrcode_page.dart';
 import 'package:imboy/page/qrcode/channel_qrcode_page.dart';
 import 'package:imboy/page/mine/feedback/feedback_detail_page.dart';
+import 'package:imboy/modules/enterprise_announcements/enterprise_announcements_page.dart';
 import 'package:imboy/page/group/announcement/group_announcement_page.dart';
 import 'package:imboy/page/chat/chat/chat_page.dart';
 import 'package:imboy/page/group/group_detail/group_detail_page.dart';
@@ -319,6 +320,7 @@ Object? _targetRenderError(
     'live_room_publisher' => <Type>[PublisherPage],
     'live_room_subscriber' => <Type>[SubscriberPage],
     'group_announcement' => <Type>[GroupAnnouncementPage],
+    'organization_announcement' => <Type>[EnterpriseAnnouncementDetailRoute],
     'feedback_detail' => <Type>[FeedbackDetailPage],
     'qrcode_group' => <Type>[GroupQrCodePage],
     'qrcode_channel' => <Type>[ChannelQrCodePage],

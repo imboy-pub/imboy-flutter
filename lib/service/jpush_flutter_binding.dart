@@ -36,6 +36,14 @@ import 'package:go_router/go_router.dart';
 
 import 'package:imboy/component/helper/func.dart' show iPrint;
 import 'package:imboy/config/init.dart' show navigatorKey;
+import 'package:imboy/component/http/http_client.dart';
+import 'package:imboy/modules/enterprise_announcements/announcement_native_reminders.dart';
+import 'package:imboy/modules/enterprise_announcements/enterprise_announcement_api.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_api.dart'
+    show OrganizationApiException;
+import 'package:imboy/service/auth_session_scope.dart';
+import 'package:imboy/service/notification.dart'
+    show navigateToOrganizationAnnouncement;
 import 'package:imboy/service/notification_payload_rules.dart';
 import 'package:imboy/service/optional_sdk_consent.dart';
 import 'package:imboy/service/push_notification_service.dart';
@@ -142,15 +150,22 @@ class JPushFlutterPluginChannel implements JPushPluginChannel {
 /// 容错）；`extras` 缺席时按扁平形态透传（iOS/自定义消息直传场景）。
 Map<String, dynamic> extractJPushRoutingPayload(Map<dynamic, dynamic> event) {
   final dynamic extras = event['extras'];
-  if (extras is Map) {
-    return <String, dynamic>{
-      for (final MapEntry<dynamic, dynamic> e in extras.entries)
-        e.key.toString(): e.value,
-    };
+  final envelope = extras is Map ? extras : event;
+  // jpush_flutter Android wraps server fields separately from SDK metadata.
+  final nativePayload = envelope['cn.jpush.android.EXTRA'];
+  if (nativePayload is Map) {
+    final routing = Map<String, dynamic>.fromEntries(
+      nativePayload.entries.map(
+        (entry) => MapEntry(entry.key.toString(), entry.value),
+      ),
+    );
+    if (resolveNotificationType(routing) ==
+        NotificationType.organizationAnnouncement) {
+      return routing;
+    }
   }
   return <String, dynamic>{
-    for (final MapEntry<dynamic, dynamic> e in event.entries)
-      e.key.toString(): e.value,
+    for (final entry in envelope.entries) entry.key.toString(): entry.value,
   };
 }
 
@@ -163,6 +178,8 @@ bool defaultJPushEnabledCheck() =>
 /// W4 合并 A7 分支后自动携带 device_type/platform=jpush 字段合同）。
 Future<void> _defaultJPushTokenInjector(String registrationId) =>
     PushNotificationService.instance.setToken(registrationId);
+
+enum JPushAnnouncementTapAccess { denied, unread, read }
 
 /// JPush SDK 接线（一次性 initialize；幂等，重复调用直接返回）。
 class JPushSdkWiring {
@@ -177,12 +194,18 @@ class JPushSdkWiring {
 
   JPushSdkWiring.withDefaults({
     JPushPluginChannel? plugin,
+    AnnouncementNativeReminders? nativeReminders,
     Future<void> Function(String registrationId)? tokenInjector,
     void Function(NotificationParseResult result)? tapRouter,
+    Future<JPushAnnouncementTapAccess> Function(NotificationAnnouncementRoute)?
+    authorizeAnnouncement,
     bool Function()? enabledCheck,
     Object? Function()? readConsent,
     int registrationIdPollAttempts = _registrationIdPollAttempts,
   }) : _plugin = plugin ?? JPushFlutterPluginChannel(),
+       _nativeReminders =
+           nativeReminders ??
+           (plugin == null ? AnnouncementNativeReminders.instance : null),
        _tokenInjector = tokenInjector ?? _defaultJPushTokenInjector,
        _tapRouter =
            tapRouter ??
@@ -191,6 +214,7 @@ class JPushSdkWiring {
              0,
              OptionalSdkConsent.instance.grant(OptionalSdkPurpose.push),
            )),
+       _authorizeAnnouncement = authorizeAnnouncement ?? _verifyAnnouncementTap,
        _enabledCheck = enabledCheck ?? defaultJPushEnabledCheck,
        _readConsent =
            readConsent ??
@@ -201,17 +225,25 @@ class JPushSdkWiring {
        _pollAttempts = registrationIdPollAttempts;
 
   final JPushPluginChannel _plugin;
+  final AnnouncementNativeReminders? _nativeReminders;
   final Future<void> Function(String registrationId) _tokenInjector;
   final void Function(NotificationParseResult result) _tapRouter;
+  final Future<JPushAnnouncementTapAccess> Function(
+    NotificationAnnouncementRoute,
+  )
+  _authorizeAnnouncement;
   final bool Function() _enabledCheck;
   final Object? Function() _readConsent;
   final int _pollAttempts;
 
   bool _initialized = false;
   Object? _activeGrant;
+  int _announcementTapGeneration = 0;
   bool _stopRequired = false;
 
   Future<void> stop() async {
+    _announcementTapGeneration++;
+    _nativeReminders?.invalidate();
     if (!_stopRequired) return;
     _activeGrant = null;
     _lastInjectedRid = null;
@@ -251,8 +283,17 @@ class JPushSdkWiring {
             await handleOpenNotification(event);
           }
         },
-        onReceiveNotification: (_) async {
+        onReceiveNotification: (event) async {
           if (_activeGrant == grant && _readConsent() == grant) {
+            final payload = extractJPushRoutingPayload(event);
+            if (resolveNotificationType(payload) ==
+                NotificationType.organizationAnnouncement) {
+              final route = parseNotificationPayload(payload);
+              final id = _announcementNotificationId(event);
+              if (route is NotificationAnnouncementRoute && id != null) {
+                _nativeReminders?.remember(id, route);
+              }
+            }
             iPrint('[JPush] 前台通知到达（不路由）');
           }
         },
@@ -280,10 +321,56 @@ class JPushSdkWiring {
 
   /// 通知点击（后台/前台）→ 解析 → 登录守卫路由。
   Future<void> handleOpenNotification(Map<String, dynamic> event) async {
-    if (_readConsent() == null) return;
-    iPrint('[JPush] 通知点击');
-    final Map<String, dynamic> payload = extractJPushRoutingPayload(event);
-    _tapRouter(parseNotificationPayload(payload));
+    final grant = _readConsent();
+    if (grant == null) return;
+    final payload = extractJPushRoutingPayload(event);
+    final result = parseNotificationPayload(payload);
+    if (resolveNotificationType(payload) !=
+        NotificationType.organizationAnnouncement) {
+      iPrint('[JPush] 通知点击');
+      _tapRouter(result);
+      return;
+    }
+    await _handleAnnouncementTap(event, result, grant);
+  }
+
+  Future<void> _handleAnnouncementTap(
+    Map<dynamic, dynamic> event,
+    NotificationParseResult result,
+    Object grant,
+  ) async {
+    if (result is! NotificationAnnouncementRoute) return;
+    final generation = _announcementTapGeneration;
+    final id = _announcementNotificationId(event);
+    final reminderVersion = id == null ? null : _nativeReminders?.version(id);
+    JPushAnnouncementTapAccess access;
+    try {
+      access = await _authorizeAnnouncement(result);
+    } on Exception {
+      return;
+    }
+    if (_readConsent() != grant || generation != _announcementTapGeneration) {
+      return;
+    }
+    final ownsId =
+        id != null &&
+        (_nativeReminders?.matchesTap(id, result, reminderVersion) ?? true);
+    if (access == JPushAnnouncementTapAccess.unread && id != null && ownsId) {
+      _nativeReminders?.remember(id, result);
+    }
+    if (access != JPushAnnouncementTapAccess.denied) {
+      iPrint('[JPush] 公告通知点击');
+      _tapRouter(result);
+    }
+    if (access == JPushAnnouncementTapAccess.unread || id == null || !ownsId) {
+      return;
+    }
+    _nativeReminders?.forget(id);
+    try {
+      await clearJPushReminderById(id);
+    } on Exception {
+      iPrint('[JPush] 公告通知单条清理失败');
+    }
   }
 
   /// 冷启动通知补投（getLaunchAppNotification；非通知拉起时为空 map）。
@@ -294,9 +381,15 @@ class JPushSdkWiring {
       if (_activeGrant == grant &&
           _readConsent() == grant &&
           launch.isNotEmpty) {
-        iPrint('[JPush] 冷启动通知点击补投');
-        final Map<String, dynamic> payload = extractJPushRoutingPayload(launch);
-        _tapRouter(parseNotificationPayload(payload));
+        final payload = extractJPushRoutingPayload(launch);
+        final result = parseNotificationPayload(payload);
+        if (resolveNotificationType(payload) ==
+            NotificationType.organizationAnnouncement) {
+          await _handleAnnouncementTap(launch, result, grant);
+        } else {
+          iPrint('[JPush] 冷启动通知点击补投');
+          _tapRouter(result);
+        }
       }
     } on Exception catch (e) {
       iPrint('[JPush] 冷启动通知查询失败: $e');
@@ -339,6 +432,38 @@ class JPushSdkWiring {
   }
 }
 
+int? _announcementNotificationId(Map<dynamic, dynamic> event) {
+  final extras = event['extras'];
+  final envelope = extras is Map ? extras : event;
+  final rawId = envelope['cn.jpush.android.NOTIFICATION_ID'];
+  final id = rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '');
+  return id != null && id > 0 && id <= 0x7fffffff ? id : null;
+}
+
+Future<JPushAnnouncementTapAccess> _verifyAnnouncementTap(
+  NotificationAnnouncementRoute route,
+) async {
+  final session = authSessionReader.current;
+  if (!authSessionReader.isCurrent(session)) {
+    return JPushAnnouncementTapAccess.denied;
+  }
+  try {
+    final item = await EnterpriseAnnouncementApi(HttpClient.client)
+        .detail(route.organizationId, route.messageId);
+    if (!authSessionReader.isCurrent(session)) {
+      return JPushAnnouncementTapAccess.denied;
+    }
+    return item.read
+        ? JPushAnnouncementTapAccess.read
+        : JPushAnnouncementTapAccess.unread;
+  } on OrganizationApiException catch (error) {
+    if (!error.isForbidden && !error.isNotFound && !error.isUnauthorized) {
+      rethrow;
+    }
+    return JPushAnnouncementTapAccess.denied;
+  }
+}
+
 /// 通知点击默认路由（语义镜像 A7 `PushNotificationService._navigateByResult`：
 /// 未登录忽略；context 未挂载 500ms×5 次延迟重试——冷启动时 go_router
 /// 尚未就绪）。
@@ -350,7 +475,15 @@ void routeNotificationTapLikePushService(
   NotificationParseResult result, [
   int retry = 0,
   Object? expectedGrant,
+  AuthSessionScope? expectedSession,
 ]) {
+  final announcementSession = result is NotificationAnnouncementRoute
+      ? expectedSession ?? authSessionReader.current
+      : null;
+  if (announcementSession != null &&
+      !authSessionReader.isCurrent(announcementSession)) {
+    return;
+  }
   if (expectedGrant != null &&
       OptionalSdkConsent.instance.grant(OptionalSdkPurpose.push) !=
           expectedGrant) {
@@ -364,7 +497,12 @@ void routeNotificationTapLikePushService(
   if (context == null || !context.mounted) {
     if (retry < 5) {
       Future<dynamic>.delayed(const Duration(milliseconds: 500), () {
-        routeNotificationTapLikePushService(result, retry + 1, expectedGrant);
+        routeNotificationTapLikePushService(
+          result,
+          retry + 1,
+          expectedGrant,
+          announcementSession,
+        );
       });
       return;
     }
@@ -384,6 +522,8 @@ void routeNotificationTapLikePushService(
     case NotificationOrgInvitationRoute():
       iPrint('[JPush] 导航到我的组织邀请页');
       context.go(result.toRoutePath());
+    case NotificationAnnouncementRoute():
+      navigateToOrganizationAnnouncement(context, result);
     case NotificationParseSkip(:final reason):
       iPrint('[JPush] 跳过路由: reason=$reason');
   }

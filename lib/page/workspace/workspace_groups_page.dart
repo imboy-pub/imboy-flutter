@@ -19,6 +19,7 @@ import 'package:imboy/component/ui/button.dart';
 import 'package:imboy/component/ui/ios_settings_ui.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/store/model/group_model.dart';
+import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/page/group/file/group_file_page.dart';
 import 'package:imboy/page/workspace/workspace_data_providers.dart';
 import 'package:imboy/page/workspace/workspace_group_create_page.dart';
@@ -68,13 +69,48 @@ class WorkspaceGroupsPage extends ConsumerWidget {
             /* watched provider 呈现失败态 */
           }
         },
-        onCreateGroup: () => Navigator.of(context).push(
-          CupertinoPageRoute<void>(
-            builder: (_) => WorkspaceGroupCreatePage(workspaceId: wsId),
-          ),
-        ),
+        onCreateGroup: () => _createGroup(context, ref, wsId),
       ),
     );
+  }
+
+  Future<void> _createGroup(
+    BuildContext context,
+    WidgetRef ref,
+    String wsId,
+  ) async {
+    final route = ModalRoute.of(context);
+    if (route?.isCurrent != true) return;
+    final user = UserRepoLocal.to;
+    final session = user.sessionGeneration;
+    final result = await Navigator.of(context)
+        .push<({String id, String title})>(
+          CupertinoPageRoute<({String id, String title})>(
+            builder: (_) => WorkspaceGroupCreatePage(workspaceId: wsId),
+          ),
+        );
+    if (!context.mounted ||
+        result == null ||
+        !user.isCurrentSession(session) ||
+        user.isClearingSession) {
+      return;
+    }
+    final gid = result.id;
+    final page = context.widget as WorkspaceGroupsPage;
+    final currentId =
+        page.workspaceId ?? ref.read(currentWorkspaceProvider)?.id;
+    final id = BigInt.tryParse(gid);
+    if (currentId != wsId ||
+        id == null ||
+        id <= BigInt.zero ||
+        id > BigInt.parse('9223372036854775807') ||
+        id.toString() != gid) {
+      return;
+    }
+    ref.invalidate(workspaceGroupsProvider(wsId));
+    if (route?.isCurrent == true) {
+      context.push('/chat/$gid', extra: {'type': 'C2G', 'title': result.title});
+    }
   }
 }
 

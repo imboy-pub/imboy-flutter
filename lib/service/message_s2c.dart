@@ -1367,6 +1367,11 @@ class MessageS2CService {
     Map<String, dynamic> payload,
     AccountPreferences owner,
   ) async {
+    if (payload.containsKey('conversation_kind') ||
+        payload.containsKey('conversation_id')) {
+      await _handleOrganizationDirectReadSync(payload, owner);
+      return;
+    }
     final plan = await MessageReadSyncPlan.build(
       payload,
       lookupConversationType: _lookupReadSyncConversationType,
@@ -1409,6 +1414,47 @@ class MessageS2CService {
       conversations.close();
       parentChat.close();
     }
+  }
+
+  /// Organization direct read sync belongs to the enterprise domain only.
+  /// Malformed or half-key frames are ignored (fail-closed) and never fall
+  /// through to the personal conversation provider.
+  static Future<void> _handleOrganizationDirectReadSync(
+    Map<String, dynamic> payload,
+    AccountPreferences owner,
+  ) async {
+    _requireReadOwner(owner, null);
+    final kind = parseModelString(payload['conversation_kind']);
+    if (kind != 'organization_direct') return;
+    final orgId = parseModelString(payload['organization_id']);
+    final convId = parseModelString(payload['conversation_id']);
+    if (!_isPositiveDecimal(orgId) || !_isPositiveDecimal(convId)) return;
+    final rawIds = payload['msg_ids'];
+    final ids = <String>[];
+    if (rawIds is List) {
+      for (final item in rawIds) {
+        final id = parseModelString(item);
+        if (id.isNotEmpty && id.length <= 80) ids.add(id);
+      }
+    }
+    if (ids.isEmpty) return;
+    final rawReadAt = payload['read_at'];
+    final readAt = rawReadAt is int
+        ? rawReadAt
+        : int.tryParse(parseModelString(rawReadAt)) ?? 0;
+    if (!owner.isCurrent) return;
+    AppEventBus.fireData({
+      'organization_id': orgId,
+      'conversation_id': convId,
+      'msg_ids': ids,
+      'read_at': readAt,
+    }, 'OrganizationDirectReadSync');
+  }
+
+  static bool _isPositiveDecimal(String value) {
+    if (!RegExp(r'^[0-9]{1,19}$').hasMatch(value)) return false;
+    final parsed = BigInt.tryParse(value);
+    return parsed != null && parsed > BigInt.zero;
   }
 
   /// 按本地会话表判定 message_read_sync 的目标会话类型（Q04-F05）。

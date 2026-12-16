@@ -18,10 +18,11 @@ extension OlmSessionInbound on OlmSessionService {
     String? messageId,
     String? inboxScope,
     String? ciphertextDigest,
+    String? sessionScope,
   }) async {
     final guard = _captureSessionGuard();
     await ensureInitialized();
-    final lockKey = '$peerUid:$peerDeviceId';
+    final lockKey = _lockKey(peerUid, peerDeviceId, sessionScope);
     final lock = _sessionLocks.putIfAbsent(lockKey, () => Lock());
     return lock.synchronized(() async {
       guard();
@@ -34,7 +35,7 @@ extension OlmSessionInbound on OlmSessionService {
       }
 
       final account = await _loadOrCreateAccount(guard);
-      var session = await _loadSession(peerUid, peerDeviceId);
+      var session = await _loadSession(peerUid, peerDeviceId, sessionScope);
       guard();
 
       String? preKeyPlaintext;
@@ -87,6 +88,7 @@ extension OlmSessionInbound on OlmSessionService {
           decryptedPayload: result.plaintext as String,
           inboxScope: inboxScope,
           ciphertextDigest: ciphertextDigest,
+          sessionScope: sessionScope,
         );
         guard();
         // 入站会话建立后，本端可能需补传 OTK
@@ -125,6 +127,7 @@ extension OlmSessionInbound on OlmSessionService {
         decryptedPayload: plaintext,
         inboxScope: inboxScope,
         ciphertextDigest: ciphertextDigest,
+        sessionScope: sessionScope,
       );
       return plaintext;
     });
@@ -141,9 +144,10 @@ extension OlmSessionInbound on OlmSessionService {
     String? decryptedPayload,
     String? inboxScope,
     String? ciphertextDigest,
+    String? sessionScope,
   }) async {
     if (messageId != null) {
-      final store = await _requireStore(peerUid, peerDeviceId);
+      final store = await _requireStore(peerUid, peerDeviceId, sessionScope);
       final pickleKey = await _pickleKey(guard);
       final hasRecoveryContext =
           inboxScope != null &&
@@ -154,7 +158,7 @@ extension OlmSessionInbound on OlmSessionService {
       try {
         accepted = await store.dedupeAndPersistSession(
           messageId: messageId,
-          peerUid: peerUid,
+          peerUid: _storeUid(peerUid, sessionScope),
           peerDeviceId: peerDeviceId,
           pickle: session.toPickleEncrypted(pickleKey),
           scope: hasRecoveryContext ? inboxScope : null,
@@ -163,16 +167,22 @@ extension OlmSessionInbound on OlmSessionService {
         );
         guard();
       } on Object {
-        _sessions.remove(_sessionKey(peerUid, peerDeviceId));
+        _sessions.remove(_sessionKey(peerUid, peerDeviceId, sessionScope));
         rethrow;
       }
       if (!accepted) {
-        _sessions.remove(_sessionKey(peerUid, peerDeviceId));
+        _sessions.remove(_sessionKey(peerUid, peerDeviceId, sessionScope));
         throw DuplicateMessageException(messageId);
       }
-      _sessions[_sessionKey(peerUid, peerDeviceId)] = session;
+      _sessions[_sessionKey(peerUid, peerDeviceId, sessionScope)] = session;
     } else {
-      await _persistSession(peerUid, peerDeviceId, session, guard);
+      await _persistSession(
+        peerUid,
+        peerDeviceId,
+        session,
+        guard,
+        sessionScope,
+      );
     }
   }
 

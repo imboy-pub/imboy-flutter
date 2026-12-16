@@ -20,6 +20,8 @@ import 'package:imboy/page/workspace/workspace_view_widgets.dart';
 import 'package:imboy/page/workspace_shell/workspace_account_menu.dart';
 import 'package:imboy/page/workspace_shell/workspace_message_filter.dart';
 import 'package:imboy/page/workspace_shell/workspace_shell_provider.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
+import 'package:imboy/modules/organization/presentation/organization_direct_conversation_provider.dart';
 import 'package:imboy/service/event_bus.dart';
 import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/service/websocket_events.dart';
@@ -75,6 +77,11 @@ class _WorkspaceConversationsPageState
         if (event.data is ConversationModel &&
             (event.data as ConversationModel).type == 'C2G') {
           _scheduleRefresh();
+          return;
+        }
+        if (event.dataType == 'OrganizationDirectReadSync' ||
+            event.dataType == 'OrganizationDirectSaved') {
+          _scheduleRefresh();
         }
       }),
     );
@@ -103,7 +110,16 @@ class _WorkspaceConversationsPageState
         ref.read(workspaceAccessProvider(_target(id)).notifier).refresh(),
       );
     }
+    final scope = _orgScope();
+    if (scope.uid.isNotEmpty && scope.organizationId.isNotEmpty) {
+      ref.invalidate(organizationDirectConversationsProvider(scope));
+    }
   }
+
+  OrganizationDirectListScope _orgScope() => (
+    uid: ref.read(currentUserProvider)?.uid ?? '',
+    organizationId: ref.read(workspaceShellProvider).organizationId,
+  );
 
   void _scheduleExpiry(List<WorkspaceConversationModel> list) {
     final now = ref.read(workspaceMessageClockProvider)();
@@ -151,13 +167,29 @@ class _WorkspaceConversationsPageState
       }
     });
     final id = ws?.id ?? '';
-    final body = id.isEmpty
+    final uid = ref.watch(
+      currentUserProvider.select((user) => user?.uid ?? ''),
+    );
+    final orgId = ref.watch(workspaceShellProvider).organizationId;
+    final orgDms = (uid.isEmpty || orgId.isEmpty)
+        ? const <OrganizationDirectConversation>[]
+        : (ref
+                  .watch(
+                    organizationDirectConversationsProvider((
+                      uid: uid,
+                      organizationId: orgId,
+                    )),
+                  )
+                  .asData
+                  ?.value ??
+              const <OrganizationDirectConversation>[]);
+    final body = id.isEmpty && orgDms.isEmpty
         ? WorkspaceEmptyView(
             icon: CupertinoIcons.chat_bubble,
             title: t.chat.groupChat,
             subtitle: t.workspace.emptyNoWorkspace,
           )
-        : _body(id);
+        : _body(id, orgDms, orgId);
     if (widget.embedded) return body;
     return IosPageTemplate(
       title: t.chat.groupChat,
@@ -178,12 +210,26 @@ class _WorkspaceConversationsPageState
   WorkspaceAccessTarget _target(String id) =>
       (workspaceId: id, resource: kWorkspaceAccessContentResource);
 
-  Widget _body(String id) => WorkspaceAccessGuard(
-    key: ValueKey('workspace-content-$id'),
-    target: _target(id),
-    active: widget.active,
-    builder: (_, access) => _messageList(id, access.rows),
-  );
+  Widget _body(
+    String id,
+    List<OrganizationDirectConversation> orgDms,
+    String orgId,
+  ) {
+    if (id.isEmpty) {
+      return _messageList(
+        '',
+        const <WorkspaceConversationModel>[],
+        orgDms,
+        orgId,
+      );
+    }
+    return WorkspaceAccessGuard(
+      key: ValueKey('workspace-content-$id'),
+      target: _target(id),
+      active: widget.active,
+      builder: (_, access) => _messageList(id, access.rows, orgDms, orgId),
+    );
+  }
 
   List<WorkspaceConversationModel> _visibleRows(
     List<WorkspaceConversationModel> rows,
@@ -192,8 +238,6 @@ class _WorkspaceConversationsPageState
     bool matchesFilter(WorkspaceConversationModel row) =>
         switch (widget.filter) {
           WorkspaceMessageFilter.all => true,
-          // 快照只有群维度行；快照无字段支撑的筛选项一律无匹配（空态展示，
-          // 待服务端补 mention/内外部/标记/单聊字段后逐项点亮）。
           WorkspaceMessageFilter.unread => row.unreadCount > 0,
           WorkspaceMessageFilter.group => true,
           _ => false,
@@ -212,14 +256,44 @@ class _WorkspaceConversationsPageState
       });
   }
 
-  Future<void> _refresh(String id) async {
-    await ref.read(workspaceAccessProvider(_target(id)).notifier).refresh();
+  List<OrganizationDirectConversation> _visibleDms(
+    List<OrganizationDirectConversation> rows,
+  ) {
+    bool matchesFilter(OrganizationDirectConversation row) =>
+        switch (widget.filter) {
+          WorkspaceMessageFilter.all || WorkspaceMessageFilter.dm => true,
+          WorkspaceMessageFilter.unread => row.unreadCount > 0,
+          _ => false,
+        };
+    final query = _search.text.trim().toLowerCase();
+    return rows
+        .where(
+          (row) =>
+              matchesFilter(row) &&
+              row.displayTitle.toLowerCase().contains(query),
+        )
+        .toList(growable: false);
   }
 
-  Widget _messageList(String id, List<WorkspaceConversationModel> rows) {
+  Future<void> _refresh(String id) async {
+    if (id.isNotEmpty) {
+      await ref.read(workspaceAccessProvider(_target(id)).notifier).refresh();
+    }
+    final scope = _orgScope();
+    if (scope.uid.isNotEmpty && scope.organizationId.isNotEmpty) {
+      ref.invalidate(organizationDirectConversationsProvider(scope));
+    }
+  }
+
+  Widget _messageList(
+    String id,
+    List<WorkspaceConversationModel> rows,
+    List<OrganizationDirectConversation> orgDms,
+    String orgId,
+  ) {
     _scheduleExpiry(rows);
     final now = ref.read(workspaceMessageClockProvider)();
-    final visible = _visibleRows(
+    final visibleGroups = _visibleRows(
       rows.map((row) {
         if (row.expiresAt <= 0 || row.expiresAt > now) return row;
         return WorkspaceConversationModel(
@@ -230,6 +304,8 @@ class _WorkspaceConversationsPageState
         );
       }).toList(),
     );
+    final visibleDms = _visibleDms(orgDms);
+    final total = visibleDms.length + visibleGroups.length;
     return CustomScrollView(
       key: ValueKey('workspace-messages-$id'),
       slivers: [
@@ -244,22 +320,29 @@ class _WorkspaceConversationsPageState
             ),
           ),
         ),
-        if (visible.isEmpty)
+        if (total == 0)
           SliverFillRemaining(hasScrollBody: false, child: _emptyMessages()),
         SliverList.builder(
-          itemCount: visible.length,
+          itemCount: total,
           itemBuilder: (_, index) {
             final brightness = Theme.of(context).brightness;
+            final isDm = index < visibleDms.length;
+            final Widget rowWidget = isDm
+                ? _DirectMessageRow(
+                    dm: visibleDms[index],
+                    organizationId: orgId,
+                  )
+                : _MessageRow(
+                    row: visibleGroups[index - visibleDms.length],
+                    avatarLoader: ref.read(workspaceGroupAvatarLoaderProvider),
+                  );
             return Column(
               children: [
-                _MessageRow(
-                  row: visible[index],
-                  avatarLoader: ref.read(workspaceGroupAvatarLoaderProvider),
-                ),
+                rowWidget,
                 // 分隔线：左 16(页面 padding) + 56(头像) + 12(间距) = 84，
                 // 与文字左缘对齐（同 Personal 会话列表，DESIGN.md 8.3 A）；
                 // 末行不画——多一条线会让列表看起来"还没到底"。
-                if (index < visible.length - 1)
+                if (index < total - 1)
                   Padding(
                     padding: const EdgeInsets.only(left: 84),
                     child: Divider(
@@ -440,6 +523,109 @@ class _MessageRow extends StatelessWidget {
                           color: AppColors.iosGray,
                         )
                         .copyWith(height: 1.3, letterSpacing: -0.2),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DirectMessageRow extends StatelessWidget {
+  const _DirectMessageRow({required this.dm, required this.organizationId});
+
+  final OrganizationDirectConversation dm;
+  final String organizationId;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.t;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return CellPressable(
+      onTap: () => context.push(
+        '/organization/$organizationId/direct/${dm.id}',
+        extra: {
+          'peerUserId': dm.peerUserId,
+          'peerTitle': dm.displayTitle,
+          'peerAvatar': dm.peerAvatar,
+        },
+      ),
+      child: Container(
+        key: ValueKey('workspace-direct-${dm.id}'),
+        color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.regular,
+          vertical: AppSpacing.medium,
+        ),
+        child: Row(
+          children: [
+            BadgeWidget(
+              key: ValueKey('workspace-direct-unread-${dm.id}'),
+              showBadge: dm.unreadCount > 0,
+              semanticLabel: t.common.unreadCount(count: '${dm.unreadCount}'),
+              content: Text(
+                dm.unreadCount > 99 ? '99+' : '${dm.unreadCount}',
+                style: context
+                    .textStyle(
+                      FontSizeType.caption2,
+                      color: AppColors.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    )
+                    .copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+              ),
+              color: AppColors.iosRed,
+              padding: const EdgeInsets.all(5),
+              top: -4,
+              left: -4,
+              right: null,
+              child: Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primaryContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  CupertinoIcons.person_fill,
+                  color: theme.colorScheme.onPrimaryContainer,
+                ),
+              ),
+            ),
+            AppSpacing.horizontalMedium,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    dm.displayTitle,
+                    style: context
+                        .textStyle(
+                          FontSizeType.body,
+                          fontWeight: FontWeight.w600,
+                          color: isDark
+                              ? AppColors.darkTextPrimary
+                              : AppColors.lightTextPrimary,
+                        )
+                        .copyWith(letterSpacing: -0.4),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  AppSpacing.verticalTiny,
+                  Text(
+                    t.workspace.filterDm,
+                    style: context.textStyle(
+                      FontSizeType.subheadline,
+                      color: AppColors.iosGray,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

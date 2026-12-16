@@ -43,6 +43,13 @@ class MessageReadSyncPlan {
     Map<String, dynamic> payload, {
     Future<String?> Function(String peer)? lookupConversationType,
   }) async {
+    // Organization direct frames carry explicit conversation keys and are
+    // handled by their own branch. Any such frame (including malformed or
+    // half-key ones) must never fall through to personal C2C/C2G read plans.
+    if (payload.containsKey('conversation_kind') ||
+        payload.containsKey('conversation_id')) {
+      return null;
+    }
     final explicitType =
         normalizeConversationType(payload['conversation_type']) ??
         normalizeConversationType(payload['type']);
