@@ -753,8 +753,9 @@ class _OrganizationDirectConversationPageState
       );
     }
     items.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    _trackNewest(items);
     if (items.isEmpty) {
+      _listSignature = '';
+      _followNewest = true;
       return Center(
         child: Text(
           _error == null || _error!.isEmpty ? '' : _error!,
@@ -765,6 +766,7 @@ class _OrganizationDirectConversationPageState
         ),
       );
     }
+    _trackNewest(items);
     return NotificationListener<ScrollUpdateNotification>(
       onNotification: _onListScroll,
       child: ListView.builder(

@@ -86,6 +86,18 @@ void main() {
   setUp(initUxHarness);
   tearDown(teardownUxHarness);
 
+  testWidgets('an empty conversation can display its first realtime message', (
+    tester,
+  ) async {
+    await _pumpPage(tester, rows: []);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    _fireRealtime(1);
+    await pumpUntilUxFound(tester, find.text('row 1'));
+    expect(_visible('row 1'), findsOneWidget);
+  });
+
   testWidgets('opens the file confirmation only for an object reference', (
     tester,
   ) async {
