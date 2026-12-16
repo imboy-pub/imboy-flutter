@@ -25,7 +25,7 @@ class OrganizationDirectMessageBubble extends StatelessWidget {
       alignment: item.mine ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
         key: ValueKey('org-direct-msg-${item.id}'),
-        onTap: onRetry,
+        onTap: onRetry ?? item.openAttachment,
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 4),
           padding: AppSpacing.allSmall,

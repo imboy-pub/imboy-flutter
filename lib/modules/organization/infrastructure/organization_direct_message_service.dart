@@ -26,12 +26,14 @@ class DecodedOrganizationDirectMessage {
     this.encrypted = false,
     this.failed = false,
     this.failureReason,
+    this.attachmentPayload,
   });
 
   final String text;
   final bool encrypted;
   final bool failed;
   final String? failureReason;
+  final Object? attachmentPayload;
 }
 
 class OrganizationDirectMessageService {
@@ -116,6 +118,7 @@ class OrganizationDirectMessageService {
       return DecodedOrganizationDirectMessage(
         text: extractText(message.payload),
         encrypted: false,
+        attachmentPayload: message.payload,
       );
     }
     final rawE2ee = message.e2ee;
@@ -170,6 +173,7 @@ class OrganizationDirectMessageService {
     return DecodedOrganizationDirectMessage(
       text: extractText(result),
       encrypted: true,
+      attachmentPayload: result,
     );
   }
 

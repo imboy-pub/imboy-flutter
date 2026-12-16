@@ -109,6 +109,7 @@ class IMBoyCacheManager {
     /// （见 resource-access-control.md §9）。
     bool publicDirect = false,
     AccountLocalTaskOwner? owner,
+    bool revalidate = false,
   }) {
     return _owned<File>(
       owner,
@@ -119,6 +120,7 @@ class IMBoyCacheManager {
         maxRetries: maxRetries,
         validateImageData: validateImageData,
         publicDirect: publicDirect,
+        revalidate: revalidate,
         owner: account,
         cancelToken: cancel,
         requireCurrent: check,
@@ -211,6 +213,7 @@ class IMBoyCacheManager {
     required int maxRetries,
     required bool validateImageData,
     required bool publicDirect,
+    required bool revalidate,
     required AccountLocalTaskOwner owner,
     required CancelToken cancelToken,
     required void Function() requireCurrent,
@@ -221,6 +224,7 @@ class IMBoyCacheManager {
       maxRetries: maxRetries,
       validateImageData: validateImageData,
       publicDirect: publicDirect,
+      revalidate: revalidate,
       owner: owner,
       cancelToken: cancelToken,
       requireCurrent: requireCurrent,

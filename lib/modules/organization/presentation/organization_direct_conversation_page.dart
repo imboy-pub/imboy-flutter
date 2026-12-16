@@ -13,6 +13,9 @@ import 'package:flutter_chat_core/flutter_chat_core.dart' show Message;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/component/chat/message.dart' show confirmOpenFile;
+import 'package:imboy/service/assets.dart';
+import 'package:imboy/service/e2ee/attachment_open_registry.dart';
 import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
 import 'package:imboy/modules/organization/domain/organization_direct_message_item.dart';
 import 'package:imboy/modules/organization/domain/organization_direct_read_state.dart';
@@ -330,7 +333,7 @@ class _OrganizationDirectConversationPageState
     for (final row in rows) {
       if (_decoded.containsKey(row.msgId)) continue;
       final local = _localText[row.msgId];
-      if (local != null) {
+      if (local != null && row.msgType != 'file' && row.msgType != 'image') {
         _decoded[row.msgId] = DecodedOrganizationDirectMessage(
           text: local,
           encrypted: row.isEncrypted,
@@ -682,6 +685,40 @@ class _OrganizationDirectConversationPageState
     );
   }
 
+  VoidCallback? _attachmentAction(
+    OrganizationDirectHistoryMessage row,
+    DecodedOrganizationDirectMessage? decoded,
+  ) {
+    if ((row.msgType != 'file' && row.msgType != 'image') ||
+        decoded == null ||
+        decoded.failed) {
+      return null;
+    }
+    final payload = decoded.attachmentPayload;
+    if (payload is! Map) return null;
+    final key = payload['uri'];
+    if (key is! String || !AssetsService.isObjectKey(key)) return null;
+    return () {
+      if (payload.containsKey('attachment_descriptor')) {
+        final descriptor = payload['attachment_descriptor'];
+        if (descriptor is! Map ||
+            descriptor['object_key'] != key ||
+            !AttachmentOpenRegistry.registerFromMessage(
+              payload: payload,
+              messageId: row.msgId,
+              chatType: 'C2C',
+              fromUid: row.from,
+              toUid: row.to,
+            )) {
+          return;
+        }
+      }
+      unawaited(
+        confirmOpenFile(context, key, fileName: decoded.text, revalidate: true),
+      );
+    };
+  }
+
   Widget _messageList(Brightness brightness) {
     if (_loading && _history.isEmpty && _local.isEmpty) {
       return const Center(child: CircularProgressIndicator());
@@ -698,6 +735,7 @@ class _OrganizationDirectConversationPageState
           createdAt: row.createdAt,
           text: local ?? _decoded[row.msgId]?.text ?? '',
           failed: local == null && _decoded[row.msgId]?.failed == true,
+          openAttachment: _attachmentAction(row, _decoded[row.msgId]),
         ),
       );
     }

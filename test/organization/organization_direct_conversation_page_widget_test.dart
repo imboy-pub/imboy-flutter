@@ -10,6 +10,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoAlertDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -53,13 +54,16 @@ void _fireRealtime(int n) => AppEventBus.fireData(
   'OrganizationDirectHistoryMessage',
 );
 
-Future<void> _pumpPage(WidgetTester tester) async {
+Future<void> _pumpPage(
+  WidgetTester tester, {
+  List<Map<String, dynamic>>? rows,
+}) async {
   uxInstallStub(
     RouteStubAdapter([
       (
         '/direct-conversations/$_convId/messages',
         [
-          (200, _history([for (var n = 1; n <= 30; n++) _row(n)])),
+          (200, _history(rows ?? [for (var n = 1; n <= 30; n++) _row(n)])),
         ],
       ),
     ]),
@@ -81,6 +85,36 @@ Finder _visible(String text) => find.text(text).hitTestable();
 void main() {
   setUp(initUxHarness);
   tearDown(teardownUxHarness);
+
+  testWidgets('opens the file confirmation only for an object reference', (
+    tester,
+  ) async {
+    await _pumpPage(
+      tester,
+      rows: [
+        {
+          ..._row(1),
+          'msg_type': 'file',
+          'payload': {
+            'name': 'report.pdf',
+            'uri': 'file_1700000000000_abcd/report.pdf',
+          },
+        },
+        {
+          ..._row(2),
+          'msg_type': 'file',
+          'payload': {'name': 'raw.pdf', 'uri': 'https://example.test/raw.pdf'},
+        },
+      ],
+    );
+    await pumpUntilUxFound(tester, find.text('report.pdf'));
+    await tester.tap(find.text('raw.pdf'));
+    await tester.pump();
+    expect(find.byType(CupertinoAlertDialog), findsNothing);
+    await tester.tap(find.text('report.pdf'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CupertinoAlertDialog), findsOneWidget);
+  });
 
   testWidgets('opens on the newest row and follows a realtime row', (
     tester,

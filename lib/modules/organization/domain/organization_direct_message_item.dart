@@ -10,6 +10,7 @@ class OrganizationDirectMessageItem {
     required this.text,
     this.failed = false,
     this.pending,
+    this.openAttachment,
   });
 
   final String id;
@@ -18,4 +19,5 @@ class OrganizationDirectMessageItem {
   final String text;
   final bool failed;
   final MessageModel? pending;
+  final void Function()? openAttachment;
 }
