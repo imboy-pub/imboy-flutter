@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "generated_from": {
-    "app_head": "93210cabb7390b7acfc50c6f06db0773c9a1da7c",
-    "backend_head": "c991c4e3f7ae9d1cbd87c0d0310b2f2fae3a7730",
+    "app_head": "e42ee0d3f95e67fb256c487665d516db6eee4184",
+    "backend_head": "63d8ea02d5f5b3983b8e6e6a27b4d2ad90725861",
     "integration_test_count": 231,
     "lib_page_count": 174,
-    "module_page_count": 41,
-    "route_page_component_count": 167,
+    "module_page_count": 42,
+    "route_page_component_count": 168,
     "spec_count": 31
   },
   "entries": [
@@ -3674,6 +3674,16 @@
     },
     {
       "page": "lib/modules/organization/presentation/organization_detail_page.dart",
+      "mapped_targets": [],
+      "dependency_targets": [],
+      "route_registered": true,
+      "in_spec_sources": false,
+      "excluded": false,
+      "exclusion_code": null,
+      "details": ""
+    },
+    {
+      "page": "lib/modules/organization/presentation/organization_direct_conversation_page.dart",
       "mapped_targets": [],
       "dependency_targets": [],
       "route_registered": true,
