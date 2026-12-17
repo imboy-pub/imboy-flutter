@@ -16,7 +16,12 @@
 //   flutter test integration_test/enterprise/oa_login_real_backend_test.dart \
 //     -d macos \
 //     --dart-define=API_BASE_URL_OVERRIDE=http://127.0.0.1:9800 \
-//     --dart-define=OA_REAL_TEST_CREDENTIAL=ib_int_<测试专用 credential>
+//     --dart-define=OA_REAL_TEST_CREDENTIAL=<测试专用凭证>
+//
+// 遗留说明：R04（IMBOY_Internal_API_ROOT）起 internal 面仅接受 `ibs_` 系统级
+// HMAC 签名头（旧应用凭证前缀已退役、按 invalid_credential 拒绝）。本用例
+// `_issueLoginTicket` 仍发送旧 `Authorization: Bearer` 形态，需按 `ibs_` HMAC
+// 重写后方可对真实后端运行；默认环境门跳过，不参与默认套件。
 //
 // 环境门（对齐 integration_test/README.md 跳过策略：先 markTestSkipped 显式
 // 标记、调用方立即 return，禁止静默跳过）：
