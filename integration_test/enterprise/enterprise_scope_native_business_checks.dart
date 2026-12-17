@@ -383,7 +383,9 @@ Future<void> departmentAction(
 
 Future<void> checkNativeOa(WidgetTester tester) async {
   await selectEnterpriseTab(tester, t.enterpriseOa.workbenchTitle);
-  final entry = find.byKey(const Key('workbench-application-intbe02-oa-sso'));
+  // 2026-10-17 产品裁决后工作台不再列 OA 应用：入口是「应用」联调页，
+  // 经 https://imboy.pub/test_oa.html 的 JSBridge getAuthCode 按需取码。
+  final entry = find.byKey(const Key('workbench-apps-entry'));
   await waitFor(tester, entry.hitTestable());
   await tester.tap(entry);
   await waitFor(tester, find.byType(WebViewWidget));
@@ -392,25 +394,90 @@ Future<void> checkNativeOa(WidgetTester tester) async {
       .platform
       .params
       .controller;
-  final deadline = DateTime.now().add(const Duration(seconds: 40));
-  Object? result;
-  while (result != '"995011"' && DateTime.now().isBefore(deadline)) {
-    result = await tester.runAsync(
-      () => controller.runJavaScriptReturningResult(
-        'document.body.dataset.nativeSso || "loading"',
-      ),
+  Future<String> eval(String script) async {
+    final dynamic raw = await tester.runAsync(
+      () => controller.runJavaScriptReturningResult(script),
     );
+    if (raw is String) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is String) return decoded;
+      } catch (_) {}
+      return raw;
+    }
+    return '$raw';
+  }
+
+  Future<void> pumpBrief() async {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
   }
-  expect(result, '"995011"');
+
+  final pageDeadline = DateTime.now().add(const Duration(seconds: 40));
+  var ready = '';
+  while (DateTime.now().isBefore(pageDeadline)) {
+    ready = await eval(
+      'document.getElementById("oaGetCode") ? "ready" : "loading"',
+    );
+    if (ready == 'ready') break;
+    await pumpBrief();
+  }
+  expect(ready, 'ready', reason: 'OA 联调页应已加载');
+  await eval('document.getElementById("oaGetCode").click(); "clicked"');
+
+  Map<String, dynamic>? codeData;
+  final codeDeadline = DateTime.now().add(const Duration(seconds: 40));
+  while (DateTime.now().isBefore(codeDeadline)) {
+    final text = await eval('document.getElementById("oaResult").textContent');
+    try {
+      final decoded = jsonDecode(text);
+      if (decoded is Map<String, dynamic> &&
+          decoded['code'] is String &&
+          decoded['state'] is String &&
+          decoded['redirect_uri'] is String) {
+        codeData = decoded;
+        break;
+      }
+    } catch (_) {}
+    await pumpBrief();
+  }
+  expect(codeData, isNotNull, reason: 'JSBridge getAuthCode 应返回一次性 code');
+  final redirect = Uri.parse(codeData!['redirect_uri'] as String).replace(
+    queryParameters: {
+      'code': codeData['code'] as String,
+      'state': codeData['state'] as String,
+    },
+  );
+  await eval(
+    'location.href = ${jsonEncode(redirect.toString())}; "navigating"',
+  );
+
+  final deadline = DateTime.now().add(const Duration(seconds: 40));
+  var result = 'loading';
+  while (result != '995011' && DateTime.now().isBefore(deadline)) {
+    result = await eval(
+      'document.body && document.body.dataset ? (document.body.dataset.nativeSso || "loading") : "loading"',
+    );
+    await pumpBrief();
+  }
+  expect(result, '995011');
   expect(tester.takeException(), isNull);
-  final back = find.byType(BackButton).hitTestable();
+  final back = find.byType(GlassBackButton).hitTestable();
   await waitFor(tester, back);
   await tester.tap(back);
   await waitFor(tester, entry.hitTestable());
+  for (
+    var i = 0;
+    i < 30 && find.byType(WebViewWidget).evaluate().isNotEmpty;
+    i++
+  ) {
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+  }
   expect(find.byType(WebViewWidget), findsNothing);
   expect(tester.takeException(), isNull);
 }

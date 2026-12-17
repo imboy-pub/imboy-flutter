@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -7,10 +8,9 @@ import 'package:material_ui/material_ui.dart'
         BackButton,
         IconButton,
         ListTile,
-        NavigationBar,
-        NavigationDestination,
         NavigationRail,
         Scrollable,
+        Text,
         TextButton,
         TextField;
 import 'package:flutter_test/flutter_test.dart';
@@ -30,12 +30,12 @@ import 'package:imboy/page/welcome/welcome_page.dart';
 import 'package:imboy/modules/organization/presentation/organization_member_detail_page.dart';
 import 'package:imboy/modules/organization/presentation/organization_home_page.dart';
 import 'package:imboy/modules/organization/presentation/organization_detail_page.dart';
+import 'package:imboy/modules/organization/presentation/organization_picker_page.dart';
 import 'package:imboy/modules/organization/presentation/organization_departments_page.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_api.dart';
 import 'package:imboy/page/group/file/group_file_page.dart';
 import 'package:imboy/page/bottom_navigation/bottom_navigation_page.dart';
 import 'package:imboy/page/workspace_shell/workspace_shell_page.dart';
-import 'package:imboy/page/mine/mine/mine_page.dart';
 import 'package:imboy/page/chat/chat/chat_page.dart';
 import 'package:imboy/page/chat/widget/chat_input.dart';
 import 'package:imboy/page/channel/channel_detail_page.dart';
@@ -45,6 +45,7 @@ import 'package:imboy/store/api/attachment_direct_api.dart'
     show newClientUploadId;
 import 'package:imboy/component/web_view.dart';
 import 'package:imboy/component/ui/common_bar.dart';
+import 'package:imboy/component/ui/glass_bottom_bar.dart';
 import 'package:imboy/component/ui/badge_widget.dart';
 import 'package:imboy/store/api/workspace_api.dart';
 import 'package:imboy/store/model/workspace_conversation_model.dart'
@@ -213,7 +214,7 @@ void main() {
     }
     expect(find.byKey(const Key('workspace-shell-switcher')), findsNothing);
     await openPersonalEnterprisePicker(tester);
-    final enterprise = find.byKey(const Key('org-picker-tile-995101'));
+    final enterprise = find.byKey(const Key('drawer-space-995101'));
     await waitFor(tester, enterprise);
     await tester.tap(enterprise);
     await waitFor(tester, enterpriseNavigation());
@@ -280,35 +281,35 @@ Finder enterpriseNavigation() => find.byWidgetPredicate(
 
 int enterpriseSelectedIndex(WidgetTester tester) {
   final nav = tester.widget(enterpriseNavigation());
-  return nav is NavigationRail
-      ? nav.selectedIndex!
-      : (nav as NavigationBar).selectedIndex;
+  if (nav is NavigationRail) return nav.selectedIndex!;
+  return (nav as GlassBottomNavigationBar).currentIndex;
 }
 
 Future<void> selectEnterpriseTab(WidgetTester tester, String label) async {
   final nav = enterpriseNavigation();
   await waitFor(tester, nav);
-  final widget = tester.widget(nav);
-  final Finder tab;
-  if (widget is NavigationRail) {
-    expect(widget.destinations, hasLength(4));
-    tab = find.descendant(of: nav, matching: find.text(label));
-  } else {
-    expect((widget as NavigationBar).destinations, hasLength(4));
-    tab = find.descendant(
-      of: nav,
-      matching: find.byWidgetPredicate(
-        (widget) => widget is NavigationDestination && widget.label == label,
-      ),
-    );
-  }
+  final tab = find.descendant(of: nav, matching: find.text(label));
   await waitFor(tester, tab.hitTestable());
   await tester.tap(tab);
 }
 
 Future<void> selectPersonal(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('workspace-shell-switcher')));
-  final personal = find.byKey(const Key('org-picker-personal-entry'));
+  // 手机企业壳只在消息 tab 的顶栏暴露全局空间入口；其他 tab 先切到消息。
+  if (enterpriseNavigation().evaluate().isNotEmpty) {
+    await selectEnterpriseTab(tester, t.chat.titleMessage);
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+  final switcher =
+      find
+          .byKey(const Key('enterprise-shell-menu-button'))
+          .evaluate()
+          .isNotEmpty
+      ? find.byKey(const Key('enterprise-shell-menu-button'))
+      : find.byKey(const Key('workspace-shell-switcher'));
+  await waitFor(tester, switcher.hitTestable());
+  await tester.tap(switcher.hitTestable());
+  await tester.pump(const Duration(milliseconds: 300));
+  final personal = find.byKey(const Key('drawer-space-personal'));
   await waitFor(tester, personal);
   await tester.tap(personal);
   await waitFor(tester, find.byType(BottomNavigationPage));
@@ -440,8 +441,9 @@ Finder personalTab(String key) {
 }
 
 Future<void> openPersonalEnterprisePicker(WidgetTester tester) async {
-  // 选择页已在栈顶时直接用（r3/r4 实证：重复打开时 MinePage 被盖，
-  // 切换入口 hitTestable 永假）。
+  // 个人壳的共享空间入口（GZAPP-04 G9 后 MinePage 不再承载切换企业）：
+  // 点会话 tab 的个人头像按钮打开 WorkspaceDrawerMenu，再选企业或
+  // 「创建 / 加入企业」。
   if (find.byKey(const Key('org-picker-join-entry')).evaluate().isNotEmpty ||
       find
           .byKey(const Key('org-picker-personal-entry'))
@@ -449,21 +451,20 @@ Future<void> openPersonalEnterprisePicker(WidgetTester tester) async {
           .isNotEmpty) {
     return;
   }
-  final mine = personalTab('tab_mine');
-  await waitFor(tester, mine.hitTestable());
-  await tester.tap(mine);
-  final switcher = find.descendant(
-    of: find.byType(MinePage),
-    matching: find.text(t.organization.picker.switchEnterprise),
-  );
-  await waitFor(tester, switcher.hitTestable());
-  await tester.tap(switcher);
+  await tester.tap(personalTab('tab_conversations'));
+  final avatar = find.byKey(const ValueKey('personal-shell-drawer-avatar'));
+  await waitFor(tester, avatar.hitTestable());
+  await tester.tap(avatar);
+  await tester.pump(const Duration(milliseconds: 300));
 }
 
 Future<void> joinEnterprise(WidgetTester tester) async {
   const code = String.fromEnvironment('TEST_JOIN_CODE');
   expect(code, matches(RegExp(r'^[A-Z0-9]{8}$')));
   await openPersonalEnterprisePicker(tester);
+  final joinEntry = find.text(t.workspace.createOrJoinEnterprise);
+  await waitFor(tester, joinEntry.hitTestable());
+  await tester.tap(joinEntry);
   final join = find.byKey(const Key('org-picker-join-entry'));
   await waitFor(tester, join);
   // 手机屏折叠区外的底部入口：先滚动进可视区再要求 hit-testable
@@ -479,10 +480,8 @@ Future<void> joinEnterprise(WidgetTester tester) async {
     'center=${join.evaluate().isNotEmpty ? tester.getCenter(join) : 'n/a'}',
   );
   await waitFor(tester, join.hitTestable());
-  // org-B fixture 当前为 995301（intbe02-org-b，邀请码 EOJOIN99）；
-  // 995102 是 995101 的根部门 id，不能作为组织断言目标（r11 实证
-  // GET /organizations/995102 即源于本地残留的旧种子成员行）。
-  expect(find.byKey(const Key('org-picker-tile-995301')), findsNothing);
+  // 隔离 fixture 的 org-B 为 995102（intbe02-org-b）。
+  expect(find.byKey(const Key('org-picker-tile-995102')), findsNothing);
   // 诊断轮：默认 warnIfMissed=true，若仍有遮挡，框架会打印覆盖者清单。
   await tester.tap(join, warnIfMissed: true);
   final input = find.byKey(const Key('org-join-code-field'));
@@ -496,6 +495,27 @@ Future<void> joinEnterprise(WidgetTester tester) async {
   await tester.tap(submit);
   final nav = enterpriseNavigation();
   await waitFor(tester, nav);
+  for (
+    var i = 0;
+    i < 50 && find.byType(OrganizationPickerPage).evaluate().isNotEmpty;
+    i++
+  ) {
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+  }
+  if (find.byType(OrganizationPickerPage).evaluate().isNotEmpty) {
+    final texts = find
+        .byType(Text)
+        .evaluate()
+        .map((e) => (e.widget as Text).data)
+        .whereType<String>()
+        .take(30)
+        .toList();
+    debugPrint('JOIN_PICKER_STILL_OPEN texts=$texts');
+  }
+  await waitFor(tester, nav.hitTestable());
 }
 
 Future<void> leaveEnterprise(WidgetTester tester) async {
@@ -509,14 +529,32 @@ Future<void> leaveEnterprise(WidgetTester tester) async {
   }
   await waitFor(tester, manage.hitTestable());
   await tester.tap(manage);
-  final leave = find.byKey(const Key('organization-detail-leave'));
   await waitFor(tester, find.text('intbe02-org-b'));
-  final directoryScroll = find.descendant(
+  final detailScroll = find.descendant(
     of: find.byType(OrganizationDetailPage),
     matching: find.byType(Scrollable),
   );
-  await waitFor(tester, directoryScroll.hitTestable());
-  await tester.scrollUntilVisible(leave, 250, scrollable: directoryScroll);
+  // 当前详情页把「退出企业」放在「企业信息」底部 Sheet 的 danger zone；
+  // 主列表只到信息入口，先滚到信息入口并打开 Sheet。
+  final info = find.byKey(const Key('organization-detail-info'));
+  for (var i = 0; i < 30 && info.hitTestable().evaluate().isEmpty; i++) {
+    final scrolls = detailScroll.hitTestable();
+    if (scrolls.evaluate().isNotEmpty) {
+      await tester.drag(scrolls.first, const Offset(0, -400));
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+  }
+  await waitFor(tester, info.hitTestable());
+  await tester.tap(info);
+  await tester.pump(const Duration(milliseconds: 300));
+  final leave = find.byKey(const Key('organization-detail-leave'));
+  for (var i = 0; i < 30 && leave.hitTestable().evaluate().isEmpty; i++) {
+    final scrolls = find.byType(Scrollable).hitTestable();
+    if (scrolls.evaluate().isNotEmpty) {
+      await tester.drag(scrolls.last, const Offset(0, -300));
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+  }
   await waitFor(tester, leave.hitTestable());
   await tester.tap(leave);
   final dialog = find.byType(AlertDialog);
@@ -534,11 +572,10 @@ Future<void> assertDeparture(WidgetTester tester) async {
     final api = OrganizationApi();
     final mine = await api.allMine();
     expect(mine.map((org) => org.id), contains('995101'));
-    // 离开 org-B（995301，intbe02-org-b）后：成员列表不再含它，
-    // detail 403（995102 是 995101 的部门 id，不能当组织探针）。
-    expect(mine.map((org) => org.id), isNot(contains('995301')));
+    // 离开 org-B（995102，intbe02-org-b）后：成员列表不再含它，detail 403。
+    expect(mine.map((org) => org.id), isNot(contains('995102')));
     await expectLater(
-      api.detail('995301'),
+      api.detail('995102'),
       throwsA(
         isA<OrganizationApiException>().having(
           (e) => e.code,

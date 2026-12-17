@@ -1,9 +1,11 @@
 """Real Android enterprise UI -> real backend SSO -> synthetic HTTPS OA."""
 import argparse
 import hashlib
+import hmac
 import http.server
 import json
 import os
+import secrets
 from pathlib import Path
 import ssl
 import subprocess
@@ -36,6 +38,9 @@ class Oa(http.server.BaseHTTPRequestHandler):
                         redirect_uri=self.redirect)
             good, identity = self.exchange(body)
             replay, _ = self.exchange(body)
+            print('OA_CALLBACK_DEBUG', good, replay,
+                  identity.get('user_id'), identity.get('external_user_id'),
+                  sorted(identity.keys()), flush=True)
             assert good == 200 and replay == 404 and identity['user_id'] == 995011
             assert identity['external_user_id'] == 'synthetic-mobile-oa-user'
             assert not self.headers.get('Authorization')
@@ -53,11 +58,29 @@ class Oa(http.server.BaseHTTPRequestHandler):
             self.send_error(500)
 
     def exchange(self, body):
+        # Internal API Root V1: /api/internal/v1/* accepts only ibs_ system
+        # credential HMAC-SHA256 (Application Credential bearer is retired).
+        system = self.fixture['native_oa_system']
+        path = '/api/internal/v1/oa/sso/exchange'
+        raw = json.dumps(body).encode()
+        timestamp = str(int(time.time()))
+        nonce = secrets.token_urlsafe(24)
+        canonical = '\n'.join([
+            'IMBOY-INTERNAL-V1', 'sha256', system['key_prefix'],
+            system['external_org'], 'POST', path, '', 'application/json',
+            '', hashlib.sha256(raw).hexdigest(), timestamp, nonce,
+        ]).encode()
+        signature = hmac.new(system['secret'].encode(), canonical, hashlib.sha256).hexdigest()
         request = urllib.request.Request(
-            f'http://127.0.0.1:{self.fixture["port"]}/api/internal/v1/oa/sso/exchange',
-            data=json.dumps(body).encode(), headers={
+            f'http://127.0.0.1:{self.fixture["port"]}{path}',
+            data=raw, headers={
                 'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + self.fixture['native_oa']['credential']})
+                'X-Imboy-Credential': system['key_prefix'],
+                'X-Imboy-Signature': 'sha256=' + signature,
+                'X-Imboy-Timestamp': timestamp,
+                'X-Imboy-Nonce': nonce,
+                'X-Imboy-Organization': system['external_org'],
+            })
         try:
             response = urllib.request.urlopen(request, timeout=10)  # nosemgrep: dynamic-urllib-use-detected — loopback fixture (127.0.0.1) SSO exchange，QA 门脚本
         except urllib.error.HTTPError as error:
