@@ -2,7 +2,6 @@ import 'package:imboy/component/ui/avatar.dart';
 import 'package:imboy/theme/default/app_colors.dart';
 import 'package:imboy/app_core/feature_flags/app_feature_registry.dart';
 import 'package:imboy/app_core/feature_flags/feature_keys.dart';
-import 'package:imboy/page/moment/moment_create_page.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -109,12 +108,8 @@ class ChannelLinkPage extends StatelessWidget {
         context,
         CupertinoIcons.square_pencil,
         context.t.channel.shareToMyStatus,
-        () => Navigator.of(context).push<void>(
-          CupertinoPageRoute(
-            builder: (_) =>
-                MomentCreatePage(initialText: '${channel.name}\n$link'),
-          ),
-        ),
+        () =>
+            context.pushNamed('moment_create', extra: '${channel.name}\n$link'),
       ),
     _row(
       context,

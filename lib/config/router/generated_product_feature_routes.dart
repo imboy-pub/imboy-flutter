@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:imboy/config/routes.dart';
 import 'package:imboy/modules/moment_social/public.dart';
+import 'package:imboy/page/moment/moment_create_page.dart';
 import 'package:imboy/component/location/widget.dart';
 import 'package:imboy/page/contact/people_nearby/people_nearby_page.dart';
 import 'package:imboy/page/channel/channel_detail_page.dart';
@@ -42,8 +43,12 @@ List<RouteBase> compiledProductFeatureRoutes() => <RouteBase>[
   GoRoute(
     path: AppRoutes.momentCreate,
     name: 'moment_create',
-    pageBuilder: (context, state) =>
-        CupertinoPage(key: state.pageKey, child: const MomentCreatePage()),
+    pageBuilder: (context, state) => CupertinoPage(
+      key: state.pageKey,
+      child: MomentCreatePage(
+        initialText: state.extra is String ? state.extra as String : '',
+      ),
+    ),
   ),
   GoRoute(
     path: '/moment_notify',
