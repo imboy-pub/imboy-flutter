@@ -210,6 +210,47 @@ void main() {
       expect(detail.hasOwner, isFalse);
     });
 
+    test('origin 缺省 / application_id null → 可空解析不抛', () {
+      final EnterpriseGroupDetail omitted = EnterpriseGroupDetail.fromJson(
+        <String, dynamic>{'group_id': '555'},
+      );
+      expect(omitted.origin, isNull);
+      expect(omitted.isApplicationOwned, isFalse);
+      expect(omitted.canArchive, isFalse);
+
+      final EnterpriseGroupDetail nullable = EnterpriseGroupDetail.fromJson(
+        detailJson(
+          origin: <String, dynamic>{
+            'application_id': null,
+            'workspace_id': null,
+            'status': null,
+            'mine': null,
+          },
+        ),
+      );
+      expect(nullable.origin, isNotNull);
+      expect(nullable.origin!.applicationId, isEmpty);
+      expect(nullable.origin!.workspaceId, isEmpty);
+      expect(nullable.origin!.status, 'active');
+      expect(nullable.origin!.mine, isFalse);
+      expect(nullable.isArchived, isFalse);
+    });
+
+    test('有效 TSID application_id 原样保留（超 2^53 精度不丢）', () {
+      final EnterpriseGroupDetail detail = EnterpriseGroupDetail.fromJson(
+        detailJson(
+          origin: <String, dynamic>{
+            'application_id': '7266418340025468930',
+            'workspace_id': 12,
+            'status': 'active',
+            'mine': true,
+          },
+        ),
+      );
+      expect(detail.origin!.applicationId, '7266418340025468930');
+      expect(detail.origin!.workspaceId, '12');
+    });
+
     test('超限 detail 常量与硬上限同源', () {
       expect(kDetailOverLimit, 'members_over_limit');
       expect(kEnterpriseGroupMaxDetailMembers, 200);

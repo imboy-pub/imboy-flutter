@@ -341,7 +341,13 @@ void main() {
       );
     });
 
-    test('未绑定原因说明「客户端不内置应用凭据」（INV-2/INV-3）', () {
+    test('未绑定原因说明「客户端不内置系统级 Root 凭证」（INV-2/INV-3）', () {
+      expect(
+        UnboundEnterpriseAppTransport.reason.contains(
+          'system-level Root credential',
+        ),
+        isTrue,
+      );
       expect(
         UnboundEnterpriseAppTransport.reason.contains(
           'must not ship inside the human client',

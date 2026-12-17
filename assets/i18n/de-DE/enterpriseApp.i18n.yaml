@@ -90,7 +90,7 @@ error500Hint: "Der Dienst ist vorübergehend gestört. Bitte später erneut vers
 error503Title: "Dienst nicht verfügbar"
 error503Hint: "Das Unternehmens-Sicherheitsgate ist geschlossen. Bitte später erneut versuchen."
 errorUnboundTitle: "Dieser Build hat keinen Unternehmenskanal"
-errorUnboundHint: "Unternehmens-Governance-Endpunkte benötigen einen Anwendungsnachweis, der nie im Client eingebettet wird. Bitte den Betreiber einen Kanal anbinden lassen."
+errorUnboundHint: "Unternehmens-Governance-Endpunkte benötigen systemweite Root-Anmeldedaten, der nie im Client eingebettet wird. Bitte den Betreiber einen Kanal anbinden lassen."
 errorNetworkTitle: "Netzwerk nicht verfügbar"
 errorNetworkHint: "Bitte Verbindung prüfen und erneut versuchen."
 errorUnknownTitle: "Unbekanntes Ergebnis"

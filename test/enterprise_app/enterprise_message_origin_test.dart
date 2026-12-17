@@ -79,6 +79,40 @@ void main() {
       expect(origin.isWellFormed, isFalse);
     });
 
+    test('application_id 缺省/null → 可空解析不抛但形态不自洽', () {
+      final EnterpriseMessageOrigin? missing = EnterpriseMessageOrigin.tryParse(
+        <String, dynamic>{
+          'kind': EnterpriseMessageOrigin.wireKind,
+          'sender_kind': 'application',
+        },
+      );
+      expect(missing, isNotNull);
+      expect(missing!.applicationId, isEmpty);
+      expect(missing.isWellFormed, isFalse);
+
+      final EnterpriseMessageOrigin? nullable =
+          EnterpriseMessageOrigin.tryParse(<String, dynamic>{
+            'kind': EnterpriseMessageOrigin.wireKind,
+            'application_id': null,
+            'sender_kind': 'application',
+          });
+      expect(nullable, isNotNull);
+      expect(nullable!.applicationId, isEmpty);
+      expect(nullable.isWellFormed, isFalse);
+    });
+
+    test('有效 TSID application_id（超 2^53）按字符串精确保留', () {
+      final EnterpriseMessageOrigin? origin = EnterpriseMessageOrigin.tryParse(
+        hostedOrigin(
+          senderKind: 'application',
+          applicationId: '7266418340025468930',
+        ),
+      );
+      expect(origin, isNotNull);
+      expect(origin!.applicationId, '7266418340025468930');
+      expect(origin.isWellFormed, isTrue);
+    });
+
     test('非企业托管 kind → tryParse 返回 null', () {
       expect(
         EnterpriseMessageOrigin.tryParse(<String, dynamic>{

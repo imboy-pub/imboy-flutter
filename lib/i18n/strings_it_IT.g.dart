@@ -2179,7 +2179,7 @@ class _Translations$enterpriseApp$it_IT extends Translations$enterpriseApp$zh_CN
 	@override String get error503Title => 'Servizio non disponibile';
 	@override String get error503Hint => 'Il gate di sicurezza aziendale è chiuso. Riprova più tardi.';
 	@override String get errorUnboundTitle => 'Questa build non ha un canale aziendale collegato';
-	@override String get errorUnboundHint => 'Le API di governance aziendale richiedono una credenziale applicativa, che non è mai inclusa nel client. Chiedi al responsabile del deployment di collegare un canale.';
+	@override String get errorUnboundHint => 'Le API di governance aziendale richiedono una credenziale Root a livello di sistema, che non è mai inclusa nel client. Chiedi al responsabile del deployment di collegare un canale.';
 	@override String get errorNetworkTitle => 'Rete non disponibile';
 	@override String get errorNetworkHint => 'Controlla la connessione e riprova.';
 	@override String get errorUnknownTitle => 'Risultato sconosciuto';
@@ -6192,7 +6192,7 @@ extension on TranslationsItIt {
 			'enterpriseApp.error503Title' => 'Servizio non disponibile',
 			'enterpriseApp.error503Hint' => 'Il gate di sicurezza aziendale è chiuso. Riprova più tardi.',
 			'enterpriseApp.errorUnboundTitle' => 'Questa build non ha un canale aziendale collegato',
-			'enterpriseApp.errorUnboundHint' => 'Le API di governance aziendale richiedono una credenziale applicativa, che non è mai inclusa nel client. Chiedi al responsabile del deployment di collegare un canale.',
+			'enterpriseApp.errorUnboundHint' => 'Le API di governance aziendale richiedono una credenziale Root a livello di sistema, che non è mai inclusa nel client. Chiedi al responsabile del deployment di collegare un canale.',
 			'enterpriseApp.errorNetworkTitle' => 'Rete non disponibile',
 			'enterpriseApp.errorNetworkHint' => 'Controlla la connessione e riprova.',
 			'enterpriseApp.errorUnknownTitle' => 'Risultato sconosciuto',

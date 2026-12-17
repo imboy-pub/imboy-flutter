@@ -2181,7 +2181,7 @@ class _Translations$enterpriseApp$en_US extends Translations$enterpriseApp$zh_CN
 	@override String get error503Title => 'Service unavailable';
 	@override String get error503Hint => 'The enterprise security gate is closed. Please try again later.';
 	@override String get errorUnboundTitle => 'This build has no enterprise channel bound';
-	@override String get errorUnboundHint => 'Enterprise governance endpoints require an application credential, which is never embedded in the client. Ask your deployment owner to bind a channel.';
+	@override String get errorUnboundHint => 'Enterprise governance endpoints require a system-level Root credential, which is never embedded in the client. Ask your deployment owner to bind a channel.';
 	@override String get errorNetworkTitle => 'Network unavailable';
 	@override String get errorNetworkHint => 'Check your connection and retry.';
 	@override String get errorUnknownTitle => 'Unrecognized result';
@@ -6196,7 +6196,7 @@ extension on TranslationsEnUs {
 			'enterpriseApp.error503Title' => 'Service unavailable',
 			'enterpriseApp.error503Hint' => 'The enterprise security gate is closed. Please try again later.',
 			'enterpriseApp.errorUnboundTitle' => 'This build has no enterprise channel bound',
-			'enterpriseApp.errorUnboundHint' => 'Enterprise governance endpoints require an application credential, which is never embedded in the client. Ask your deployment owner to bind a channel.',
+			'enterpriseApp.errorUnboundHint' => 'Enterprise governance endpoints require a system-level Root credential, which is never embedded in the client. Ask your deployment owner to bind a channel.',
 			'enterpriseApp.errorNetworkTitle' => 'Network unavailable',
 			'enterpriseApp.errorNetworkHint' => 'Check your connection and retry.',
 			'enterpriseApp.errorUnknownTitle' => 'Unrecognized result',

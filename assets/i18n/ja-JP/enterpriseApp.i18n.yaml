@@ -90,7 +90,7 @@ error500Hint: "サービスが一時的に異常です。後でもう一度お�
 error503Title: "サービス利用不可"
 error503Hint: "企業サービスのセキュリティゲートが閉じています。後でもう一度お試しください。"
 errorUnboundTitle: "このビルドには企業チャネルが未接続です"
-errorUnboundHint: "企業ガバナンス API にはアプリ資格情報が必要で、クライアントには組み込まれません。デプロイ担当者がチャネルを接続してください。"
+errorUnboundHint: "企業ガバナンス API にはシステムレベルの Root 認証情報が必要で、クライアントには組み込まれません。デプロイ担当者がチャネルを接続してください。"
 errorNetworkTitle: "ネットワーク利用不可"
 errorNetworkHint: "接続を確認して再試行してください。"
 errorUnknownTitle: "不明な結果"

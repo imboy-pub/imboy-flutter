@@ -90,7 +90,7 @@ error500Hint: "서비스가 일시적으로 이상합니다. 잠시 후 다시 �
 error503Title: "서비스 이용 불가"
 error503Hint: "기업 서비스 보안 게이트가 닫혀 있습니다. 잠시 후 다시 시도하세요."
 errorUnboundTitle: "이 빌드에는 기업 채널이 연결되지 않았습니다"
-errorUnboundHint: "기업 거버넌스 API에는 앱 자격 증명이 필요하며 클라이언트에 내장되지 않습니다. 배포 담당자가 채널을 연결해야 합니다."
+errorUnboundHint: "기업 거버넌스 API에는 시스템 수준 Root 자격 증명이 필요하며 클라이언트에 내장되지 않습니다. 배포 담당자가 채널을 연결해야 합니다."
 errorNetworkTitle: "네트워크 사용 불가"
 errorNetworkHint: "연결을 확인한 후 다시 시도하세요."
 errorUnknownTitle: "알 수 없는 결과"

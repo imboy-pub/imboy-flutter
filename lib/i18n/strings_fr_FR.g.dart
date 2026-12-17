@@ -2179,7 +2179,7 @@ class _Translations$enterpriseApp$fr_FR extends Translations$enterpriseApp$zh_CN
 	@override String get error503Title => 'Service indisponible';
 	@override String get error503Hint => 'Le portail de sécurité de l\'entreprise est fermé. Réessayez plus tard.';
 	@override String get errorUnboundTitle => 'Aucun canal d\'entreprise lié dans cette version';
-	@override String get errorUnboundHint => 'Les API de gouvernance d\'entreprise exigent un justificatif d\'application, qui n\'est jamais embarqué dans le client. Demandez à l\'exploitant de lier un canal.';
+	@override String get errorUnboundHint => 'Les API de gouvernance d\'entreprise exigent un justificatif Root au niveau système, qui n\'est jamais embarqué dans le client. Demandez à l\'exploitant de lier un canal.';
 	@override String get errorNetworkTitle => 'Réseau indisponible';
 	@override String get errorNetworkHint => 'Vérifiez votre connexion puis réessayez.';
 	@override String get errorUnknownTitle => 'Résultat inconnu';
@@ -6192,7 +6192,7 @@ extension on TranslationsFrFr {
 			'enterpriseApp.error503Title' => 'Service indisponible',
 			'enterpriseApp.error503Hint' => 'Le portail de sécurité de l\'entreprise est fermé. Réessayez plus tard.',
 			'enterpriseApp.errorUnboundTitle' => 'Aucun canal d\'entreprise lié dans cette version',
-			'enterpriseApp.errorUnboundHint' => 'Les API de gouvernance d\'entreprise exigent un justificatif d\'application, qui n\'est jamais embarqué dans le client. Demandez à l\'exploitant de lier un canal.',
+			'enterpriseApp.errorUnboundHint' => 'Les API de gouvernance d\'entreprise exigent un justificatif Root au niveau système, qui n\'est jamais embarqué dans le client. Demandez à l\'exploitant de lier un canal.',
 			'enterpriseApp.errorNetworkTitle' => 'Réseau indisponible',
 			'enterpriseApp.errorNetworkHint' => 'Vérifiez votre connexion puis réessayez.',
 			'enterpriseApp.errorUnknownTitle' => 'Résultat inconnu',

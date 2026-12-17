@@ -90,7 +90,7 @@ error500Hint: "Le service est temporairement indisponible. Réessayez plus tard.
 error503Title: "Service indisponible"
 error503Hint: "Le portail de sécurité de l'entreprise est fermé. Réessayez plus tard."
 errorUnboundTitle: "Aucun canal d'entreprise lié dans cette version"
-errorUnboundHint: "Les API de gouvernance d'entreprise exigent un justificatif d'application, qui n'est jamais embarqué dans le client. Demandez à l'exploitant de lier un canal."
+errorUnboundHint: "Les API de gouvernance d'entreprise exigent un justificatif Root au niveau système, qui n'est jamais embarqué dans le client. Demandez à l'exploitant de lier un canal."
 errorNetworkTitle: "Réseau indisponible"
 errorNetworkHint: "Vérifiez votre connexion puis réessayez."
 errorUnknownTitle: "Résultat inconnu"

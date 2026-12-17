@@ -6084,8 +6084,8 @@ class Translations$enterpriseApp$zh_CN {
 	/// zh-CN: '当前构建未绑定企业通道'
 	String get errorUnboundTitle => '当前构建未绑定企业通道';
 
-	/// zh-CN: '企业治理接口需要应用凭据，客户端不内置该凭据；请由部署方绑定通道后再使用。'
-	String get errorUnboundHint => '企业治理接口需要应用凭据，客户端不内置该凭据；请由部署方绑定通道后再使用。';
+	/// zh-CN: '企业治理接口需要系统级 Root 凭证，客户端不内置该凭据；请由部署方绑定通道后再使用。'
+	String get errorUnboundHint => '企业治理接口需要系统级 Root 凭证，客户端不内置该凭据；请由部署方绑定通道后再使用。';
 
 	/// zh-CN: '网络不可用'
 	String get errorNetworkTitle => '网络不可用';
@@ -13312,7 +13312,7 @@ extension on Translations {
 			'enterpriseApp.error503Title' => '服务暂不可用',
 			'enterpriseApp.error503Hint' => '企业服务安全门已关闭，请稍后再试。',
 			'enterpriseApp.errorUnboundTitle' => '当前构建未绑定企业通道',
-			'enterpriseApp.errorUnboundHint' => '企业治理接口需要应用凭据，客户端不内置该凭据；请由部署方绑定通道后再使用。',
+			'enterpriseApp.errorUnboundHint' => '企业治理接口需要系统级 Root 凭证，客户端不内置该凭据；请由部署方绑定通道后再使用。',
 			'enterpriseApp.errorNetworkTitle' => '网络不可用',
 			'enterpriseApp.errorNetworkHint' => '请检查网络连接后重试。',
 			'enterpriseApp.errorUnknownTitle' => '未知结果',

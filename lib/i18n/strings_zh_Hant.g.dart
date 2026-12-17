@@ -2176,7 +2176,7 @@ class Translations$enterpriseApp$zh_Hant extends Translations$enterpriseApp$zh_C
 	@override String get error503Title => '服務暫不可用';
 	@override String get error503Hint => '企業服務安全閘門已關閉，請稍後再試。';
 	@override String get errorUnboundTitle => '目前建置未綁定企業通道';
-	@override String get errorUnboundHint => '企業治理介面需要應用憑證，用戶端不內建該憑證；請由部署方綁定通道後再使用。';
+	@override String get errorUnboundHint => '企業治理介面需要系統級 Root 憑證，用戶端不內建該憑證；請由部署方綁定通道後再使用。';
 	@override String get errorNetworkTitle => '網路不可用';
 	@override String get errorNetworkHint => '請檢查網路連線後重試。';
 	@override String get errorUnknownTitle => '未知結果';
@@ -6189,7 +6189,7 @@ extension on TranslationsZhHant {
 			'enterpriseApp.error503Title' => '服務暫不可用',
 			'enterpriseApp.error503Hint' => '企業服務安全閘門已關閉，請稍後再試。',
 			'enterpriseApp.errorUnboundTitle' => '目前建置未綁定企業通道',
-			'enterpriseApp.errorUnboundHint' => '企業治理介面需要應用憑證，用戶端不內建該憑證；請由部署方綁定通道後再使用。',
+			'enterpriseApp.errorUnboundHint' => '企業治理介面需要系統級 Root 憑證，用戶端不內建該憑證；請由部署方綁定通道後再使用。',
 			'enterpriseApp.errorNetworkTitle' => '網路不可用',
 			'enterpriseApp.errorNetworkHint' => '請檢查網路連線後重試。',
 			'enterpriseApp.errorUnknownTitle' => '未知結果',

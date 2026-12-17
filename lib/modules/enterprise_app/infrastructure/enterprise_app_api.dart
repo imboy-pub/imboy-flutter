@@ -2,16 +2,16 @@
 ///
 /// **通道边界（必读，本模块最重要的设计约束）**
 ///
-/// 这些端点在 manifest 里挂在 `/api/internal/v1/*`，只接受
-/// **Application Credential**（`ib_int_<id>.<secret>`）。两条冻结不变量把它
-/// 与人端彻底隔开：
-/// - INV-2：Application Credential 只能调 `/api/internal/v1/*`；
+/// 这些端点在 manifest 里挂在 `/api/internal/v1/*`，只接受新签发的
+/// **系统级 Root 凭证**（`ibs_`，HMAC-SHA256）。两条冻结不变量把它与人端
+/// 彻底隔开：
+/// - INV-2：系统级 Root 凭证只能调 `/api/internal/v1/*`；
 /// - INV-3：**Human JWT 不得调 `/api/internal/v1/*`**。
 ///
 /// 本文件所在的 Flutter 应用是 **Human 客户端**（其 HTTP 层注入的是用户
 /// JWT）。因此：
-/// 1. 客户端**不内置**、不读取、不派生任何 Application Credential——
-///    契约上它不该有，安全上它绝不能进移动端包体；
+/// 1. 客户端**不内置**、不读取、不派生任何服务端凭证——系统级 Root 与
+///    已退役的旧应用凭证都不该出现在移动端包体；
 /// 2. 通道由 [EnterpriseAppTransport] 注入。生产默认
 ///    [UnboundEnterpriseAppTransport] **诚实失败**（`channelUnbound`），
 ///    不伪造空数据、不静默返回空列表；
@@ -111,8 +111,8 @@ class UnboundEnterpriseAppTransport implements EnterpriseAppTransport {
 
   /// 未绑定的原因（写死，便于运维定位与文档引用）。
   static const String reason =
-      'enterprise governance endpoints require an Application credential '
-      'which must not ship inside the human client (INV-2/INV-3); '
+      'enterprise governance endpoints require a system-level Root credential '
+      '(ibs_) which must not ship inside the human client (INV-2/INV-3); '
       'bind a deployment channel to enable';
 
   @override

@@ -109,6 +109,30 @@ void main() {
       expect(page.isEmpty, isTrue);
     });
 
+    test('可空角色/状态：缺省与 null 一律 null，有效 ID 保留', () {
+      final EnterpriseDirectoryResult<DirectoryMemberItem> page =
+          parseUsersPage(<String, dynamic>{
+            'items': <dynamic>[
+              <String, dynamic>{
+                'user_id': '7266418340025468930',
+                'external_user_id': 'ext-1',
+                'member_role': null,
+                'member_status': null,
+              },
+              <String, dynamic>{'user_id': 1002},
+            ],
+          });
+      expect(page.items.length, 2);
+      expect(page.items[0].userId, '7266418340025468930');
+      expect(page.items[0].externalUserId, 'ext-1');
+      expect(page.items[0].memberRole, isNull);
+      expect(page.items[0].memberStatus, isNull);
+      expect(page.items[1].userId, '1002');
+      expect(page.items[1].externalUserId, isEmpty);
+      expect(page.items[1].memberRole, isNull);
+      expect(page.items[1].memberStatus, isNull);
+    });
+
     test('items 非法/缺失 → 空列表且不抛', () {
       expect(parseUsersPage(<String, dynamic>{}).items, isEmpty);
       expect(parseUsersPage(<String, dynamic>{'items': 'oops'}).items, isEmpty);

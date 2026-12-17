@@ -2188,7 +2188,7 @@ class _Translations$enterpriseApp$ar_SA extends Translations$enterpriseApp$zh_CN
 	@override String get error503Title => 'الخدمة غير متاحة';
 	@override String get error503Hint => 'بوابة أمان خدمة المؤسسة مغلقة. أعد المحاولة لاحقًا.';
 	@override String get errorUnboundTitle => 'لم تُربط قناة مؤسسية في هذا الإصدار';
-	@override String get errorUnboundHint => 'تتطلب واجهات حوكمة المؤسسة بيانات اعتماد تطبيق، وهي لا تُضمَّن في العميل أبدًا. اطلب من مسؤول النشر ربط قناة.';
+	@override String get errorUnboundHint => 'تتطلب واجهات حوكمة المؤسسة بيانات اعتماد Root على مستوى النظام، وهي لا تُضمَّن في العميل أبدًا. اطلب من مسؤول النشر ربط قناة.';
 	@override String get errorNetworkTitle => 'الشبكة غير متاحة';
 	@override String get errorNetworkHint => 'تحقق من الاتصال ثم أعد المحاولة.';
 	@override String get errorUnknownTitle => 'نتيجة غير معروفة';
@@ -6201,7 +6201,7 @@ extension on TranslationsArSa {
 			'enterpriseApp.error503Title' => 'الخدمة غير متاحة',
 			'enterpriseApp.error503Hint' => 'بوابة أمان خدمة المؤسسة مغلقة. أعد المحاولة لاحقًا.',
 			'enterpriseApp.errorUnboundTitle' => 'لم تُربط قناة مؤسسية في هذا الإصدار',
-			'enterpriseApp.errorUnboundHint' => 'تتطلب واجهات حوكمة المؤسسة بيانات اعتماد تطبيق، وهي لا تُضمَّن في العميل أبدًا. اطلب من مسؤول النشر ربط قناة.',
+			'enterpriseApp.errorUnboundHint' => 'تتطلب واجهات حوكمة المؤسسة بيانات اعتماد Root على مستوى النظام، وهي لا تُضمَّن في العميل أبدًا. اطلب من مسؤول النشر ربط قناة.',
 			'enterpriseApp.errorNetworkTitle' => 'الشبكة غير متاحة',
 			'enterpriseApp.errorNetworkHint' => 'تحقق من الاتصال ثم أعد المحاولة.',
 			'enterpriseApp.errorUnknownTitle' => 'نتيجة غير معروفة',

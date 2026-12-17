@@ -71,7 +71,7 @@ enum EnterpriseErrorKind {
   /// 500 internal_error。
   internalError('internal_error', 500),
 
-  /// 客户端侧：企业治理接口需要应用凭据，当前构建未绑定任何通道。
+  /// 客户端侧：企业治理接口需要系统级 Root 凭证，当前构建未绑定任何通道。
   ///
   /// 不是服务端码——是**诚实失败**：不伪造数据、不静默空列表。
   channelUnbound('channel_unbound', 0),

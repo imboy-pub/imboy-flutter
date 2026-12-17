@@ -2176,7 +2176,7 @@ class _Translations$enterpriseApp$ja_JP extends Translations$enterpriseApp$zh_CN
 	@override String get error503Title => 'サービス利用不可';
 	@override String get error503Hint => '企業サービスのセキュリティゲートが閉じています。後でもう一度お試しください。';
 	@override String get errorUnboundTitle => 'このビルドには企業チャネルが未接続です';
-	@override String get errorUnboundHint => '企業ガバナンス API にはアプリ資格情報が必要で、クライアントには組み込まれません。デプロイ担当者がチャネルを接続してください。';
+	@override String get errorUnboundHint => '企業ガバナンス API にはシステムレベルの Root 認証情報が必要で、クライアントには組み込まれません。デプロイ担当者がチャネルを接続してください。';
 	@override String get errorNetworkTitle => 'ネットワーク利用不可';
 	@override String get errorNetworkHint => '接続を確認して再試行してください。';
 	@override String get errorUnknownTitle => '不明な結果';
@@ -6189,7 +6189,7 @@ extension on TranslationsJaJp {
 			'enterpriseApp.error503Title' => 'サービス利用不可',
 			'enterpriseApp.error503Hint' => '企業サービスのセキュリティゲートが閉じています。後でもう一度お試しください。',
 			'enterpriseApp.errorUnboundTitle' => 'このビルドには企業チャネルが未接続です',
-			'enterpriseApp.errorUnboundHint' => '企業ガバナンス API にはアプリ資格情報が必要で、クライアントには組み込まれません。デプロイ担当者がチャネルを接続してください。',
+			'enterpriseApp.errorUnboundHint' => '企業ガバナンス API にはシステムレベルの Root 認証情報が必要で、クライアントには組み込まれません。デプロイ担当者がチャネルを接続してください。',
 			'enterpriseApp.errorNetworkTitle' => 'ネットワーク利用不可',
 			'enterpriseApp.errorNetworkHint' => '接続を確認して再試行してください。',
 			'enterpriseApp.errorUnknownTitle' => '不明な結果',

@@ -2185,7 +2185,7 @@ class _Translations$enterpriseApp$ru_RU extends Translations$enterpriseApp$zh_CN
 	@override String get error503Title => 'Сервис недоступен';
 	@override String get error503Hint => 'Корпоративный шлюз безопасности закрыт. Повторите позже.';
 	@override String get errorUnboundTitle => 'В этой сборке корпоративный канал не подключён';
-	@override String get errorUnboundHint => 'Корпоративным API управления нужны учётные данные приложения, которые никогда не встраиваются в клиент. Попросите владельца развёртывания подключить канал.';
+	@override String get errorUnboundHint => 'Корпоративным API управления нужны учётные данные Root системного уровня, которые никогда не встраиваются в клиент. Попросите владельца развёртывания подключить канал.';
 	@override String get errorNetworkTitle => 'Сеть недоступна';
 	@override String get errorNetworkHint => 'Проверьте подключение и повторите.';
 	@override String get errorUnknownTitle => 'Неизвестный результат';
@@ -6198,7 +6198,7 @@ extension on TranslationsRuRu {
 			'enterpriseApp.error503Title' => 'Сервис недоступен',
 			'enterpriseApp.error503Hint' => 'Корпоративный шлюз безопасности закрыт. Повторите позже.',
 			'enterpriseApp.errorUnboundTitle' => 'В этой сборке корпоративный канал не подключён',
-			'enterpriseApp.errorUnboundHint' => 'Корпоративным API управления нужны учётные данные приложения, которые никогда не встраиваются в клиент. Попросите владельца развёртывания подключить канал.',
+			'enterpriseApp.errorUnboundHint' => 'Корпоративным API управления нужны учётные данные Root системного уровня, которые никогда не встраиваются в клиент. Попросите владельца развёртывания подключить канал.',
 			'enterpriseApp.errorNetworkTitle' => 'Сеть недоступна',
 			'enterpriseApp.errorNetworkHint' => 'Проверьте подключение и повторите.',
 			'enterpriseApp.errorUnknownTitle' => 'Неизвестный результат',

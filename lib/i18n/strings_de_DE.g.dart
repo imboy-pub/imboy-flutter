@@ -2179,7 +2179,7 @@ class _Translations$enterpriseApp$de_DE extends Translations$enterpriseApp$zh_CN
 	@override String get error503Title => 'Dienst nicht verfügbar';
 	@override String get error503Hint => 'Das Unternehmens-Sicherheitsgate ist geschlossen. Bitte später erneut versuchen.';
 	@override String get errorUnboundTitle => 'Dieser Build hat keinen Unternehmenskanal';
-	@override String get errorUnboundHint => 'Unternehmens-Governance-Endpunkte benötigen einen Anwendungsnachweis, der nie im Client eingebettet wird. Bitte den Betreiber einen Kanal anbinden lassen.';
+	@override String get errorUnboundHint => 'Unternehmens-Governance-Endpunkte benötigen systemweite Root-Anmeldedaten, der nie im Client eingebettet wird. Bitte den Betreiber einen Kanal anbinden lassen.';
 	@override String get errorNetworkTitle => 'Netzwerk nicht verfügbar';
 	@override String get errorNetworkHint => 'Bitte Verbindung prüfen und erneut versuchen.';
 	@override String get errorUnknownTitle => 'Unbekanntes Ergebnis';
@@ -6192,7 +6192,7 @@ extension on TranslationsDeDe {
 			'enterpriseApp.error503Title' => 'Dienst nicht verfügbar',
 			'enterpriseApp.error503Hint' => 'Das Unternehmens-Sicherheitsgate ist geschlossen. Bitte später erneut versuchen.',
 			'enterpriseApp.errorUnboundTitle' => 'Dieser Build hat keinen Unternehmenskanal',
-			'enterpriseApp.errorUnboundHint' => 'Unternehmens-Governance-Endpunkte benötigen einen Anwendungsnachweis, der nie im Client eingebettet wird. Bitte den Betreiber einen Kanal anbinden lassen.',
+			'enterpriseApp.errorUnboundHint' => 'Unternehmens-Governance-Endpunkte benötigen systemweite Root-Anmeldedaten, der nie im Client eingebettet wird. Bitte den Betreiber einen Kanal anbinden lassen.',
 			'enterpriseApp.errorNetworkTitle' => 'Netzwerk nicht verfügbar',
 			'enterpriseApp.errorNetworkHint' => 'Bitte Verbindung prüfen und erneut versuchen.',
 			'enterpriseApp.errorUnknownTitle' => 'Unbekanntes Ergebnis',

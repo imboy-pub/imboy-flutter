@@ -2176,7 +2176,7 @@ class _Translations$enterpriseApp$ko_KR extends Translations$enterpriseApp$zh_CN
 	@override String get error503Title => '서비스 이용 불가';
 	@override String get error503Hint => '기업 서비스 보안 게이트가 닫혀 있습니다. 잠시 후 다시 시도하세요.';
 	@override String get errorUnboundTitle => '이 빌드에는 기업 채널이 연결되지 않았습니다';
-	@override String get errorUnboundHint => '기업 거버넌스 API에는 앱 자격 증명이 필요하며 클라이언트에 내장되지 않습니다. 배포 담당자가 채널을 연결해야 합니다.';
+	@override String get errorUnboundHint => '기업 거버넌스 API에는 시스템 수준 Root 자격 증명이 필요하며 클라이언트에 내장되지 않습니다. 배포 담당자가 채널을 연결해야 합니다.';
 	@override String get errorNetworkTitle => '네트워크 사용 불가';
 	@override String get errorNetworkHint => '연결을 확인한 후 다시 시도하세요.';
 	@override String get errorUnknownTitle => '알 수 없는 결과';
@@ -6189,7 +6189,7 @@ extension on TranslationsKoKr {
 			'enterpriseApp.error503Title' => '서비스 이용 불가',
 			'enterpriseApp.error503Hint' => '기업 서비스 보안 게이트가 닫혀 있습니다. 잠시 후 다시 시도하세요.',
 			'enterpriseApp.errorUnboundTitle' => '이 빌드에는 기업 채널이 연결되지 않았습니다',
-			'enterpriseApp.errorUnboundHint' => '기업 거버넌스 API에는 앱 자격 증명이 필요하며 클라이언트에 내장되지 않습니다. 배포 담당자가 채널을 연결해야 합니다.',
+			'enterpriseApp.errorUnboundHint' => '기업 거버넌스 API에는 시스템 수준 Root 자격 증명이 필요하며 클라이언트에 내장되지 않습니다. 배포 담당자가 채널을 연결해야 합니다.',
 			'enterpriseApp.errorNetworkTitle' => '네트워크 사용 불가',
 			'enterpriseApp.errorNetworkHint' => '연결을 확인한 후 다시 시도하세요.',
 			'enterpriseApp.errorUnknownTitle' => '알 수 없는 결과',
