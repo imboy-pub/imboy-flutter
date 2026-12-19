@@ -42,7 +42,7 @@ final class UserDeviceNotifierProvider
 }
 
 String _$userDeviceNotifierHash() =>
-    r'6dbbdd37230ef603684c88aeebe744826e2a3ff5';
+    r'cb38c187a33cb03a6c32889eaf1cc22ec9195906';
 
 abstract class _$UserDeviceNotifier extends $Notifier<UserDeviceState> {
   UserDeviceState build();

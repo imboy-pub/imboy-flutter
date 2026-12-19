@@ -42,7 +42,7 @@ final class StorageSpaceNotifierProvider
 }
 
 String _$storageSpaceNotifierHash() =>
-    r'063e86e54c61ffa8a5cfbffe7b763b7054b14fb8';
+    r'7db52c07504060a000836d90533d1a002e30cc82';
 
 abstract class _$StorageSpaceNotifier extends $Notifier<StorageSpaceState> {
   StorageSpaceState build();

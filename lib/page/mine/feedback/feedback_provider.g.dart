@@ -42,7 +42,7 @@ final class FeedbackPageNotifierProvider
 }
 
 String _$feedbackPageNotifierHash() =>
-    r'bb35fae83a42ffaa951f8665021184bc6988a51a';
+    r'10b99d94f0803153288c5dee38f7fb269113db2a';
 
 abstract class _$FeedbackPageNotifier extends $Notifier<FeedbackPageState> {
   FeedbackPageState build();
