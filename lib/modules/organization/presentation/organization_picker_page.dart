@@ -222,11 +222,13 @@ class _OrganizationPickerPageState
   /// 离开本页：正常从切换 chip/企业行 push 进入 → pop 返回；被 go 挂为
   /// 根页（无栈可弹）时回壳挂载点，避免 pop 空栈断言。
   void _leave() {
-    final navigator = Navigator.of(context);
-    if (navigator.canPop()) {
-      navigator.pop();
+    // 体验模式切换会重建路由栈：必须走 GoRouter 的 pop，避免本地
+    // Navigator.pop 未从路由匹配表移除、重建后 picker 再次浮现。
+    final router = GoRouter.of(context);
+    if (router.canPop()) {
+      router.pop();
     } else {
-      context.go('/bottom_navigation');
+      router.go('/bottom_navigation');
     }
   }
 
