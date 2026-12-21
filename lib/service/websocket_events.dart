@@ -210,7 +210,7 @@ final class WebSocketForceCloseEvent extends AppEvent {
   const WebSocketForceCloseEvent({this.permanent = false, this.owner});
 
   @override
-  List<Object> get props => [permanent, if (owner != null) owner!];
+  List<Object> get props => [permanent, ?owner];
 }
 
 /// WebSocket 重连请求事件
