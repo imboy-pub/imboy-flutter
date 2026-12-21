@@ -5,9 +5,9 @@
     "ledger_count": 171,
     "ledger_row_count": 1897,
     "lib_page_count": 174,
-    "module_page_count": 41,
-    "route_page_component_count": 167,
-    "function_count": 2136,
+    "module_page_count": 42,
+    "route_page_component_count": 168,
+    "function_count": 2147,
     "generated_ledger_pages": [],
     "note": "disposition 仅静态 required/excluded；运行结果只写 ignored RUN_ROOT/results/**"
   },
@@ -28280,6 +28280,167 @@
       "exclusion_code": null
     },
     {
+      "function_id": "fn:organization:organization_direct_conversation_page:001",
+      "page": "lib/modules/organization/presentation/organization_direct_conversation_page.dart",
+      "route_or_entry": "OrganizationDirectConversationPage",
+      "route_registered": true,
+      "source": "generated:module_page",
+      "control": "button",
+      "action": "触发第 1 处 button 交互入口",
+      "expected_oracle": "expect(<控件可观察状态>)",
+      "details": "GENERATED_ORACLE_PLACEHOLDER; module page static extraction",
+      "platforms": [
+        "android",
+        "macos"
+      ],
+      "requirements": [
+        "device.android",
+        "device.macos"
+      ],
+      "fixture": "pending:authorized-isolated",
+      "test_target": null,
+      "disposition": "required",
+      "exclusion_code": null
+    },
+    {
+      "function_id": "fn:organization:organization_direct_conversation_page:002",
+      "page": "lib/modules/organization/presentation/organization_direct_conversation_page.dart",
+      "route_or_entry": "OrganizationDirectConversationPage",
+      "route_registered": true,
+      "source": "generated:module_page",
+      "control": "text_field",
+      "action": "触发第 2 处 text_field 交互入口",
+      "expected_oracle": "expect(<控件可观察状态>)",
+      "details": "GENERATED_ORACLE_PLACEHOLDER; module page static extraction",
+      "platforms": [
+        "android",
+        "macos"
+      ],
+      "requirements": [
+        "device.android",
+        "device.macos"
+      ],
+      "fixture": "pending:authorized-isolated",
+      "test_target": null,
+      "disposition": "required",
+      "exclusion_code": null
+    },
+    {
+      "function_id": "fn:organization:organization_direct_conversation_page:003",
+      "page": "lib/modules/organization/presentation/organization_direct_conversation_page.dart",
+      "route_or_entry": "OrganizationDirectConversationPage",
+      "route_registered": true,
+      "source": "generated:module_page",
+      "control": "button",
+      "action": "触发第 3 处 button 交互入口",
+      "expected_oracle": "expect(<控件可观察状态>)",
+      "details": "GENERATED_ORACLE_PLACEHOLDER; module page static extraction",
+      "platforms": [
+        "android",
+        "macos"
+      ],
+      "requirements": [
+        "device.android",
+        "device.macos"
+      ],
+      "fixture": "pending:authorized-isolated",
+      "test_target": null,
+      "disposition": "required",
+      "exclusion_code": null
+    },
+    {
+      "function_id": "fn:organization:organization_direct_conversation_page:004",
+      "page": "lib/modules/organization/presentation/organization_direct_conversation_page.dart",
+      "route_or_entry": "OrganizationDirectConversationPage",
+      "route_registered": true,
+      "source": "generated:module_page",
+      "control": "button",
+      "action": "触发第 4 处 button 交互入口",
+      "expected_oracle": "expect(<控件可观察状态>)",
+      "details": "GENERATED_ORACLE_PLACEHOLDER; module page static extraction",
+      "platforms": [
+        "android",
+        "macos"
+      ],
+      "requirements": [
+        "device.android",
+        "device.macos"
+      ],
+      "fixture": "pending:authorized-isolated",
+      "test_target": null,
+      "disposition": "required",
+      "exclusion_code": null
+    },
+    {
+      "function_id": "fn:organization:organization_direct_conversation_page:005",
+      "page": "lib/modules/organization/presentation/organization_direct_conversation_page.dart",
+      "route_or_entry": "OrganizationDirectConversationPage",
+      "route_registered": true,
+      "source": "generated:module_page",
+      "control": "button",
+      "action": "触发第 5 处 button 交互入口",
+      "expected_oracle": "expect(<控件可观察状态>)",
+      "details": "GENERATED_ORACLE_PLACEHOLDER; module page static extraction",
+      "platforms": [
+        "android",
+        "macos"
+      ],
+      "requirements": [
+        "device.android",
+        "device.macos"
+      ],
+      "fixture": "pending:authorized-isolated",
+      "test_target": null,
+      "disposition": "required",
+      "exclusion_code": null
+    },
+    {
+      "function_id": "fn:organization:organization_direct_conversation_page:006",
+      "page": "lib/modules/organization/presentation/organization_direct_conversation_page.dart",
+      "route_or_entry": "OrganizationDirectConversationPage",
+      "route_registered": true,
+      "source": "generated:module_page",
+      "control": "menu_item",
+      "action": "触发第 6 处 menu_item 交互入口",
+      "expected_oracle": "expect(<控件可观察状态>)",
+      "details": "GENERATED_ORACLE_PLACEHOLDER; module page static extraction",
+      "platforms": [
+        "android",
+        "macos"
+      ],
+      "requirements": [
+        "device.android",
+        "device.macos"
+      ],
+      "fixture": "pending:authorized-isolated",
+      "test_target": null,
+      "disposition": "required",
+      "exclusion_code": null
+    },
+    {
+      "function_id": "fn:organization:organization_direct_conversation_page:007",
+      "page": "lib/modules/organization/presentation/organization_direct_conversation_page.dart",
+      "route_or_entry": "OrganizationDirectConversationPage",
+      "route_registered": true,
+      "source": "generated:module_page",
+      "control": "button",
+      "action": "触发第 7 处 button 交互入口",
+      "expected_oracle": "expect(<控件可观察状态>)",
+      "details": "GENERATED_ORACLE_PLACEHOLDER; module page static extraction",
+      "platforms": [
+        "android",
+        "macos"
+      ],
+      "requirements": [
+        "device.android",
+        "device.macos"
+      ],
+      "fixture": "pending:authorized-isolated",
+      "test_target": null,
+      "disposition": "required",
+      "exclusion_code": null
+    },
+    {
       "function_id": "fn:organization:organization_home_page:001",
       "page": "lib/modules/organization/presentation/organization_home_page.dart",
       "route_or_entry": "OrganizationHomePage",
@@ -29136,8 +29297,8 @@
       "route_or_entry": "OrganizationMemberDetailPage",
       "route_registered": true,
       "source": "generated:module_page",
-      "control": "button",
-      "action": "触发第 3 处 button 交互入口",
+      "control": "menu_item",
+      "action": "触发第 3 处 menu_item 交互入口",
       "expected_oracle": "expect(<控件可观察状态>)",
       "details": "GENERATED_ORACLE_PLACEHOLDER; module page static extraction",
       "platforms": [
@@ -29159,8 +29320,54 @@
       "route_or_entry": "OrganizationMemberDetailPage",
       "route_registered": true,
       "source": "generated:module_page",
+      "control": "button",
+      "action": "触发第 4 处 button 交互入口",
+      "expected_oracle": "expect(<控件可观察状态>)",
+      "details": "GENERATED_ORACLE_PLACEHOLDER; module page static extraction",
+      "platforms": [
+        "android",
+        "macos"
+      ],
+      "requirements": [
+        "device.android",
+        "device.macos"
+      ],
+      "fixture": "pending:authorized-isolated",
+      "test_target": null,
+      "disposition": "required",
+      "exclusion_code": null
+    },
+    {
+      "function_id": "fn:organization:organization_member_detail_page:005",
+      "page": "lib/modules/organization/presentation/organization_member_detail_page.dart",
+      "route_or_entry": "OrganizationMemberDetailPage",
+      "route_registered": true,
+      "source": "generated:module_page",
+      "control": "button",
+      "action": "触发第 5 处 button 交互入口",
+      "expected_oracle": "expect(<控件可观察状态>)",
+      "details": "GENERATED_ORACLE_PLACEHOLDER; module page static extraction",
+      "platforms": [
+        "android",
+        "macos"
+      ],
+      "requirements": [
+        "device.android",
+        "device.macos"
+      ],
+      "fixture": "pending:authorized-isolated",
+      "test_target": null,
+      "disposition": "required",
+      "exclusion_code": null
+    },
+    {
+      "function_id": "fn:organization:organization_member_detail_page:006",
+      "page": "lib/modules/organization/presentation/organization_member_detail_page.dart",
+      "route_or_entry": "OrganizationMemberDetailPage",
+      "route_registered": true,
+      "source": "generated:module_page",
       "control": "menu_item",
-      "action": "触发第 4 处 menu_item 交互入口",
+      "action": "触发第 6 处 menu_item 交互入口",
       "expected_oracle": "expect(<控件可观察状态>)",
       "details": "GENERATED_ORACLE_PLACEHOLDER; module page static extraction",
       "platforms": [
@@ -46795,6 +47002,29 @@
       "exclusion_code": null
     },
     {
+      "function_id": "fn:workspace:workspace_conversations_page:004",
+      "page": "lib/page/workspace/workspace_conversations_page.dart",
+      "route_or_entry": "in_page_control",
+      "route_registered": false,
+      "source": "generated:lib_page",
+      "control": "button",
+      "action": "触发第 4 处 button 交互入口",
+      "expected_oracle": "expect(<控件可观察状态>)",
+      "details": "GENERATED_ORACLE_PLACEHOLDER; lib page static extraction",
+      "platforms": [
+        "android",
+        "macos"
+      ],
+      "requirements": [
+        "device.android",
+        "device.macos"
+      ],
+      "fixture": "pending:authorized-isolated",
+      "test_target": null,
+      "disposition": "required",
+      "exclusion_code": null
+    },
+    {
       "function_id": "fn:workspace:workspace_create_page:001",
       "page": "lib/page/workspace/workspace_create_page.dart",
       "route_or_entry": "WorkspaceCreatePage",
@@ -47030,8 +47260,8 @@
       "route_or_entry": "in_page_control",
       "route_registered": false,
       "source": "generated:lib_page",
-      "control": "text_field",
-      "action": "触发第 1 处 text_field 交互入口",
+      "control": "button",
+      "action": "触发第 1 处 button 交互入口",
       "expected_oracle": "expect(<控件可观察状态>)",
       "details": "GENERATED_ORACLE_PLACEHOLDER; lib page static extraction",
       "platforms": [
@@ -47053,8 +47283,8 @@
       "route_or_entry": "in_page_control",
       "route_registered": false,
       "source": "generated:lib_page",
-      "control": "button",
-      "action": "触发第 2 处 button 交互入口",
+      "control": "text_field",
+      "action": "触发第 2 处 text_field 交互入口",
       "expected_oracle": "expect(<控件可观察状态>)",
       "details": "GENERATED_ORACLE_PLACEHOLDER; lib page static extraction",
       "platforms": [
@@ -47101,6 +47331,29 @@
       "source": "generated:lib_page",
       "control": "button",
       "action": "触发第 4 处 button 交互入口",
+      "expected_oracle": "expect(<控件可观察状态>)",
+      "details": "GENERATED_ORACLE_PLACEHOLDER; lib page static extraction",
+      "platforms": [
+        "android",
+        "macos"
+      ],
+      "requirements": [
+        "device.android",
+        "device.macos"
+      ],
+      "fixture": "pending:authorized-isolated",
+      "test_target": null,
+      "disposition": "required",
+      "exclusion_code": null
+    },
+    {
+      "function_id": "fn:workspace:workspace_group_create_page:005",
+      "page": "lib/page/workspace/workspace_group_create_page.dart",
+      "route_or_entry": "in_page_control",
+      "route_registered": false,
+      "source": "generated:lib_page",
+      "control": "button",
+      "action": "触发第 5 处 button 交互入口",
       "expected_oracle": "expect(<控件可观察状态>)",
       "details": "GENERATED_ORACLE_PLACEHOLDER; lib page static extraction",
       "platforms": [
@@ -49295,6 +49548,14 @@
       "ledger_generated": true
     },
     {
+      "page": "lib/modules/organization/presentation/organization_direct_conversation_page.dart",
+      "module": "organization",
+      "function_count": 7,
+      "route_registered": true,
+      "has_ledger": false,
+      "ledger_generated": false
+    },
+    {
       "page": "lib/modules/organization/presentation/organization_home_page.dart",
       "module": "organization",
       "function_count": 7,
@@ -49321,7 +49582,7 @@
     {
       "page": "lib/modules/organization/presentation/organization_member_detail_page.dart",
       "module": "organization",
-      "function_count": 4,
+      "function_count": 6,
       "route_registered": true,
       "has_ledger": false,
       "ledger_generated": false
@@ -50769,7 +51030,7 @@
     {
       "page": "lib/page/workspace/workspace_conversations_page.dart",
       "module": "workspace",
-      "function_count": 3,
+      "function_count": 4,
       "route_registered": false,
       "has_ledger": false,
       "ledger_generated": false
@@ -50785,7 +51046,7 @@
     {
       "page": "lib/page/workspace/workspace_group_create_page.dart",
       "module": "workspace",
-      "function_count": 4,
+      "function_count": 5,
       "route_registered": false,
       "has_ledger": false,
       "ledger_generated": false

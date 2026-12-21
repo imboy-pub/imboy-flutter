@@ -46,7 +46,7 @@ class WebDeliveryConfigTest(unittest.TestCase):
     def test_production_entrypoint_accepts_clean_build(self):
         result, calls = self.production_build()
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(calls, ['build', 'web', '--release', '--no-tree-shake-icons'])
+        self.assertEqual(calls, ['build', 'web', '--release', '--no-tree-shake-icons', '--no-web-resources-cdn'])
 
     def test_production_entrypoint_rejects_bypass_before_flutter(self):
         for environment in [{'WEB_E2E_TOKEN': 'synthetic-private-marker'},
