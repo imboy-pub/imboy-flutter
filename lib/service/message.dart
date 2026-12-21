@@ -499,7 +499,7 @@ class MessageService with EventSubscriptionManager {
       );
     } else if (type == 'S2C') {
       // S2C 消息优先走 switchS2C（包含所有 S2C action 处理）
-      await MessageS2CService.switchS2C(data);
+      await MessageS2CService.switchS2C(data, kickSession: receivingSession);
     } else if (action != null && action.isNotEmpty) {
       // 内容 action 可能携带 E2EE 密文；必须先解密再交给 action 处理器。
       // 控制 action（已读/撤回/输入状态/ACK）保持原有明文元数据路径。

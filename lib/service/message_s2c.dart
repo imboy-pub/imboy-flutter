@@ -60,6 +60,7 @@ import 'package:imboy/service/message_read_sync_plan.dart';
 import 'package:imboy/service/s2c_user_presence.dart';
 import 'package:imboy/service/schedule_invalidate_s2c.dart';
 import 'package:imboy/service/account_preferences.dart';
+import 'package:imboy/service/auth_session_scope.dart';
 import 'package:imboy/service/moment_feed_refresh.dart';
 import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:imboy/service/e2ee_service.dart';
@@ -331,6 +332,7 @@ class MessageS2CService {
   static Future<void> switchS2C(
     Map<String, dynamic> data, {
     bool propagateErrors = false,
+    AuthSessionScope? kickSession,
   }) async {
     // Capture before the first await: an old frame must never acquire a new
     // account, login generation or endpoint while resolving its local plan.
@@ -355,6 +357,12 @@ class MessageS2CService {
       }
       return;
     }
+    final isKick =
+        action == 'device_force_offline' || action == 'device_kicked';
+    // The live dispatcher supplies the session admitted at transport ingress.
+    // Direct/local callers capture synchronously at this entry instead.
+    final kickOwner = isKick ? kickSession ?? authSessionReader.current : null;
+    if (kickOwner != null && !authSessionReader.isCurrent(kickOwner)) return;
     final readOwner =
         action == 'message_read_sync' ||
             action == 'group_edit' ||
@@ -383,12 +391,12 @@ class MessageS2CService {
             action == 'journal_action_rejected'
         ? AccountPreferences.capture()
         : null;
-    final key = _readFrameKey(
-      readOwner ?? receiptOwner,
-      buildS2CDedupKey(frame, action, from, to),
-    );
+    final frameKey = buildS2CDedupKey(frame, action, from, to);
+    final key = kickOwner == null
+        ? _readFrameKey(readOwner ?? receiptOwner, frameKey)
+        : 'kick:${kickOwner.generation}:$frameKey';
     final pending = _pendingS2CFrames[key];
-    final processing = pending ?? _processS2C(frame, readOwner, key);
+    final processing = pending ?? _processS2C(frame, readOwner, key, kickOwner);
     if (pending == null) _pendingS2CFrames[key] = processing;
     try {
       // 正在处理的副本共享结果；成功去重与 ACK 只能发生在处理完成后。
@@ -427,6 +435,7 @@ class MessageS2CService {
     Map<String, dynamic> data,
     AccountPreferences? readOwner,
     String dedupKey,
+    AuthSessionScope? kickOwner,
   ) async {
     // 安全日志：只输出消息类型，不输出完整数据
     final msgId = parseModelString(data['id']);
@@ -632,7 +641,7 @@ class MessageS2CService {
           break;
         case 'device_force_offline':
         case 'device_kicked':
-          await _handleDeviceForceOffline(payloadMap);
+          await _handleDeviceForceOffline(payloadMap, kickOwner!);
           break;
         case 'online':
           // 好友上线提醒
@@ -852,6 +861,7 @@ class MessageS2CService {
         await _confirmDurableLocalProjection(readOwner);
       }
       // A completed old-generation frame must not ACK on a new session.
+      if (kickOwner != null && !authSessionReader.isCurrent(kickOwner)) return;
       if (readOwner != null) _requireReadOwner(readOwner, frameOwner);
       // 确认消息
       _sendS2CAck(msgId.toString(), autoAck);
@@ -1957,7 +1967,10 @@ class MessageS2CService {
   /// 处理逻辑：显示提示信息，退出登录，跳转到登录页
   static Future<void> _handleDeviceForceOffline(
     Map<String, dynamic> payload,
+    AuthSessionScope owner,
   ) async {
+    if (!authSessionReader.isCurrent(owner)) return;
+    final repo = UserRepoLocal.to;
     final byName = payload['by_name'] ?? '';
 
     // 优先弹窗提示来源设备；若无可用 context 则忽略弹窗
@@ -1985,18 +1998,22 @@ class MessageS2CService {
       iPrint('[S2C] s2c_handler failed: $e');
     }
 
-    // 统一执行退登与清理
+    // The dialog may outlive the session that received it. This includes
+    // reauthentication of the same account on the same device.
+    if (!authSessionReader.isCurrent(owner)) return;
     try {
-      AppEventBus.fire(WebSocketForceCloseEvent(permanent: true));
+      AppEventBus.fire(WebSocketForceCloseEvent(permanent: true, owner: owner));
     } on Object catch (e) {
       iPrint('[S2C] fire failed: $e');
     }
 
     AppLoading.showSuccess(t.common.confirmRecoverSuccess);
-    await UserRepoLocal.to.quitLogin();
+    await repo.quitLogin(expectedGeneration: owner.generation);
+    if (!repo.isLoggedOutAfter(owner.generation)) return;
 
     // 使用延迟确保 quitLogin 完全执行完毕
     await Future<dynamic>.delayed(const Duration(milliseconds: 100));
+    if (!repo.isLoggedOutAfter(owner.generation)) return;
 
     // 使用 go_router 进行导航
     final context = navigatorKey.currentContext;

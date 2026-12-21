@@ -190,7 +190,11 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
   /// 【测试】直接驱动连接关闭处置路径（仅测试使用）
   @visibleForTesting
   void handleCloseForTest(int closeCode, {String closeReason = ''}) =>
-      _handleConnectionClosed(closeCode, closeReason);
+      _handleConnectionClosed(
+        closeCode,
+        closeReason,
+        sessionGeneration: UserRepoLocal.to.sessionGeneration,
+      );
 
   /// GAP-3：服务端关闭码 → 处置分类（冻结对照 backend 合同）。
   @visibleForTesting
@@ -224,6 +228,20 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
 
   @visibleForTesting
   set statusForTest(SocketStatus status) => _status = status;
+
+  /// Attaches an in-memory channel through the normal owned subscription path.
+  @visibleForTesting
+  Future<bool> listenOnCurrentChannelForTest() {
+    final channel = _channel;
+    final repo = UserRepoLocal.to;
+    if (channel == null) return Future.value(false);
+    return _listenOnOwnedChannel(
+      channel,
+      connectionGeneration: _connectionGeneration,
+      ownerUid: repo.currentUid,
+      sessionGeneration: repo.sessionGeneration,
+    );
+  }
 
   @visibleForTesting
   Future<void> Function()? afterOutboxBeginForTest;
@@ -329,6 +347,14 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
 
   /// 处理强制关闭事件
   void _handleForceClose(WebSocketForceCloseEvent event) {
+    final owner = event.owner;
+    if (owner != null) {
+      final repo = UserRepoLocal.to;
+      if (owner.uid != repo.currentUid ||
+          !repo.isCurrentSession(owner.generation)) {
+        return;
+      }
+    }
     iPrint('> ws: 收到强制关闭请求，permanent=${event.permanent}');
     closeSocket(permanent: event.permanent);
   }
@@ -517,11 +543,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
 
     WebSocketChannel? attemptChannel;
     bool isCurrentAttempt() =>
-        isWebWriterReady &&
-        generation == _connectionGeneration &&
-        connectionOwner.isNotEmpty &&
-        UserRepoLocal.to.currentUid == connectionOwner &&
-        UserRepoLocal.to.isCurrentSession(sessionGeneration);
+        _ownsConnection(generation, connectionOwner, sessionGeneration);
 
     try {
       // 增强的网络连通性检查
@@ -621,27 +643,14 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
       _cancelReconnectTimer();
       await _flushMessageQueue();
 
-      if (!isCurrentAttempt() || !identical(_channel, attemptChannel)) return;
-
-      await _wsSub?.cancel();
-      final start = DateTime.now();
-
-      _wsSub = attemptChannel.stream.listen(
-        (data) {
-          if (isCurrentAttempt() && identical(_channel, attemptChannel)) {
-            _onMessage(data);
-          }
-        },
-        onError: _onError,
-        onDone: () {
-          final end = DateTime.now();
-          iPrint(
-            'Connection closed after ${end.difference(start).inSeconds} seconds',
-          );
-          _onClose();
-        },
-        cancelOnError: true,
-      );
+      if (!await _listenOnOwnedChannel(
+        attemptChannel,
+        connectionGeneration: generation,
+        ownerUid: connectionOwner,
+        sessionGeneration: sessionGeneration,
+      )) {
+        return;
+      }
       AppLogger.info('WebSocket 连接成功: ${getWebSocketUrl()}');
     } catch (e) {
       if (isCurrentAttempt()) {
@@ -664,6 +673,52 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
         completer.complete();
       }
     }
+  }
+
+  bool _ownsConnection(
+    int connectionGeneration,
+    String ownerUid,
+    int sessionGeneration,
+  ) =>
+      isWebWriterReady &&
+      connectionGeneration == _connectionGeneration &&
+      ownerUid.isNotEmpty &&
+      UserRepoLocal.to.currentUid == ownerUid &&
+      UserRepoLocal.to.isCurrentSession(sessionGeneration);
+
+  Future<bool> _listenOnOwnedChannel(
+    WebSocketChannel channel, {
+    required int connectionGeneration,
+    required String ownerUid,
+    required int sessionGeneration,
+  }) async {
+    bool ownsSubscription() =>
+        _ownsConnection(connectionGeneration, ownerUid, sessionGeneration) &&
+        identical(_channel, channel);
+    if (!ownsSubscription()) return false;
+
+    await _wsSub?.cancel();
+    if (!ownsSubscription()) return false;
+    final start = DateTime.now();
+
+    _wsSub = channel.stream.listen(
+      (data) {
+        if (ownsSubscription()) _onMessage(data);
+      },
+      onError: (Object error) {
+        if (ownsSubscription()) _onError(error, ownsSubscription);
+      },
+      onDone: () {
+        if (!ownsSubscription()) return;
+        final end = DateTime.now();
+        iPrint(
+          'Connection closed after ${end.difference(start).inSeconds} seconds',
+        );
+        _onClose(channel, sessionGeneration, ownsSubscription);
+      },
+      cancelOnError: true,
+    );
+    return true;
   }
 
   /// 处理连接失败后的操作
@@ -1302,11 +1357,13 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
   }
 
   /// 处理连接丢失
-  void _onError(Object e) {
+  void _onError(Object e, bool Function() ownsSubscription) {
     iPrint('_onError ${e.runtimeType}');
     if (_status == SocketStatus.disconnected) return;
     iPrint('> ws_onError: 连接丢失');
     _updateStatus(SocketStatus.disconnected);
+    // A synchronous status listener may start a replacement session.
+    if (!ownsSubscription()) return;
     // GAP-3：传输层错误同样使 lease preflight 缓存失效（fresh preflight
     // 门控对 _onClose 与 _onError 一视同仁）。
     _invalidateJournalC2cLease();
@@ -1314,28 +1371,47 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     _scheduleReconnection();
   }
 
-  void _onClose() {
-    if (!isWebWriterReady) return;
+  void _onClose(
+    WebSocketChannel channel,
+    int sessionGeneration,
+    bool Function() ownsSubscription,
+  ) {
     if (_status == SocketStatus.disconnected) return;
-    final int closeCode = _channel?.closeCode ?? 0;
-    final String closeReason = kIsWeb ? '' : _channel?.closeReason ?? '';
-    _handleConnectionClosed(closeCode, closeReason);
+    final closeCode = channel.closeCode ?? 0;
+    final closeReason = kIsWeb ? '' : channel.closeReason ?? '';
+    _handleConnectionClosed(
+      closeCode,
+      closeReason,
+      sessionGeneration: sessionGeneration,
+      ownsSubscription: ownsSubscription,
+    );
   }
 
   /// GAP-3（M08）：统一的连接关闭处置。除按分类走重登/退避重连外，
   /// 任何连接丢失都必须失效 journal C2C lease preflight 缓存——重连后的
   /// 第一次 journal-direct 发送需要 fresh preflight（租约绑定在旧连接的
   /// 会话上，服务端心跳 revoked/重连都会使其作废）。
-  void _handleConnectionClosed(int closeCode, String closeReason) {
+  void _handleConnectionClosed(
+    int closeCode,
+    String closeReason, {
+    required int sessionGeneration,
+    bool Function()? ownsSubscription,
+  }) {
     iPrint('> ws_onClose: 连接丢失 $closeCode: $closeReason;');
 
     _updateStatus(SocketStatus.disconnected);
+    if (ownsSubscription != null && !ownsSubscription()) return;
     _invalidateJournalC2cLease();
 
     switch (classifyCloseDisposition(closeCode)) {
       case WebSocketCloseDisposition.relogin:
         _cancelStream(); // 先清理资源，再执行登出跳转
-        unawaited(quitLoginAndNavigateToSignIn(source: 'websocket_relogin'));
+        unawaited(
+          quitLoginAndNavigateToSignIn(
+            source: 'websocket_relogin',
+            expectedGeneration: sessionGeneration,
+          ),
+        );
       case WebSocketCloseDisposition.backoffReconnect:
         _cancelStream();
         _scheduleReconnection();

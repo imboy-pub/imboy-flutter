@@ -19,6 +19,7 @@
 /// ```
 library;
 
+import 'package:imboy/service/auth_session_scope.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 
 import 'package:imboy/service/events/base_event.dart';
@@ -203,10 +204,13 @@ final class WebSocketForceCloseEvent extends AppEvent {
   /// 是否永久关闭（不再重连）
   final bool permanent;
 
-  const WebSocketForceCloseEvent({this.permanent = false});
+  /// Local account generation for a close requested by a kick dialog.
+  final AuthSessionScope? owner;
+
+  const WebSocketForceCloseEvent({this.permanent = false, this.owner});
 
   @override
-  List<Object> get props => [permanent];
+  List<Object> get props => [permanent, if (owner != null) owner!];
 }
 
 /// WebSocket 重连请求事件

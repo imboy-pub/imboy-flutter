@@ -105,6 +105,13 @@ Future<bool> _writeOfflineBatch(
                   ? requireCurrent
                   : null,
               onS2CMessage: (msgData) async {
+                final action = msgData['action']?.toString().toLowerCase();
+                if (action == 'device_kicked' ||
+                    action == 'device_force_offline') {
+                  // Storage may yield before the callback. Do not let an old
+                  // offline page adopt the replacement login as its owner.
+                  requireCurrent();
+                }
                 // 处理 S2C 消息
                 await MessageS2CService.switchS2C(
                   msgData,

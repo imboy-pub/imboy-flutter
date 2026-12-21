@@ -101,9 +101,13 @@ bool _isNavigatingToSignIn = false;
 /// 全局标记：App 正在关闭/重新初始化，禁止导航
 bool _isAppDisposing = false;
 
-Future<void> quitLoginAndNavigateToSignIn({required String source}) async {
+Future<void> quitLoginAndNavigateToSignIn({
+  required String source,
+  int? expectedGeneration,
+}) async {
   final repo = UserRepoLocal.to;
-  final generation = repo.sessionGeneration;
+  final generation = expectedGeneration ?? repo.sessionGeneration;
+  if (!repo.isCurrentSession(generation)) return;
   await repo.quitLogin(expectedGeneration: generation);
   if (repo.isLoggedOutAfter(generation)) {
     navigateToSignIn(source: source);
