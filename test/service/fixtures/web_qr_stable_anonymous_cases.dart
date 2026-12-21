@@ -4,12 +4,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/passport/passport_notifier.dart';
 import 'package:imboy/page/passport/passport_state.dart';
 import 'package:imboy/page/passport/web_login_page.dart';
 import 'package:imboy/service/auth_session_scope.dart';
+import 'package:imboy/service/storage.dart';
 import 'package:imboy/service/web_writer_gate.dart';
+import 'package:imboy/service/websocket.dart';
+import 'package:imboy/service/websocket_message_queue.dart';
 
 class _Sessions extends ChangeNotifier implements AuthSessionReader {
   bool get hasSessionListeners => hasListeners;
@@ -83,7 +87,20 @@ class _Passport extends PassportNotifier {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(prepareWebWriter);
+  void disposeTransports() {
+    final ws = WebSocketService.instanceOrNull;
+    if (ws == null) return;
+    ws.dispose();
+    WebSocketService.resetForTest();
+    PersistentMessageQueue.to.dispose();
+  }
+
+  setUpAll(() async {
+    await prepareWebWriter();
+    SharedPreferences.setMockInitialValues({});
+    await StorageService.init();
+  });
+  tearDown(disposeTransports);
   late _Sessions sessions;
   late _Qr qr;
   late GoRouter router;
@@ -126,6 +143,7 @@ void main() {
     await tester.pump();
     expect(sessions.hasSessionListeners, isFalse);
     sessions.dispose();
+    disposeTransports();
   }
 
   const stable = (uid: '', generation: 1, transitioning: false);
