@@ -62,7 +62,7 @@ import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/component/voice_record/voice_widget.dart' show AudioFile;
 import 'package:imboy/modules/messaging/infrastructure/message_model_mapper.dart';
 import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart'
-    show organizationDirectAttachmentScopeRef, parseOrganizationDirectUk3;
+    show organizationDirectUploadScope;
 
 part 'attachment_handler_multi_image.dart';
 part 'attachment_handler_lifecycle.dart';
@@ -345,7 +345,7 @@ class ChatAttachmentHandler {
   ///
   /// FWDFIX：转发重封装（send_to_provider → AttachmentForward）复用本函数
   /// 推导目标会话 scope —— 上传 scope 与绑定值 conversation_id 必须同源，
-  /// 两份实现哪怕只在排序回退上分歧都会变成隐性错配（见 [_c2cConvKey]），
+  /// 两份实现哪怕只在排序回退上分歧都会变成隐性错配（见 [AttachmentConversationRef.c2cKey]），
   /// 因此保持 public static。
   static ({String scope, String? scopeRef}) deriveUploadScope({
     required String conversationUk3,
@@ -353,25 +353,15 @@ class ChatAttachmentHandler {
     required String peerId,
     String? type,
   }) {
-    // 组织单聊域前缀优先于 type=C2C：企业附件必须落 org_dm 组织授权域，
-    // 不得按个人 c2c 会话键存储或授权。
-    final orgDirect = parseOrganizationDirectUk3(conversationUk3.trim());
-    if (orgDirect != null) {
-      return (
-        scope: 'org_dm',
-        scopeRef: organizationDirectAttachmentScopeRef(
-          orgDirect.organizationId,
-          orgDirect.conversationId,
-        ),
-      );
-    }
+    final orgScope = organizationDirectUploadScope(conversationUk3.trim());
+    if (orgScope != null) return orgScope;
     final String t = (type ?? '').toUpperCase();
     // 1) 会话类型为权威源
     if (t == 'C2G') {
       return (scope: 'group', scopeRef: peerId);
     }
     if (t == 'C2C') {
-      return (scope: 'c2c', scopeRef: _c2cConvKey(currentUid, peerId));
+      return AttachmentConversationRef.c2cScope(currentUid, peerId);
     }
     // 2) type 缺失/非标准时，退回 conversationUk3 前缀兜底
     final String uk = conversationUk3.toUpperCase();
@@ -379,18 +369,10 @@ class ChatAttachmentHandler {
       return (scope: 'group', scopeRef: peerId);
     }
     if (uk.startsWith('C2C')) {
-      return (scope: 'c2c', scopeRef: _c2cConvKey(currentUid, peerId));
+      return AttachmentConversationRef.c2cScope(currentUid, peerId);
     }
     return (scope: 'private', scopeRef: null);
   }
-
-  /// 构造单聊 conv_key：`c2c:<minUid>:<maxUid>`，按整数归一化顺序。
-  ///
-  /// ⚠️ 实现下沉到 [AttachmentConversationRef.c2cKey]（**全项目唯一一份**）：
-  /// 接收侧要用同一套规则重算绑定值，两份实现哪怕只在排序回退上分歧，
-  /// 都会变成「上传 scope 与绑定值对不上」的隐性错配。
-  static String _c2cConvKey(String a, String b) =>
-      AttachmentConversationRef.c2cKey(a, b);
 
   /// 添加阅后即焚元数据
   Map<String, dynamic> _withBurnMetadata(Map<String, dynamic> base) {

@@ -59,4 +59,12 @@ class AttachmentConversationRef {
         : a.compareTo(b) <= 0;
     return aFirst ? 'c2c:$a:$b' : 'c2c:$b:$a';
   }
+
+  /// C2C 分支的上传 scope 记录（scope 固定 'c2c'，scope_ref 走 [c2cKey]）。
+  ///
+  /// 2026-12-22 从 `ChatAttachmentHandler.deriveUploadScope` 的两处内联
+  /// 记录构造收口（该文件尺寸棘轮触顶），语义不变：conv_key 仍是全项目
+  /// 唯一一份 [c2cKey]。
+  static ({String scope, String? scopeRef}) c2cScope(String a, String b) =>
+      (scope: 'c2c', scopeRef: c2cKey(a, b));
 }
