@@ -4,11 +4,11 @@
   "repositories": {
     "backend": {
       "repository": "imboy-pub/imboy",
-      "sha": "8f30136ac19aec58486363e1584eab4b1985e3a5"
+      "sha": "6e2975424b2a901d4a7428eac3bbf1a7dc8bbbc0"
     },
     "admin": {
       "repository": "imboy-pub/imboy-admin-frontend",
-      "sha": "47076cc14d9ac9f84f3965eb368fdff4a2afd56a"
+      "sha": "809a998430871a5134810f90fd5d768e042863e6"
     }
   }
 }
