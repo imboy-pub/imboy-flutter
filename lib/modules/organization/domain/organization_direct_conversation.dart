@@ -35,6 +35,26 @@ String organizationDirectAttachmentScopeRef(
   String conversationId,
 ) => 'org_dm:$organizationId:$conversationId';
 
+/// 组织单聊域附件上传 scope（uk3 前缀优先于 type 判定）。
+///
+/// 企业附件必须落 org_dm 组织授权域，不得按个人 c2c 会话键存储或授权；
+/// [conversationUk3] 非 ORG_DM 前缀时返回 null，由调用方回退个人/群会话判定。
+/// 2026-12-22 从 attachment_handler.dart 的内联分支收口为域函数（文件尺寸
+/// 棘轮拆分），判定逻辑逐行等价。
+({String scope, String? scopeRef})? organizationDirectUploadScope(
+  String conversationUk3,
+) {
+  final orgDirect = parseOrganizationDirectUk3(conversationUk3.trim());
+  if (orgDirect == null) return null;
+  return (
+    scope: 'org_dm',
+    scopeRef: organizationDirectAttachmentScopeRef(
+      orgDirect.organizationId,
+      orgDirect.conversationId,
+    ),
+  );
+}
+
 final RegExp _digits = RegExp(r'^[0-9]{1,19}$');
 
 String organizationDirectCryptoConversationId(String conversationId) =>

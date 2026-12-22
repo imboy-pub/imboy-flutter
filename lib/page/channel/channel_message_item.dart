@@ -13,8 +13,6 @@ import 'package:imboy/component/helper/safe_launcher.dart';
 
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/component/http/http_response.dart';
-import 'package:imboy/component/extension/imboy_cache_manager.dart';
-import 'package:imboy/service/voice_playback_service.dart';
 import 'package:imboy/component/image_gallery/image_gallery.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/component/ui/app_loading.dart';
@@ -29,6 +27,7 @@ import 'package:imboy/store/model/channel_stats_model.dart';
 import 'package:imboy/store/api/channel_api.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 
+import 'channel_audio_player.dart';
 import 'channel_detail_rules.dart';
 import 'channel_share_payload.dart';
 
@@ -848,7 +847,7 @@ class _ChannelMessageItemState extends ConsumerState<ChannelMessageItem>
     final durationSec = (durationMs / 1000).round();
     final uri = payload['uri']?.toString() ?? '';
 
-    return _ChannelAudioPlayer(
+    return ChannelAudioPlayer(
       uri: uri,
       messageId: widget.message.id.toString(),
       durationSec: durationSec,
@@ -1101,110 +1100,4 @@ class _ChannelMessageItemState extends ConsumerState<ChannelMessageItem>
   }
 
   String _formatFileSize(int bytes) => formatFileSize(bytes);
-}
-
-class _ChannelAudioPlayer extends ConsumerStatefulWidget {
-  final String uri;
-  final String messageId;
-  final int durationSec;
-  final int durationMs;
-  final Color textColor;
-
-  const _ChannelAudioPlayer({
-    required this.uri,
-    required this.messageId,
-    required this.durationSec,
-    required this.durationMs,
-    required this.textColor,
-  });
-
-  @override
-  ConsumerState<_ChannelAudioPlayer> createState() =>
-      _ChannelAudioPlayerState();
-}
-
-class _ChannelAudioPlayerState extends ConsumerState<_ChannelAudioPlayer> {
-  bool _isLoading = false;
-
-  Future<void> _togglePlay() async {
-    if (_isLoading) return;
-
-    final playbackState = ref.read(voicePlaybackServiceProvider);
-    final notifier = ref.read(voicePlaybackServiceProvider.notifier);
-
-    if (playbackState.currentAudioPath == widget.uri &&
-        playbackState.isPlaying) {
-      await notifier.pause();
-      return;
-    }
-
-    if (playbackState.currentAudioPath == widget.uri &&
-        playbackState.isPaused) {
-      await notifier.resume();
-      return;
-    }
-
-    setState(() => _isLoading = true);
-    try {
-      final file = await IMBoyCacheManager().getSingleFile(
-        widget.uri,
-        validateImageData: false,
-      );
-
-      if (await file.exists() && mounted) {
-        await notifier.play(
-          path: file.path,
-          messageId: widget.messageId,
-          durationMs: widget.durationMs,
-        );
-      }
-    } catch (e) {
-      iPrint('播放频道语音失败: $e');
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final playbackState = ref.watch(voicePlaybackServiceProvider);
-    final isThis = playbackState.currentMessageId == widget.messageId;
-    final isPlaying = isThis && playbackState.isPlaying;
-
-    return GestureDetector(
-      onTap: _togglePlay,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _isLoading
-                ? SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CupertinoActivityIndicator(color: widget.textColor),
-                  )
-                : Icon(
-                    isPlaying
-                        ? CupertinoIcons.pause_circle_fill
-                        : CupertinoIcons.play_circle_fill,
-                    color: widget.textColor,
-                    size: 20,
-                  ),
-            AppSpacing.horizontalSmall,
-            Text(
-              "${widget.durationSec}''",
-              style: context
-                  .textStyle(
-                    FontSizeType.normal,
-                    fontWeight: FontWeight.bold,
-                    color: widget.textColor,
-                  )
-                  .copyWith(fontFamily: 'monospace'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

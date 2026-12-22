@@ -81,6 +81,7 @@ part 'message_e2ee.dart';
 part 'message_persistence.dart';
 part 'message_read_receipts.dart';
 part 'message_server_ack.dart';
+part 'message_organization_direct.dart';
 
 // Legacy compatibility surface. External callers should now import
 // `package:imboy/modules/messaging/public.dart`; this file remains the
@@ -740,66 +741,6 @@ class MessageService with EventSubscriptionManager {
   ///   "payload": "base64_nonce.base64_ciphertext"
   /// }
   /// ```
-  ({String organizationId, String conversationId})?
-  _organizationDirectInboundKeys(Map<String, dynamic> data) {
-    final kind = data['conversation_kind']?.toString() ?? '';
-    if (kind != kOrganizationDirectKind) return null;
-    final rawConv = data['conversation_id'];
-    final conv = rawConv is int
-        ? rawConv.toString()
-        : (rawConv?.toString() ?? '');
-    if (!RegExp(r'^[0-9]{1,19}$').hasMatch(conv)) return null;
-    final orgId = const OrganizationDirectConversationCache()
-        .readOrganizationForConversation(UserRepoLocal.to.currentUid, conv);
-    if (orgId.isEmpty) return null;
-    return (organizationId: orgId, conversationId: conv);
-  }
-
-  Future<bool> _persistOrganizationDirectInbound({
-    required Map<String, dynamic> data,
-    required Map<String, dynamic> payload,
-    required Map<String, dynamic> e2ee,
-    required String organizationId,
-    required String conversationId,
-  }) async {
-    final session = authSessionReader.current;
-    final owner = AccountLocalTaskOwner.capture(uid: session.uid);
-    if (!_ownsMessageSession(session, owner)) return false;
-    if (!await SqliteService.to.waitUntilReady(_dbReadyWaitTimeout)) {
-      return false;
-    }
-    final sessionAfter = authSessionReader.current;
-    if (!_ownsMessageSession(sessionAfter, owner)) return false;
-    final uid = UserRepoLocal.to.currentUid;
-    final msgId = parseModelString(data['id']);
-    final from = parseModelString(data['from']);
-    final model = MessageModel(
-      msgId,
-      autoId: 0,
-      type: 'C2C',
-      fromId: from,
-      toId: parseModelString(data['to']),
-      payload: payload,
-      createdAt: parseModelInt(data['created_at']),
-      isAuthor: from == uid ? 1 : 0,
-      conversationUk3: organizationDirectUk3(organizationId, conversationId),
-      status: IMBoyMessageStatus.delivered,
-      msgType: parseModelNullableString(data['msg_type']),
-      action: data['action']?.toString(),
-      e2ee: e2ee.isEmpty ? null : Map<String, dynamic>.from(e2ee),
-      senderDid: data['sender_did']?.toString(),
-      convSeq: MessageModel.parseConvSeq(data['conv_seq']),
-    );
-    final repo = MessageRepo(tableName: MessageRepo.c2cTable);
-    await repo.insert(model);
-    AppEventBus.fireData(<String, dynamic>{
-      'organization_id': organizationId,
-      'conversation_id': conversationId,
-      'msg_id': msgId,
-    }, 'OrganizationDirectSaved');
-    return true;
-  }
-
   Future<bool> _receiveMessage(Map<String, dynamic> data) async {
     final notificationSession = authSessionReader.current;
     final notificationOwner = AccountLocalTaskOwner.capture();
