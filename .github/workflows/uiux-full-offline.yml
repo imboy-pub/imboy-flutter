@@ -112,7 +112,7 @@ jobs:
         with:
           name: uiux-plan
           path: ${{ runner.temp }}/uiux-plan
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -191,7 +191,7 @@ jobs:
         with:
           name: uiux-plan
           path: ${{ runner.temp }}/uiux-plan
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -244,6 +244,11 @@ jobs:
           WORKER_SUITE: ${{ matrix.suite }}
           WORKER_PRODUCT: ${{ matrix.product }}
           COVERAGE_OPTION: ${{ matrix.coverage }}
+          # Heavy macOS component and SQLite-FFI batches hit execution_runner's
+          # 900s per-process timeout at 64 targets on slow Intel runners. Match
+          # ci.yml: split these workers into smaller processes, keeping every
+          # target and assertion intact.
+          IMBOY_EXECUTION_HOST_BATCH_MAX: ${{ matrix.platform == 'macos' && (matrix.suite == 'component' || matrix.suite == 'sqlite-ffi') && '16' || '64' }}
         run: |
           coverage_args=()
           if [ "$COVERAGE_OPTION" = --coverage ]; then coverage_args+=(--coverage); fi
