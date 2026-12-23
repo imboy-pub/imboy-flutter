@@ -91,6 +91,13 @@ if [ "$CHECK_RIVERPOD" -eq 1 ]; then
   done < <(git ls-files 'lib/*.g.dart' 'lib/**/*.g.dart')
   snapshot_count="$(printf '%s' "$tracked_riverpod" | grep -c . || true)"
   echo "[riverpod-drift] 生成前 snapshot：$snapshot_count 个已跟踪产物"
+  # NEW-10b（RC v2.2 r22）：空扫描守卫——snapshot 为 0 说明 Hash 特征扫描
+  # 没有识别到任何已跟踪 Riverpod 产物（路径 glob 失效/目录错位等），
+  # 此时后续分类全部空转、必然 PASS。拒绝空扫描通过。
+  if [ "$snapshot_count" -eq 0 ]; then
+    echo "[riverpod-drift] FAIL：已跟踪 Riverpod 产物 snapshot 为空（未识别到任何产物）——拒绝空扫描通过" >&2
+    exit 1
+  fi
 fi
 
 # ③ 生成 .g.dart（全量 build，禁用 --build-filter）
@@ -132,6 +139,13 @@ if [ "$CHECK_RIVERPOD" -eq 1 ]; then
   # 去重：owner 文件自身与其 part 文件都可能带 @riverpod 注解，同一产物
   # 会推导两次（否则缺失/未跟踪会被重复报路径并多计 drift_count）。
   expected_products="$(printf '%s' "$expected_products" | sort -u)"
+  # NEW-10b（RC v2.2 r22）：空扫描守卫——行首注解扫描必须识别到至少一个
+  # @riverpod/@Riverpod 源，否则期望集合为空、missing/untracked/漏登记
+  # 分类全部空转、必然 PASS。拒绝空扫描通过。
+  if [ -z "$expected_products" ]; then
+    echo "[riverpod-drift] FAIL：期望产出集合为空（未识别到任何 @riverpod/@Riverpod 注解源）——拒绝空扫描通过" >&2
+    exit 1
+  fi
 
   # ④c 分类比较（restore 前）
   # c1) missing / ignored / untracked / 漏登记
