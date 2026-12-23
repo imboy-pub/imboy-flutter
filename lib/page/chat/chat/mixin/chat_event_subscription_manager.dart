@@ -100,8 +100,9 @@ class ChatEventSubscriptionManager {
   /// - oldest-first（mobile）：插到首条不比 [message] 旧的行前；全场都比它
   ///   旧（= 它最新）则落 tail。
   /// 同时间戳保持稳定：newest-first 落同时间戳组之后，oldest-first 落组之前。
-  /// 交付行或在场行缺时间戳（本地合成消息）时无法建立时间序，保持原落位
-  /// 语义（一律视为最新）。
+  /// 交付行或在场行缺时间戳（本地合成消息，或 W8-A1 的 epoch 0 哨兵——
+  /// 如服务端实时帧缺 created_at 的入站消息）时无法建立时间序，保持原
+  /// 落位语义（一律视为最新）。
   @visibleForTesting
   static int deliveryInsertionIndex(
     List<Message> messages,
@@ -109,8 +110,12 @@ class ChatEventSubscriptionManager {
     required bool newestFirst,
   }) {
     final created = message.createdAt;
+    // 首项保留显式 null 检查：Dart 流分析据此把 created 提升为非空，供
+    // 下方 isBefore 使用；epoch 0 哨兵交由 _hasOrderableTime 判定。
     final orderable =
-        created != null && messages.every((m) => m.createdAt != null);
+        created != null &&
+        created.millisecondsSinceEpoch > 0 &&
+        messages.every((m) => _hasOrderableTime(m.createdAt));
     if (!orderable) {
       return newestFirst ? 0 : messages.length;
     }
@@ -123,6 +128,12 @@ class ChatEventSubscriptionManager {
     }
     return messages.length;
   }
+
+  /// W8-A1：入站帧缺 created_at 时落 epoch 0 哨兵（不回填 now），null 与
+  /// <=0 同为「无时间」。时间 0 若按真实时间参与排序，会被当成 1970 排到
+  /// 最旧端（RC22 双真机实证的服务端 C2G 帧缺陷，2026-12-23）。
+  static bool _hasOrderableTime(DateTime? time) =>
+      time != null && time.millisecondsSinceEpoch > 0;
 
   /// 挂载期状态治愈两遍之间的延迟（测试可注入缩短）。
   @visibleForTesting
