@@ -253,6 +253,15 @@ void main() {
       final removed = <RemoveFromRetryQueueRequestedEvent>[];
       final subscription = AppEventBus.on<RemoveFromRetryQueueRequestedEvent>()
           .listen(removed.add);
+      // Event-driven wait instead of a fixed 100ms sleep: the async SQLite
+      // transaction in allowUnprotectedActionAck may exceed 100ms on slow
+      // macOS CI runners, producing a false empty `removed`. Waiting for the
+      // unprotected event keeps the oracle strict (a protected removal would
+      // still appear in `removed`, and a missing event times out).
+      final unprotectedRemoval =
+          AppEventBus.on<RemoveFromRetryQueueRequestedEvent>()
+              .firstWhere((event) => event.messageId == 'unprotected')
+              .timeout(const Duration(seconds: 5));
       svc.handleV2BinaryForTest(
         _s2cFrame({
           'id': 'protected',
@@ -267,7 +276,10 @@ void main() {
           'action': 'message_read_ack',
         }),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await unprotectedRemoval;
+      // Let any stray protected removal (should not happen) arrive before
+      // asserting exact contents.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(removed.map((event) => event.messageId), ['unprotected']);
       await subscription.cancel();
       SqliteService.setDbForTest(null);
