@@ -24,7 +24,7 @@ for _arg in "$@"; do
   case "$_arg" in
     --check-riverpod) CHECK_RIVERPOD=1 ;;
     *)
-      echo "[ci_gen_env] 未知参数: $_arg（仅支持 --check-riverpod）" >&2
+      echo "[ci_gen_env] 未知参数: ${_arg}（仅支持 --check-riverpod）" >&2
       exit 64
       ;;
   esac
@@ -195,7 +195,7 @@ if [ "$CHECK_RIVERPOD" -eq 1 ]; then
       "本地跑 flutter pub run build_runner build 后随代码提交产物，禁止手填 Hash）" >&2
     exit 1
   fi
-  echo "[riverpod-drift] PASS：Riverpod 产物与生成器输出一致（snapshot 文件数：$snapshot_count）"
+  echo "[riverpod-drift] PASS：Riverpod 产物与生成器输出一致（snapshot 文件数：${snapshot_count}）"
 fi
 
 # build_runner 还会重写已入库的 provider 等生成物；这些文件不是本脚本

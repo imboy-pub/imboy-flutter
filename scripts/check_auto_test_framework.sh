@@ -264,7 +264,7 @@ fi
 # 7. product-feature-manifest 漂移（只读；未验证则阻塞）
 if [ ! -f "$BACKEND_ROOT/scripts/checks/features/generate_product_features.py" ]; then
   DRIFT_STATUS="BLOCKED_PRODUCT_DRIFT"
-  DRIFT_DETAIL="backend repo not available at $BACKEND_ROOT（CI 环境无 ../imboy；无法只读核对 profile 漂移）"
+  DRIFT_DETAIL="backend repo not available at ${BACKEND_ROOT}（CI 环境无 ../imboy；无法只读核对 profile 漂移）"
   printf 'BLOCKED_PRODUCT_DRIFT: %s\n' "$DRIFT_DETAIL"
   printf '[gate] %-26s ENV(-) %s（必需契约未验证）\n' "product_drift" "$DRIFT_DETAIL"
 elif [ "${IMBOY_ADMIN_ROOT+x}" = x ] && [ -z "$IMBOY_ADMIN_ROOT" ]; then

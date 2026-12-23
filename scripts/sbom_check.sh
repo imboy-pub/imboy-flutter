@@ -42,7 +42,7 @@ cd "$PROJECT_DIR"
 
 LOCKFILE="pubspec.lock"
 if [ ! -f "$LOCKFILE" ]; then
-  echo "[sbom_check] 缺少 $LOCKFILE——先在仓库根执行 flutter pub get" >&2
+  echo "[sbom_check] 缺少 ${LOCKFILE}——先在仓库根执行 flutter pub get" >&2
   exit 127
 fi
 
@@ -89,7 +89,7 @@ if ! "${OSV_SCAN[@]}" --format cyclonedx-1-5 --all-packages . > "$SBOM_FILE" 2> 
   "${OSV_SCAN[@]}" --format cyclonedx-1-4 --all-packages . > "$SBOM_FILE"
 fi
 SBOM_COUNT="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d.get("components", [])))' "$SBOM_FILE" 2>/dev/null || echo '?')"
-echo "[sbom_check] SBOM: $SBOM_FILE（components: $SBOM_COUNT）"
+echo "[sbom_check] SBOM: ${SBOM_FILE}（components: ${SBOM_COUNT}）"
 
 # ── 4. CVE 扫描（pubspec.lock） ────────────────────────────────────────────
 JSON_REPORT="$OUT_DIR/osv-report.json"
@@ -108,7 +108,7 @@ fi
 
 case "$OSV_RC" in
   0)
-    echo "[sbom_check] CVE 扫描：未发现已知漏洞（报告: $JSON_REPORT）"
+    echo "[sbom_check] CVE 扫描：未发现已知漏洞（报告: ${JSON_REPORT}）"
     ;;
   1)
     echo "[sbom_check] CVE 扫描：发现漏洞/finding——详见："
