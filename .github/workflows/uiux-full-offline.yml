@@ -244,6 +244,11 @@ jobs:
           WORKER_SUITE: ${{ matrix.suite }}
           WORKER_PRODUCT: ${{ matrix.product }}
           COVERAGE_OPTION: ${{ matrix.coverage }}
+          # Heavy macOS component and SQLite-FFI batches hit execution_runner's
+          # 900s per-process timeout at 64 targets on slow Intel runners. Match
+          # ci.yml: split these workers into smaller processes, keeping every
+          # target and assertion intact.
+          IMBOY_EXECUTION_HOST_BATCH_MAX: ${{ matrix.platform == 'macos' && (matrix.suite == 'component' || matrix.suite == 'sqlite-ffi') && '16' || '64' }}
         run: |
           coverage_args=()
           if [ "$COVERAGE_OPTION" = --coverage ]; then coverage_args+=(--coverage); fi
