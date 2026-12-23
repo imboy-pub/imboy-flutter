@@ -126,13 +126,18 @@ class _LoopbackWsServer {
 }
 
 /// Pump fake-zone microtasks while real loopback I/O completes.
+///
+/// Must not advance the fake clock here: with full jitter a reconnect timer
+/// can be due at delay 0, and elapsing zero would fire it in the middle of
+/// waiting for a transient `disconnected` state, flipping `done()` back to
+/// false before the final assertion.
 Future<void> _pumpUntil(FakeAsync clock, bool Function() done) async {
   final waiting = Stopwatch()..start();
-  while (!done() && waiting.elapsed < const Duration(seconds: 10)) {
-    clock.elapse(Duration.zero);
+  while (!done() && waiting.elapsed < const Duration(seconds: 20)) {
+    clock.flushMicrotasks();
     await Future<void>.delayed(const Duration(milliseconds: 1));
   }
-  clock.elapse(Duration.zero);
+  clock.flushMicrotasks();
   expect(done(), isTrue);
 }
 
