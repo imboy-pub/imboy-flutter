@@ -177,7 +177,10 @@ Future<void> _pumpUntil(
 }) async {
   // Advance provider retry timers while allowing real socket/file/codec work.
   // A broken production path must fail an image assertion, never hang forever.
-  for (var i = 0; i < 150 && !complete(); i++) {
+  // 300 rounds: the decode pipeline (auth confirm → decrypt → PNG → render)
+  // needs a bigger ceiling under full-suite CPU load (macOS worker run
+  // 51195153850 exhausted the 150-round/30s window; #159, 2026-12-23).
+  for (var i = 0; i < 300 && !complete(); i++) {
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     });
