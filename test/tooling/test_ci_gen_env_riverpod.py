@@ -64,15 +64,16 @@ class CiGenEnvRiverpodTestCase(unittest.TestCase):
         (repo / '.github' / 'templates' / 'env_pro.dart').write_text('// t\n')
         (repo / 'lib' / 'config').mkdir(parents=True)  # 模板 cp 目标目录
         rel_src = f'lib/{source_stem}.dart'
-        source = SOURCE_TEMPLATE.format(stem=source_stem, stem_camel=_camel(source_stem))
+        stem = Path(source_stem).name
+        source = SOURCE_TEMPLATE.format(stem=stem, stem_camel=_camel(stem))
         if not part_declaration:
-            source = source.replace(f"part '{source_stem}.g.dart';\n\n", '')
+            source = source.replace(f"part '{stem}.g.dart';\n\n", '')
         (repo / rel_src).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel_src).write_text(source)
         rel_g = f'lib/{source_stem}.g.dart'
         if product_present:
             (repo / rel_g).write_text(
-                PRODUCT_TEMPLATE.format(stem=source_stem, stem_camel=_camel(source_stem),
+                PRODUCT_TEMPLATE.format(stem=stem, stem_camel=_camel(stem),
                                         hash=product_hash))
         gitignore_lines = ['.env*', '.dart_tool/']
         if ignore_product:
@@ -223,6 +224,7 @@ class CiGenEnvRiverpodTestCase(unittest.TestCase):
         proc = self._run(repo, override='true')
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn('[riverpod-drift] PASS', proc.stdout)
+        self.assertIn('生成前 snapshot：1 个已跟踪产物', proc.stdout)
 
     # 10) owner 自身与 part 文件都带 @riverpod 注解：同一产物只推导一次
     #     （去重回归——否则缺失/未跟踪会被重复报路径并多计 drift_count）
