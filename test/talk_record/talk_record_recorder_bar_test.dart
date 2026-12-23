@@ -107,9 +107,13 @@ void main() {
   }
 
   /// pump 先行的交替冲刷，直到条件满足（服务内部状态/快照收敛）。
+  ///
+  /// 轮数上界按 CI 全量负载校准（80 轮 ≈3.2s 在 linux widget worker 上曾
+  /// 不够第一段落盘收敛，2026-12-23 #159 实证）；真机语义仍是「等收敛」，
+  /// 上界只是防空转。
   Future<void> settleUntil(WidgetTester tester, bool Function() done) async {
     var rounds = 0;
-    while (!done() && rounds++ < 80) {
+    while (!done() && rounds++ < 200) {
       await tester.pump(const Duration(milliseconds: 20));
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 20));
