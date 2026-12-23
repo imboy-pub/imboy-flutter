@@ -301,6 +301,59 @@ void main() {
     );
   });
 
+  test(
+    'deliveryInsertionIndex：epoch 0 哨兵按「无时间」处理（RC22 实证的实时帧缺 created_at）',
+    () {
+      DateTime t(int m) => DateTime(2026, 11, 17, 12, m);
+      final epoch0 = DateTime.fromMillisecondsSinceEpoch(0);
+      final real = [
+        TextMessage(id: 'a', authorId: '2', text: 'a', createdAt: t(10)),
+        TextMessage(id: 'b', authorId: '2', text: 'b', createdAt: t(20)),
+        TextMessage(id: 'c', authorId: '2', text: 'c', createdAt: t(30)),
+      ];
+      // 服务端实时帧缺 created_at 时客户端落 epoch 0（W8-A1 哨兵）。它不是
+      // 真实时间：不得当成 1970 排到最旧端，一律视为最新端落位。
+      expect(
+        ChatEventSubscriptionManager.deliveryInsertionIndex(
+          real,
+          TextMessage(id: 'x', authorId: '2', text: 'x', createdAt: epoch0),
+          newestFirst: true,
+        ),
+        0,
+      );
+      expect(
+        ChatEventSubscriptionManager.deliveryInsertionIndex(
+          real,
+          TextMessage(id: 'x', authorId: '2', text: 'x', createdAt: epoch0),
+          newestFirst: false,
+        ),
+        3,
+        reason: 'epoch 0 = 无时间 → 最新端（tail），修复前会被排到 index 0',
+      );
+      // 在场行含 epoch 0 同样令时间序不可建，保持最新端落位。
+      final withEpoch0Row = [
+        TextMessage(id: 'a', authorId: '2', text: 'a', createdAt: t(10)),
+        TextMessage(id: 'n', authorId: '2', text: 'n', createdAt: epoch0),
+      ];
+      expect(
+        ChatEventSubscriptionManager.deliveryInsertionIndex(
+          withEpoch0Row,
+          TextMessage(id: 'x', authorId: '2', text: 'x', createdAt: t(30)),
+          newestFirst: true,
+        ),
+        0,
+      );
+      expect(
+        ChatEventSubscriptionManager.deliveryInsertionIndex(
+          withEpoch0Row,
+          TextMessage(id: 'x', authorId: '2', text: 'x', createdAt: t(30)),
+          newestFirst: false,
+        ),
+        2,
+      );
+    },
+  );
+
   testWidgets('settle 后渲染 items 覆盖模型全量：WS 补投的旧消息不得整块消失（SETTLEDROP）', (
     tester,
   ) async {
