@@ -107,9 +107,12 @@ class CiGenEnvRiverpodTestCase(unittest.TestCase):
             env.pop('CI_GEN_ENV_BUILD_OVERRIDE', None)
         else:
             env['CI_GEN_ENV_BUILD_OVERRIDE'] = override
+        # macOS CI runners emit locale-dependent bytes in stderr; decode
+        # explicitly so a stray non-UTF-8 byte cannot fail the contract test.
         return subprocess.run(
             ['bash', str(SCRIPT), '--check-riverpod'],
-            cwd=repo, env=env, capture_output=True, text=True)
+            cwd=repo, env=env, capture_output=True, text=True,
+            encoding='utf-8', errors='replace')
 
     def _rewrite_cmd(self, rel_g: str, stem_camel: str) -> str:
         """Override that simulates the generator rewriting the product."""
