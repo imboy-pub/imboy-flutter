@@ -463,6 +463,118 @@ void _registerRecoveryInventoryTests(
       );
     },
   );
+
+  test('上传源文件落在持久 outbox（Application Support），不再写入 Caches', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final supportRoot = await Directory.systemTemp.createTemp(
+      'imboy-outbox-support-',
+    );
+    final cacheRoot = await Directory.systemTemp.createTemp(
+      'imboy-outbox-cache-',
+    );
+    addTearDown(() async {
+      await supportRoot.delete(recursive: true);
+      await cacheRoot.delete(recursive: true);
+    });
+    final up = ResumableAttachmentUploader(
+      repo: repo,
+      keyStore: keys,
+      encrypt: false,
+      sessionGuard: (_) => true,
+      supportDirectory: () async => supportRoot,
+      legacyCacheDirectory: () async => cacheRoot,
+      cacheWriter: (write, _) => write(),
+    );
+    const id = 'outbox-durable-upload';
+    const origin = AttachmentRecoveryOrigin(
+      AttachmentRecoverySurface.channelEdit,
+    );
+    await up.upload(
+      idempotencyKey: id,
+      userId: _uidA,
+      bytes: _testBytes(),
+      fileName: 'avatar.png',
+      mime: 'image/png',
+      bindingHashHex: '',
+      scope: 'channel',
+      scopeRef: '77',
+      recoveryOrigin: origin.encode(),
+      prepareOnly: true,
+    );
+    final row = (await repo.find(id))!;
+    expect(
+      row.uploadPath,
+      startsWith('${supportRoot.path}/attachment_outbox/'),
+    );
+    expect(await File(row.uploadPath!).exists(), isTrue);
+    expect(
+      Directory('${cacheRoot.path}/attachment_uploads').existsSync(),
+      isFalse,
+      reason: '新的上传暂存不得再写入会被系统清理的 Caches 目录',
+    );
+  });
+
+  test('升级前落在旧 Caches 的源文件仍可恢复，并在恢复时迁入持久 outbox', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final f = fakes();
+    final bytes = _testBytes();
+    final up = ResumableAttachmentUploader(
+      repo: repo,
+      keyStore: keys,
+      encrypt: false,
+      sessionGuard: (_) => true,
+      cacheDirectory: _uploadCache,
+      cacheWriter: (write, _) => write(),
+    );
+    const id = 'legacy-cache-upload';
+    const origin = AttachmentRecoveryOrigin(
+      AttachmentRecoverySurface.channelEdit,
+    );
+    await up.upload(
+      idempotencyKey: id,
+      userId: _uidA,
+      bytes: bytes,
+      fileName: 'avatar.png',
+      mime: 'image/png',
+      bindingHashHex: '',
+      scope: 'channel',
+      scopeRef: '77',
+      recoveryOrigin: origin.encode(),
+      prepareOnly: true,
+    );
+    final row = (await repo.find(id))!;
+    final legacyPath = row.uploadPath!.replaceFirst(
+      '/attachment_outbox/',
+      '/attachment_uploads/',
+    );
+    final legacyFile = File(legacyPath);
+    await legacyFile.parent.create(recursive: true);
+    await File(row.uploadPath!).rename(legacyPath);
+    final database = (await SqliteService.to.db)!;
+    await database.update(
+      'attachment_upload_task',
+      {'upload_path': legacyPath},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    final recovered = await up.recoverBusinessAttachment(
+      taskId: id,
+      userId: _uidA,
+      surface: AttachmentRecoverySurface.channelEdit,
+      scopeRef: '77',
+      pickSource: () async => throw StateError('must read legacy cache'),
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+    expect(recovered.objectKey, f.objectKey);
+    expect(recovered.previewBytes, bytes);
+    final done = (await repo.find(id))!;
+    expect(done.stage, AttachmentUploadStage.confirmed);
+    expect(f.putBodies.single, bytes);
+  });
 }
 
 class _RecoveryRereadRepo extends AttachmentUploadTaskRepo {

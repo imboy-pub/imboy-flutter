@@ -66,6 +66,8 @@ class ResumableAttachmentUploader {
     this.encrypt = true,
     this.process = true,
     this.cacheDirectory,
+    this.supportDirectory,
+    this.legacyCacheDirectory,
     this.cacheWriter,
     this.browserMaterialStore,
     CancelToken? cancelToken,
@@ -90,6 +92,8 @@ class ResumableAttachmentUploader {
   final bool encrypt;
   final bool process;
   final Directory? cacheDirectory;
+  final Future<Directory> Function()? supportDirectory;
+  final Future<Directory> Function()? legacyCacheDirectory;
   final BrowserAttachmentMaterialStore? browserMaterialStore;
   final DirectSessionFn? directSessionFn;
   final DirectFilePutFn? directPutFn;
@@ -234,19 +238,46 @@ class ResumableAttachmentUploader {
     return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
   }
 
+  /// 持久化上传暂存目录：位于 Application Support，避免被系统清理 Caches
+  /// 或账号清理误删。旧版本数据仍在 Caches/attachment_uploads 下，读取时回退。
+  static const outboxDirectoryName = 'attachment_outbox';
+  static const legacyUploadDirectoryName = 'attachment_uploads';
+
+  String _scopeDigest(String userId) =>
+      sha256.convert(utf8.encode('$_environment:$userId')).toString();
+
+  Future<Directory> _outboxRoot() async {
+    if (cacheDirectory != null) return cacheDirectory!;
+    return (supportDirectory ?? getApplicationSupportDirectory)();
+  }
+
   Future<File> _cacheFile(AttachmentUploadTask task) async {
     _requireSession(task.userId);
-    final root = cacheDirectory ?? await getApplicationCacheDirectory();
+    final root = await _outboxRoot();
     _requireSession(task.userId);
-    final scope = sha256
-        .convert(utf8.encode('$_environment:${task.userId}'))
-        .toString();
+    final scope = _scopeDigest(task.userId);
     final name = sha256.convert(utf8.encode(task.id)).toString();
-    final directory = Directory('${root.path}/attachment_uploads/$scope');
+    final directory = Directory('${root.path}/$outboxDirectoryName/$scope');
     await directory.create(recursive: true);
     _requireSession(task.userId);
     return File('${directory.path}/$name.bin');
   }
+
+  /// 旧版本把明文/密文暂存在 Caches/attachment_uploads；只读回退，不再写入。
+  Future<File> _legacyCacheFile(AttachmentUploadTask task) async {
+    final root =
+        cacheDirectory ??
+        await (legacyCacheDirectory ?? getApplicationCacheDirectory)();
+    final scope = _scopeDigest(task.userId);
+    final name = sha256.convert(utf8.encode(task.id)).toString();
+    return File('${root.path}/$legacyUploadDirectoryName/$scope/$name.bin');
+  }
+
+  bool _isUnderCacheBase(String path, String base) =>
+      path == base ||
+      path == '$base.source' ||
+      path == '$base.source.enc' ||
+      path.startsWith('$base.material-');
 
   Future<File> _migrationFile(
     AttachmentUploadTask task,
@@ -440,10 +471,20 @@ class ResumableAttachmentUploader {
   ) async {
     final target = File('${(await _cacheFile(task)).path}.source.enc');
     final candidates = <File>[];
-    if (await target.exists()) candidates.add(target);
-    await for (final entry in target.parent.list()) {
-      if (entry is File && entry.path.startsWith('${target.path}.part-')) {
-        candidates.add(entry);
+    final legacyTarget = File(
+      '${(await _legacyCacheFile(task)).path}.source.enc',
+    );
+    for (final base in [
+      target,
+      if (legacyTarget.path != target.path) legacyTarget,
+    ]) {
+      if (await base.exists()) candidates.add(base);
+      if (await base.parent.exists()) {
+        await for (final entry in base.parent.list()) {
+          if (entry is File && entry.path.startsWith('${base.path}.part-')) {
+            candidates.add(entry);
+          }
+        }
       }
     }
     for (final candidate in candidates) {
@@ -1171,8 +1212,15 @@ class ResumableAttachmentUploader {
           continue;
         }
         final cachePath = (await _cacheFile(row)).path;
+        final legacyPath = (await _legacyCacheFile(row)).path;
+        final rowBase = _isUnderCacheBase(row.uploadPath!, legacyPath)
+            ? legacyPath
+            : cachePath;
         final migrationPath = (await _migrationFile(row, row.id)).path;
-        if (row.uploadPath == migrationPath &&
+        final legacyMigrationPath =
+            '${legacyPath.substring(0, legacyPath.length - '.bin'.length)}.migration';
+        if ((row.uploadPath == migrationPath ||
+                row.uploadPath == legacyMigrationPath) &&
             (row.lastError?.startsWith('legacy_migrated:') ?? false)) {
           if (materials?['migration_descriptor'] == null) {
             throw LostCipherMaterialError(row.id);
@@ -1181,7 +1229,7 @@ class ResumableAttachmentUploader {
             jsonDecode(materials!['migration_descriptor']!)
                 as Map<String, dynamic>,
           );
-          final sealed = await File(migrationPath).readAsBytes();
+          final sealed = await File(row.uploadPath!).readAsBytes();
           final source = AttachmentEncryptor.open(
             ciphertext: sealed,
             descriptor: descriptor,
@@ -1205,13 +1253,13 @@ class ResumableAttachmentUploader {
           await scheduleVideoDependent(row);
           continue;
         }
-        if (row.uploadPath == '$cachePath.source' ||
-            row.uploadPath == '$cachePath.source.enc') {
+        if (row.uploadPath == '$rowBase.source' ||
+            row.uploadPath == '$rowBase.source.enc') {
           if (row.stage != AttachmentUploadStage.pending &&
               row.stage != AttachmentUploadStage.presigned) {
             throw LostCipherMaterialError(row.id);
           }
-          final source = row.uploadPath == '$cachePath.source.enc'
+          final source = row.uploadPath == '$rowBase.source.enc'
               ? await _readEncryptedSource(
                   row,
                   materials!,
@@ -1250,8 +1298,8 @@ class ResumableAttachmentUploader {
           await scheduleVideoDependent(row);
           continue;
         }
-        if (row.uploadPath != cachePath &&
-            !(row.uploadPath?.startsWith('$cachePath.material-') ?? false)) {
+        if (row.uploadPath != rowBase &&
+            !(row.uploadPath?.startsWith('$rowBase.material-') ?? false)) {
           throw LostCipherMaterialError(row.id);
         }
         final cached = await File(row.uploadPath!).readAsBytes();

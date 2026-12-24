@@ -506,12 +506,13 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
       }
     }
     try {
-      final base = (await _cacheFile(task)).path;
       final path = task.uploadPath;
-      if (path == null ||
-          (path != '$base.source' &&
-              path != base &&
-              !path.startsWith('$base.material-'))) {
+      if (path == null) return null;
+      final bases = [
+        (await _cacheFile(task)).path,
+        (await _legacyCacheFile(task)).path,
+      ];
+      if (!bases.any((base) => _isUnderCacheBase(path, base))) {
         return null;
       }
       final file = File(path);
