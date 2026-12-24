@@ -55,7 +55,8 @@ class CiGenEnvRiverpodTestCase(unittest.TestCase):
     def _init_repo(self, *, build_yaml_sources, source_stem,
                    product_present=True, product_tracked=True,
                    ignore_product=False, part_declaration=True,
-                   product_hash=GOOD_HASH):
+                   product_hash=GOOD_HASH, allow_empty_snapshot=False,
+                   annotated_source=True):
         """Build a minimal repo: source, (product), build.yaml, env templates."""
         repo = Path(tempfile.mkdtemp(prefix='ci-gen-env-riverpod-'))
         self.addCleanup(_cleanup, repo)
@@ -66,6 +67,8 @@ class CiGenEnvRiverpodTestCase(unittest.TestCase):
         rel_src = f'lib/{source_stem}.dart'
         stem = Path(source_stem).name
         source = SOURCE_TEMPLATE.format(stem=stem, stem_camel=_camel(stem))
+        if not annotated_source:
+            source = source.replace('@riverpod\n', '')
         if not part_declaration:
             source = source.replace(f"part '{stem}.g.dart';\n\n", '')
         (repo / rel_src).parent.mkdir(parents=True, exist_ok=True)
@@ -75,6 +78,17 @@ class CiGenEnvRiverpodTestCase(unittest.TestCase):
             (repo / rel_g).write_text(
                 PRODUCT_TEMPLATE.format(stem=stem, stem_camel=_camel(stem),
                                         hash=product_hash))
+        # Classification cases need one valid tracked product so that only
+        # their target fails, after the empty-snapshot guard and generation.
+        if not allow_empty_snapshot and (
+                not product_present or not product_tracked or ignore_product):
+            stem_anchor = 'snapshot_anchor_provider'
+            anchor = dict(stem=stem_anchor, stem_camel=_camel(stem_anchor))
+            (repo / f'lib/{stem_anchor}.dart').write_text(
+                SOURCE_TEMPLATE.format(**anchor))
+            (repo / f'lib/{stem_anchor}.g.dart').write_text(
+                PRODUCT_TEMPLATE.format(**anchor, hash=GOOD_HASH))
+            build_yaml_sources = [*build_yaml_sources, f'lib/{stem_anchor}.dart']
         gitignore_lines = ['.env*', '.dart_tool/']
         if ignore_product:
             gitignore_lines.append(rel_g)
@@ -245,6 +259,25 @@ class CiGenEnvRiverpodTestCase(unittest.TestCase):
         self.assertEqual(proc.stdout.count('[riverpod-drift] missing'), 1,
                          proc.stdout)
         self.assertIn('漂移 1 处', proc.stdout + proc.stderr)
+
+    def test_empty_snapshot_fails_before_generation(self):
+        repo, _ = self._init_repo(
+            build_yaml_sources=['lib/calc_provider.dart'],
+            source_stem='calc_provider', product_present=False,
+            allow_empty_snapshot=True)
+        proc = self._run(repo, override='touch generator-ran')
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn('snapshot 为空', proc.stderr)
+        self.assertFalse((repo / 'generator-ran').exists())
+
+    def test_empty_annotation_scan_fails_after_generation(self):
+        repo, _ = self._init_repo(
+            build_yaml_sources=['lib/calc_provider.dart'],
+            source_stem='calc_provider', annotated_source=False)
+        proc = self._run(repo, override='touch generator-ran')
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn('期望产出集合为空', proc.stderr)
+        self.assertTrue((repo / 'generator-ran').exists())
 
 
 if __name__ == '__main__':
