@@ -13,7 +13,15 @@ extension ResumableAttachmentOutboxPaths on ResumableAttachmentUploader {
 
   Future<Directory> _outboxRoot() async {
     if (cacheDirectory != null) return cacheDirectory!;
-    return (supportDirectory ?? getApplicationSupportDirectory)();
+    if (supportDirectory != null) return supportDirectory!();
+    try {
+      return await getApplicationSupportDirectory();
+    } on UnimplementedError {
+      // Partial path_provider mocks may only stub the legacy cache path.
+      return getApplicationCacheDirectory();
+    } on UnsupportedError {
+      return getApplicationCacheDirectory();
+    }
   }
 
   Future<File> _cacheFile(AttachmentUploadTask task) async {
