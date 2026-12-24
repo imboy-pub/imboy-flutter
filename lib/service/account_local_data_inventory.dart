@@ -229,9 +229,14 @@ Future<_InitialAccountStorageInventory> _readInitialAccountStorage(
     backupPassphraseUid: backupPassphraseUid,
     databaseArtifacts: databaseArtifacts,
     snapshotOwners: snapshotOwners,
-    uploadScopes: await _initialStorageNames(
-      Directory(p.join(cache.path, 'attachment_uploads')),
-    ),
+    uploadScopes: {
+      ...await _initialStorageNames(
+        Directory(p.join(cache.path, 'attachment_uploads')),
+      ),
+      ...await _initialStorageNames(
+        Directory(p.join(support.path, 'attachment_outbox')),
+      ),
+    },
     recordingScopes: recordingScopes,
     temporaryScopes: await _initialStorageNames(
       Directory(p.join(temporary.path, 'account_local_data')),

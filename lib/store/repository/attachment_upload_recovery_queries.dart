@@ -30,7 +30,7 @@ extension _AttachmentUploadRecoveryQueries on AttachmentUploadTaskRepo {
         'legacy_return_page',
         'legacy_reselect',
         'legacy_outbox_check',
-        'upload cache lost; new task and key required',
+        attachmentCacheLostReason,
         'cipher material lost; new task and key required',
         'upload session rejected; new task required',
         AttachmentUploadStage.confirmed.value,

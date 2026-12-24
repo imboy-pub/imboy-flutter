@@ -44,11 +44,26 @@ class AccountSwitchRecovery {
         p.join(root.path, 'account_switch_uploads', owner.storageDigest),
       );
 
+  /// 持久 outbox 的停放目录（与旧缓存停放目录并列，避免路径冲突）。
+  static Directory parkedOutbox(Directory root, AccountLocalTaskOwner owner) =>
+      Directory(
+        p.join(root.path, 'account_switch_outbox', owner.storageDigest),
+      );
+
   static Directory _activeCache(Directory root, AccountLocalTaskOwner owner) =>
       Directory(
         p.join(
           root.path,
           'attachment_uploads',
+          _hash('${owner.environment}:${owner.uid}'),
+        ),
+      );
+
+  static Directory activeOutbox(Directory root, AccountLocalTaskOwner owner) =>
+      Directory(
+        p.join(
+          root.path,
+          'attachment_outbox',
           _hash('${owner.environment}:${owner.uid}'),
         ),
       );
@@ -109,6 +124,18 @@ class AccountSwitchRecovery {
     await _store(manifestKey(owner.uid), owner.storageDigest);
     final cache = await getApplicationCacheDirectory();
     await _move(_activeCache(cache, owner), parkedCache(cache, owner));
+    final support = await _supportOrNull();
+    if (support != null) {
+      await _move(activeOutbox(support, owner), parkedOutbox(cache, owner));
+    }
+  }
+
+  static Future<Directory?> _supportOrNull() async {
+    try {
+      return await getApplicationSupportDirectory();
+    } on Object {
+      return null;
+    }
   }
 
   static Future<void> _deleteAndVerify(String key) async {
@@ -167,6 +194,27 @@ class AccountSwitchRecovery {
         throw StateError('Upload recovery directory was not deleted');
       }
     }
+    final parkedOutboxDir = parkedOutbox(
+      await getApplicationCacheDirectory(),
+      owner,
+    );
+    final outboxType = await FileSystemEntity.type(
+      parkedOutboxDir.path,
+      followLinks: false,
+    );
+    if (outboxType != FileSystemEntityType.notFound) {
+      if (outboxType != FileSystemEntityType.directory) {
+        throw StateError('Upload recovery directory ownership conflict');
+      }
+      await parkedOutboxDir.delete(recursive: true);
+      if (await FileSystemEntity.type(
+            parkedOutboxDir.path,
+            followLinks: false,
+          ) !=
+          FileSystemEntityType.notFound) {
+        throw StateError('Upload recovery directory was not deleted');
+      }
+    }
     if (marker != null) {
       await _deleteAndVerify(markerKey);
     }
@@ -213,6 +261,10 @@ class AccountSwitchRecovery {
     }
     final cache = await getApplicationCacheDirectory();
     await _move(parkedCache(cache, owner), _activeCache(cache, owner));
+    final support = await _supportOrNull();
+    if (support != null) {
+      await _move(parkedOutbox(cache, owner), activeOutbox(support, owner));
+    }
     // The durable switch intent remains in place until login commits. If a
     // deletion fails, the next login can re-park the active copies and retry.
     for (final entry in saved) {

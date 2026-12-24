@@ -1,6 +1,14 @@
 part of 'resumable_attachment_uploader.dart';
 
-enum BusinessRecoverySourceError implements Exception { cancelled, mismatch }
+/// 恢复源校验失败原因：
+/// - [cancelled]：用户取消选择；
+/// - [mismatch]：所选文件与原文件字节不一致（无法证明是同一份源文件）；
+/// - [cacheLost]：本地暂存已丢失，且该来源无法重新选取文件校验（如视频对）。
+enum BusinessRecoverySourceError implements Exception {
+  cancelled,
+  mismatch,
+  cacheLost,
+}
 
 String? chatRecoveryOrigin(String scope, Map<String, dynamic>? intent) {
   if (intent?['requires_recovery_confirmation'] != true) return null;
@@ -367,6 +375,55 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     });
   }
 
+  /// 会话恢复阶段对业务附件的历史暂存做一次幂等对账：
+  /// - `confirmed`：无需源文件，保持可由用户重新发布；
+  /// - `presigned/put_done` 且本地暂存缺失：以服务端状态为权威，CONFIRMED 时
+  ///   收敛本地阶段，其余标记显式 cache-lost；
+  /// - `pending` 且本地暂存缺失：标记显式 cache-lost，收件箱给出重选指引。
+  ///
+  /// 已显式标记 cache-lost、已确认、派发中或迁移中的行不重复处理。
+  Future<void> reconcileBusinessRecovery(
+    String uid, {
+    Future<String?> Function(String objectKey)? statusFn,
+  }) => _runOwned(uid, () async {
+    final rows = await repo.listRecoveryRequired(uid);
+    final seen = <String>{};
+    for (final row in rows) {
+      _requireSession(uid);
+      if (!seen.add(row.id)) continue;
+      final origin = AttachmentRecoveryOrigin.decode(row.recoveryOrigin);
+      if (origin == null ||
+          origin.surface == AttachmentRecoverySurface.directChat ||
+          origin.surface == AttachmentRecoverySurface.groupChat ||
+          row.stage == AttachmentUploadStage.abandoned ||
+          row.stage == AttachmentUploadStage.confirmed ||
+          row.lastError == attachmentRecoveryDraft ||
+          row.lastError == attachmentCacheLostReason ||
+          isAttachmentRecoveryDispatching(row.lastError) ||
+          (row.lastError?.startsWith('legacy_migrating:') ?? false) ||
+          (row.lastError?.startsWith('legacy_migrated:') ?? false)) {
+        continue;
+      }
+      try {
+        if (await _recoveryCachePresent(row)) continue;
+        final reconciled = await _confirmFromServerIfNeeded(row, statusFn);
+        if (reconciled.stage == AttachmentUploadStage.confirmed) {
+          // 服务端已确认但尚未提交发布：保留草稿入口，用户可直接复用 objectKey。
+          if (reconciled.lastError != attachmentRecoveryDraft &&
+              !isAttachmentRecoveryDispatching(reconciled.lastError)) {
+            await repo.setRecoveryReason(reconciled, attachmentRecoveryDraft);
+          }
+          continue;
+        }
+        await repo.setRecoveryReason(row, attachmentCacheLostReason);
+      } on Object {
+        _requireSession(uid);
+        // 单行对账失败不阻塞其它任务的显式状态标记。
+        debugPrint('[attachment_upload] business reconciliation row blocked');
+      }
+    }
+  });
+
   /// Called only after the target page's explicit recovery action.
   Future<RecoveredBusinessAttachment> recoverBusinessAttachment({
     required String taskId,
@@ -374,6 +431,7 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     required AttachmentRecoverySurface surface,
     required String? scopeRef,
     Future<Uint8List?> Function()? pickSource,
+    Future<String?> Function(String objectKey)? statusFn,
     PresignFn? presignFn,
     PutFn? putFn,
     ConfirmFn? confirmFn,
@@ -395,17 +453,24 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     }
     Future<String> finish(AttachmentUploadTask task, Uint8List? bytes) =>
         _finishRecovery(task, bytes, presignFn, putFn, confirmFn);
+    // 已确认上传（服务端对象已落定、只差重新提交发布）可直接复用 objectKey，
+    // 无需本地源文件；只有已处于派发中或已放弃的任务才拒绝重复恢复。
+    bool alreadyRecovered(AttachmentUploadTask row) =>
+        row.stage.isTerminal &&
+        row.lastError != attachmentRecoveryDraft &&
+        !(row.stage == AttachmentUploadStage.confirmed &&
+            !isAttachmentRecoveryDispatching(row.lastError));
     if (origin!.videoPair == null) {
-      if (selected.stage.isTerminal &&
-          selected.lastError != attachmentRecoveryDraft) {
+      if (alreadyRecovered(selected)) {
         throw StateError('upload already recovered');
       }
       return _withBusinessAttachments(userId, [selected.id], () async {
-        final bytes = await _verifiedRecoveryBytes(selected, pickSource);
+        final active = await _confirmFromServerIfNeeded(selected, statusFn);
+        final bytes = await _verifiedRecoveryBytes(active, pickSource);
         return (
-          task: selected,
+          task: active,
           origin: origin,
-          objectKey: await finish(selected, bytes),
+          objectKey: await finish(active, bytes),
           thumbnail: null,
           previewBytes: bytes,
         );
@@ -423,27 +488,81 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
               row.stage == AttachmentUploadStage.abandoned ||
               row.lastError == attachmentRecoveryDispatching,
         ) ||
-        pair.every(
-          (row) =>
-              row.stage.isTerminal && row.lastError != attachmentRecoveryDraft,
-        )) {
+        pair.every(alreadyRecovered)) {
       throw StateError('upload recovery video pair unavailable');
     }
     final video = videos.single;
     final thumb = thumbs.single;
     return _withBusinessAttachments(userId, [thumb.id, video.id], () async {
+      final activeVideo = await _confirmFromServerIfNeeded(video, statusFn);
+      final activeThumb = await _confirmFromServerIfNeeded(thumb, statusFn);
       // Check all outstanding files before sending either part.
-      final videoBytes = await _verifiedRecoveryBytes(video, null);
-      final thumbBytes = await _verifiedRecoveryBytes(thumb, null);
+      final videoBytes = await _verifiedRecoveryBytes(activeVideo, null);
+      final thumbBytes = await _verifiedRecoveryBytes(activeThumb, null);
       return (
-        task: video,
+        task: activeVideo,
         origin: origin,
-        thumbnail: await finish(thumb, thumbBytes),
-        objectKey: await finish(video, videoBytes),
+        thumbnail: await finish(activeThumb, thumbBytes),
+        objectKey: await finish(activeVideo, videoBytes),
         previewBytes: thumbBytes,
       );
     });
   });
+
+  /// 本地暂存丢失时向服务端确认对象是否已 CONFIRMED；确认则推进本地阶段，
+  /// 让后续恢复直接复用 objectKey，不再要求用户重新选文件。
+  Future<AttachmentUploadTask> _confirmFromServerIfNeeded(
+    AttachmentUploadTask task,
+    Future<String?> Function(String objectKey)? statusFn,
+  ) async {
+    final key = task.objectKey;
+    if ((task.stage != AttachmentUploadStage.presigned &&
+            task.stage != AttachmentUploadStage.putDone) ||
+        key == null ||
+        key.isEmpty ||
+        await _recoveryCachePresent(task)) {
+      return task;
+    }
+    String? state;
+    try {
+      state = await (statusFn != null
+          ? statusFn(key)
+          : DirectAttachmentApi.strictStatus(
+              objectKey: key,
+              cancelToken: _cancel,
+            ));
+    } on Object {
+      // 状态不可得时保留原状态，交由后续校验给出明确错误。
+      return task;
+    }
+    _requireSession(task.userId);
+    if (state != DirectAttachmentApi.stateConfirmed) return task;
+    if (!await repo.confirmFromServer(task.id, task.userId, key)) {
+      throw StateError('upload recovery task changed');
+    }
+    final updated = await repo.find(task.id);
+    _requireSession(task.userId);
+    return updated ?? task;
+  }
+
+  Future<bool> _recoveryCachePresent(AttachmentUploadTask task) async {
+    if (_usesBrowserMaterials) {
+      return (await _readRecoveryCache(task)) != null;
+    }
+    final path = task.uploadPath;
+    if (path == null) return false;
+    final bases = [
+      (await _cacheFile(task)).path,
+      (await _legacyCacheFile(task)).path,
+    ];
+    if (!bases.any((base) => _isUnderCacheBase(path, base))) return false;
+    try {
+      final file = File(path);
+      return await file.exists() && await file.length() > 0;
+    } on FileSystemException {
+      return false;
+    }
+  }
 
   bool _validRecoveryMime(AttachmentRecoverySurface surface, String mime) =>
       switch (surface) {
@@ -481,7 +600,8 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     if (matches(cached)) return cached;
     if (confirmed) return null;
     if (pickSource == null) {
-      throw StateError('upload recovery source unavailable');
+      // 暂存缺失且无法重新选取（如视频对）：明确告知需要重新发起上传。
+      throw BusinessRecoverySourceError.cacheLost;
     }
     final picked = await pickSource();
     _requireSession(task.userId);
@@ -506,12 +626,13 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
       }
     }
     try {
-      final base = (await _cacheFile(task)).path;
       final path = task.uploadPath;
-      if (path == null ||
-          (path != '$base.source' &&
-              path != base &&
-              !path.startsWith('$base.material-'))) {
+      if (path == null) return null;
+      final bases = [
+        (await _cacheFile(task)).path,
+        (await _legacyCacheFile(task)).path,
+      ];
+      if (!bases.any((base) => _isUnderCacheBase(path, base))) {
         return null;
       }
       final file = File(path);

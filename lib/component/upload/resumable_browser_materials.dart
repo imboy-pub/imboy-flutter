@@ -315,11 +315,7 @@ extension _BrowserUploadMaterials on ResumableAttachmentUploader {
         }
         if (error.failure == BrowserMaterialFailure.missing ||
             error.failure == BrowserMaterialFailure.corrupt) {
-          await _repo.abandon(
-            row.id,
-            uid,
-            'upload cache lost; new task and key required',
-          );
+          await _repo.abandon(row.id, uid, attachmentCacheLostReason);
         } else {
           await _repo.setRecoveryReason(
             row,

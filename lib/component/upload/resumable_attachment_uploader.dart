@@ -39,7 +39,11 @@ import 'package:imboy/component/upload/upload_key_store.dart';
 
 export 'upload_key_store.dart' show SecureUploadKeyStore, UploadKeyStore;
 
+export 'package:imboy/store/model/attachment_recovery_origin.dart'
+    show attachmentCacheLostReason;
+
 part 'resumable_attachment_migration_material.dart';
+part 'resumable_attachment_outbox.dart';
 part 'resumable_browser_materials.dart';
 part 'resumable_business_recovery.dart';
 
@@ -66,6 +70,8 @@ class ResumableAttachmentUploader {
     this.encrypt = true,
     this.process = true,
     this.cacheDirectory,
+    this.supportDirectory,
+    this.legacyCacheDirectory,
     this.cacheWriter,
     this.browserMaterialStore,
     CancelToken? cancelToken,
@@ -90,6 +96,8 @@ class ResumableAttachmentUploader {
   final bool encrypt;
   final bool process;
   final Directory? cacheDirectory;
+  final Future<Directory> Function()? supportDirectory;
+  final Future<Directory> Function()? legacyCacheDirectory;
   final BrowserAttachmentMaterialStore? browserMaterialStore;
   final DirectSessionFn? directSessionFn;
   final DirectFilePutFn? directPutFn;
@@ -232,20 +240,6 @@ class ResumableAttachmentUploader {
     b[8] = (b[8] & 63) | 128;
     final h = b.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
     return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
-  }
-
-  Future<File> _cacheFile(AttachmentUploadTask task) async {
-    _requireSession(task.userId);
-    final root = cacheDirectory ?? await getApplicationCacheDirectory();
-    _requireSession(task.userId);
-    final scope = sha256
-        .convert(utf8.encode('$_environment:${task.userId}'))
-        .toString();
-    final name = sha256.convert(utf8.encode(task.id)).toString();
-    final directory = Directory('${root.path}/attachment_uploads/$scope');
-    await directory.create(recursive: true);
-    _requireSession(task.userId);
-    return File('${directory.path}/$name.bin');
   }
 
   Future<File> _migrationFile(
@@ -439,13 +433,7 @@ class ResumableAttachmentUploader {
     Map<String, String> material,
   ) async {
     final target = File('${(await _cacheFile(task)).path}.source.enc');
-    final candidates = <File>[];
-    if (await target.exists()) candidates.add(target);
-    await for (final entry in target.parent.list()) {
-      if (entry is File && entry.path.startsWith('${target.path}.part-')) {
-        candidates.add(entry);
-      }
-    }
+    final candidates = await _encryptedSourceCandidates(task, target);
     for (final candidate in candidates) {
       try {
         final source = await _readEncryptedSource(task, material, candidate);
@@ -636,6 +624,7 @@ class ResumableAttachmentUploader {
             () async {
               await uploader.resumeAll(uid);
             },
+            () => uploader.reconcileBusinessRecovery(uid),
             () => uploader.reconcileMessages(uid),
             () => uploader.recoverBusinessOutbox(uid),
           ]) {
@@ -1162,17 +1151,19 @@ class ResumableAttachmentUploader {
         if (row.uploadPath == null || !await File(row.uploadPath!).exists()) {
           // Migrated keys still need their marker to reconstruct from the old key.
           if (!(row.lastError?.startsWith('legacy_migrated:') ?? false)) {
-            await _repo.abandon(
-              row.id,
-              userId,
-              'upload cache lost; new task and key required',
-            );
+            await _repo.abandon(row.id, userId, attachmentCacheLostReason);
           }
           continue;
         }
-        final cachePath = (await _cacheFile(row)).path;
+        final rowBase = _resolveRowBase(
+          row.uploadPath!,
+          (await _cacheFile(row)).path,
+          (await _legacyCacheFile(row)).path,
+        );
         final migrationPath = (await _migrationFile(row, row.id)).path;
-        if (row.uploadPath == migrationPath &&
+        final legacyMigrationPath = await _legacyMigrationPath(row);
+        if ((row.uploadPath == migrationPath ||
+                row.uploadPath == legacyMigrationPath) &&
             (row.lastError?.startsWith('legacy_migrated:') ?? false)) {
           if (materials?['migration_descriptor'] == null) {
             throw LostCipherMaterialError(row.id);
@@ -1181,7 +1172,7 @@ class ResumableAttachmentUploader {
             jsonDecode(materials!['migration_descriptor']!)
                 as Map<String, dynamic>,
           );
-          final sealed = await File(migrationPath).readAsBytes();
+          final sealed = await File(row.uploadPath!).readAsBytes();
           final source = AttachmentEncryptor.open(
             ciphertext: sealed,
             descriptor: descriptor,
@@ -1205,13 +1196,13 @@ class ResumableAttachmentUploader {
           await scheduleVideoDependent(row);
           continue;
         }
-        if (row.uploadPath == '$cachePath.source' ||
-            row.uploadPath == '$cachePath.source.enc') {
+        if (row.uploadPath == '$rowBase.source' ||
+            row.uploadPath == '$rowBase.source.enc') {
           if (row.stage != AttachmentUploadStage.pending &&
               row.stage != AttachmentUploadStage.presigned) {
             throw LostCipherMaterialError(row.id);
           }
-          final source = row.uploadPath == '$cachePath.source.enc'
+          final source = row.uploadPath == '$rowBase.source.enc'
               ? await _readEncryptedSource(
                   row,
                   materials!,
@@ -1250,8 +1241,8 @@ class ResumableAttachmentUploader {
           await scheduleVideoDependent(row);
           continue;
         }
-        if (row.uploadPath != cachePath &&
-            !(row.uploadPath?.startsWith('$cachePath.material-') ?? false)) {
+        if (row.uploadPath != rowBase &&
+            !(row.uploadPath?.startsWith('$rowBase.material-') ?? false)) {
           throw LostCipherMaterialError(row.id);
         }
         final cached = await File(row.uploadPath!).readAsBytes();

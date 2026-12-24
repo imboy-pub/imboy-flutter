@@ -79,9 +79,13 @@ extension on _ChannelPublishBarState {
   /// File 项上传器（file_picker 绕行路径）：与 [_uploadSingleAsset] 的图片
   /// 分支同构。isVideo 预留（绕行仅选图片，视频走授权后的相册路径）。
   Future<ChannelMediaUpload?> _uploadImageFile(File file, bool isVideo) async {
-    final uploadedUri = await _uploadChannelFile(file, prefix: 'img');
-    if (uploadedUri == null || uploadedUri.isEmpty) return null;
     final fileName = file.path.split('/').last;
+    final uploadedUri = await _uploadChannelFile(
+      file,
+      prefix: 'img',
+      name: fileName,
+    );
+    if (uploadedUri == null || uploadedUri.isEmpty) return null;
     return (
       msgType: ChannelMessageType.image,
       content: channelMediaContent(fileName),
@@ -96,6 +100,9 @@ extension on _ChannelPublishBarState {
   Future<String?> _uploadChannelFile(
     File file, {
     required String prefix,
+    String? name,
+    int? width,
+    int? height,
   }) async {
     final scopeRef = _channelScopeRef;
     if (scopeRef == null) return null;
@@ -124,7 +131,11 @@ extension on _ChannelPublishBarState {
       scopeRef: scopeRef,
       recoveryOrigin: AttachmentRecoveryOrigin(
         AttachmentRecoverySurface.channelPublish,
-        name: file.uri.pathSegments.last,
+        // 记录原始展示名与宽高：相册路径的 file 名在 iOS 是派生 JPEG 的
+        // hash 文件名，恢复后的消息需与首次发布时保持同名同尺寸。
+        name: name ?? file.uri.pathSegments.last,
+        width: width,
+        height: height,
       ),
     );
 

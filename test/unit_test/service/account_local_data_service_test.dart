@@ -245,6 +245,7 @@ void main() {
       'support/talk_record/$digest/audio/recording-a/part.enc',
       'support/talk_record/$digest/ai/talk-ai-${'a' * 64}.enc',
       'cache/attachment_uploads/$uploadDigest/staging.bin',
+      'support/attachment_outbox/$uploadDigest/staging.bin',
       'temporary/account_local_data/${account.storageDigest}/voice.aac',
       ...await mediaFiles(account),
     ];
@@ -254,6 +255,7 @@ void main() {
       'support/talk_record/$otherDigest/audio/recording-b/part.enc',
       'support/talk_record/$otherDigest/ai/talk-ai-${'b' * 64}.enc',
       'cache/attachment_uploads/$otherUploadDigest/staging.bin',
+      'support/attachment_outbox/$otherUploadDigest/staging.bin',
       'temporary/account_local_data/${otherAccount.storageDigest}/voice.aac',
       ...await mediaFiles(otherAccount),
       ...await mediaFiles(

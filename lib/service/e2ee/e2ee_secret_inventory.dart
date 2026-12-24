@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:path_provider/path_provider.dart';
@@ -128,7 +130,7 @@ class E2eeSecretInventory {
           () => StorageSecureService.to.purgeBrowserE2ee(capturedOwner),
         // 车道侧 web 语义：web 不做 Native 文件系统清理
         if (!web) () => _purgeLocalBackupTempFiles(capturedOwner),
-        if (!web) _purgeUploadCacheFiles,
+        if (!web) () => _purgeUploadStorageFiles(capturedOwner),
       ],
       runPurge: StorageSecureService.to.purgeE2eeKeys,
     );
@@ -467,9 +469,28 @@ class E2eeSecretInventory {
     }
   }
 
-  static Future<void> _purgeUploadCacheFiles() async {
-    final root = await getApplicationCacheDirectory();
-    final directory = Directory('${root.path}/attachment_uploads');
-    if (await directory.exists()) await directory.delete(recursive: true);
+  /// 只清理当前账号自己的上传暂存，绝不按目录根整片删除：
+  /// 其它账号的待恢复附件（持久 outbox 与旧缓存）必须原样保留。
+  static Future<void> _purgeUploadStorageFiles(
+    AccountLocalTaskOwner owner,
+  ) async {
+    if (owner.uid.isEmpty || owner.environment.isEmpty) return;
+    final scope = sha256
+        .convert(utf8.encode('${owner.environment}:${owner.uid}'))
+        .toString();
+    try {
+      final support = await getApplicationSupportDirectory();
+      final outbox = Directory('${support.path}/attachment_outbox/$scope');
+      if (await outbox.exists()) await outbox.delete(recursive: true);
+    } on Object {
+      // 平台未提供 Application Support（如测试替身或 Web 外壳）时跳过。
+    }
+    try {
+      final cache = await getApplicationCacheDirectory();
+      final legacy = Directory('${cache.path}/attachment_uploads/$scope');
+      if (await legacy.exists()) await legacy.delete(recursive: true);
+    } on Object {
+      // 缓存目录不可用时无需清理旧暂存。
+    }
   }
 }

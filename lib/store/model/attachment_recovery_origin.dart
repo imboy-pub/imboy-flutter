@@ -1,6 +1,10 @@
 import 'dart:convert';
 
 const attachmentRecoveryDraft = 'business_attachment_recovery_draft';
+
+/// 本地暂存缺失且服务端未确认时的显式恢复原因；与 abandon/inbox 契约字面量一致。
+const attachmentCacheLostReason =
+    'upload cache lost; new task and key required';
 const attachmentRecoveryDispatching =
     'business_attachment_recovery_dispatching';
 

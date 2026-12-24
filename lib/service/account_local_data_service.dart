@@ -266,7 +266,15 @@ class AccountLocalDataService {
           sha256.convert(utf8.encode('$environment:$uid')).toString(),
         ),
       );
+      await _deletePath(
+        p.join(
+          support.path,
+          'attachment_outbox',
+          sha256.convert(utf8.encode('$environment:$uid')).toString(),
+        ),
+      );
       await _deletePath(AccountSwitchRecovery.parkedCache(cache, owner).path);
+      await _deletePath(AccountSwitchRecovery.parkedOutbox(cache, owner).path);
       await _deletePath(AccountLocalFiles.folderFor(temporary!.path, owner));
     }
     await _clearMediaCache(owner);

@@ -89,8 +89,17 @@ class _BusinessAttachmentRecoveryButtonState
       widget.onRecovered(recovered);
       setState(() => _recovered = taskId);
     } on BusinessRecoverySourceError catch (error) {
-      if (error == BusinessRecoverySourceError.mismatch && isCurrent()) {
-        AppLoading.showError(strings.legacyUploadRecoveryMismatch);
+      if (!isCurrent()) return;
+      switch (error) {
+        case BusinessRecoverySourceError.mismatch:
+          AppLoading.showError(
+            '${strings.legacyUploadRecoveryMismatch} '
+            '${strings.attachmentRecoveryReselect}',
+          );
+        case BusinessRecoverySourceError.cacheLost:
+          AppLoading.showError(strings.attachmentRecoveryReselect);
+        case BusinessRecoverySourceError.cancelled:
+          break;
       }
     } on Object {
       if (isCurrent()) {
