@@ -655,6 +655,10 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
+                  // 语音态左侧的「切回键盘」按钮（与聊天输入栏一致）：
+                  // 此前语音态只有 VoiceWidget，附件栏与表情面板又都被隐藏，
+                  // 进入语音后没有任何回到文本输入的入口，只能退出页面。
+                  if (_showVoiceInput) _buildVoiceToTextButton(context),
                   Expanded(
                     child: _showVoiceInput
                         ? VoiceWidget(
@@ -748,6 +752,38 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
                   : const SizedBox.shrink(),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// 语音态切回文本输入：收起 VoiceWidget（dispose 会取消未完成的录音），
+  /// 重建出 ComposerField 后立即聚焦，键盘随之一并弹出，一键完成切换。
+  void _switchToTextInput() {
+    if (!_showVoiceInput) return;
+    setState(() => _showVoiceInput = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.focusNode.requestFocus();
+    });
+  }
+
+  /// 语音态左侧「切回键盘」按钮：44pt 触达，图标语义与聊天输入栏一致。
+  Widget _buildVoiceToTextButton(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Semantics(
+      label: context.t.chat.switchToKeyboardInput,
+      button: true,
+      child: CupertinoButton(
+        key: const Key('channel_voice_to_keyboard_button'),
+        padding: EdgeInsets.zero,
+        minimumSize: const Size.square(44),
+        onPressed: _switchToTextInput,
+        child: Icon(
+          CupertinoIcons.keyboard,
+          size: 24,
+          color: isDark
+              ? AppColors.darkTextSecondary
+              : AppColors.lightTextSecondary,
         ),
       ),
     );

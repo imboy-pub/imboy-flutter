@@ -2,11 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/component/chat/composer_field.dart';
+import 'package:imboy/component/voice_record/voice_widget.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/channel/channel_provider.dart';
 import 'package:imboy/page/channel/widgets/channel_publish_bar.dart';
 import 'package:imboy/store/model/channel_model.dart';
 import 'package:imboy/theme/default/app_spacing.dart';
+import 'package:imboy/theme/providers/theme_provider.dart';
+import 'package:imboy/theme/theme_manager.dart';
 
 class _FakeChannelDetailNotifier extends ChannelDetailNotifier {
   final ChannelModel channel;
@@ -127,5 +130,47 @@ void main() {
     // 发送按钮 44pt + 左间距 8pt 从零展开，输入框必须相应变窄
     expect(filledWidth, lessThan(emptyWidth));
     expect(emptyWidth - filledWidth, 44 + AppSpacing.small);
+  });
+
+  testWidgets('语音态可一键切回文本输入并自动聚焦', (tester) async {
+    final focusNode = FocusNode();
+    addTearDown(focusNode.dispose);
+    // VoiceWidget.build 读取 ThemeManager 主题色，测试需先注入 ProviderContainer。
+    final themeContainer = ProviderContainer();
+    themeContainer.listen(themeProvider, (_, _) {});
+    ThemeManager.instance.setProviderContainer(themeContainer);
+    addTearDown(() {
+      ThemeManager.instance.dispose();
+      themeContainer.dispose();
+    });
+
+    await tester.pumpWidget(
+      _app(_channel(), focusNode, bottomPadding: 0, viewInsetsBottom: 0),
+    );
+    await tester.pumpAndSettle();
+
+    // 聚焦输入框 → 附件栏展开 → 点「语音」进入语音态。
+    await tester.tap(find.byKey(const Key('composer_text_field')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t.chat.voice));
+    await tester.pumpAndSettle();
+    expect(find.byType(VoiceWidget), findsOneWidget);
+
+    // 语音态左侧必须有切回键盘按钮，否则会困在语音模式里。
+    final backButton = find.byKey(
+      const Key('channel_voice_to_keyboard_button'),
+    );
+    expect(backButton, findsOneWidget);
+
+    await tester.tap(backButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(VoiceWidget), findsNothing);
+    expect(find.byType(ComposerField), findsOneWidget);
+    expect(focusNode.hasFocus, isTrue);
+    expect(
+      find.byKey(const Key('channel_voice_to_keyboard_button')),
+      findsNothing,
+    );
   });
 }
