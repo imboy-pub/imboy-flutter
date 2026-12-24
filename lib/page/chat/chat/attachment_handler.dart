@@ -40,7 +40,6 @@ import 'package:imboy/store/api/attachment_api.dart';
 import 'package:imboy/store/api/msg_api.dart';
 import 'package:imboy/store/api/group_api.dart';
 import 'package:imboy/component/upload/resumable_attachment_uploader.dart';
-import 'package:imboy/store/model/attachment_recovery_origin.dart';
 import 'package:imboy/store/repository/attachment_upload_task_repo_sqlite.dart';
 import 'package:imboy/store/model/entity_image.dart';
 import 'package:imboy/store/model/entity_video.dart';

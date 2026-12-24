@@ -39,7 +39,11 @@ import 'package:imboy/component/upload/upload_key_store.dart';
 
 export 'upload_key_store.dart' show SecureUploadKeyStore, UploadKeyStore;
 
+export 'package:imboy/store/model/attachment_recovery_origin.dart'
+    show attachmentCacheLostReason;
+
 part 'resumable_attachment_migration_material.dart';
+part 'resumable_attachment_outbox.dart';
 part 'resumable_browser_materials.dart';
 part 'resumable_business_recovery.dart';
 
@@ -238,47 +242,6 @@ class ResumableAttachmentUploader {
     return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
   }
 
-  /// 持久化上传暂存目录：位于 Application Support，避免被系统清理 Caches
-  /// 或账号清理误删。旧版本数据仍在 Caches/attachment_uploads 下，读取时回退。
-  static const outboxDirectoryName = 'attachment_outbox';
-  static const legacyUploadDirectoryName = 'attachment_uploads';
-
-  String _scopeDigest(String userId) =>
-      sha256.convert(utf8.encode('$_environment:$userId')).toString();
-
-  Future<Directory> _outboxRoot() async {
-    if (cacheDirectory != null) return cacheDirectory!;
-    return (supportDirectory ?? getApplicationSupportDirectory)();
-  }
-
-  Future<File> _cacheFile(AttachmentUploadTask task) async {
-    _requireSession(task.userId);
-    final root = await _outboxRoot();
-    _requireSession(task.userId);
-    final scope = _scopeDigest(task.userId);
-    final name = sha256.convert(utf8.encode(task.id)).toString();
-    final directory = Directory('${root.path}/$outboxDirectoryName/$scope');
-    await directory.create(recursive: true);
-    _requireSession(task.userId);
-    return File('${directory.path}/$name.bin');
-  }
-
-  /// 旧版本把明文/密文暂存在 Caches/attachment_uploads；只读回退，不再写入。
-  Future<File> _legacyCacheFile(AttachmentUploadTask task) async {
-    final root =
-        cacheDirectory ??
-        await (legacyCacheDirectory ?? getApplicationCacheDirectory)();
-    final scope = _scopeDigest(task.userId);
-    final name = sha256.convert(utf8.encode(task.id)).toString();
-    return File('${root.path}/$legacyUploadDirectoryName/$scope/$name.bin');
-  }
-
-  bool _isUnderCacheBase(String path, String base) =>
-      path == base ||
-      path == '$base.source' ||
-      path == '$base.source.enc' ||
-      path.startsWith('$base.material-');
-
   Future<File> _migrationFile(
     AttachmentUploadTask task,
     String replacementId,
@@ -470,23 +433,7 @@ class ResumableAttachmentUploader {
     Map<String, String> material,
   ) async {
     final target = File('${(await _cacheFile(task)).path}.source.enc');
-    final candidates = <File>[];
-    final legacyTarget = File(
-      '${(await _legacyCacheFile(task)).path}.source.enc',
-    );
-    for (final base in [
-      target,
-      if (legacyTarget.path != target.path) legacyTarget,
-    ]) {
-      if (await base.exists()) candidates.add(base);
-      if (await base.parent.exists()) {
-        await for (final entry in base.parent.list()) {
-          if (entry is File && entry.path.startsWith('${base.path}.part-')) {
-            candidates.add(entry);
-          }
-        }
-      }
-    }
+    final candidates = await _encryptedSourceCandidates(task, target);
     for (final candidate in candidates) {
       try {
         final source = await _readEncryptedSource(task, material, candidate);
@@ -1208,14 +1155,13 @@ class ResumableAttachmentUploader {
           }
           continue;
         }
-        final cachePath = (await _cacheFile(row)).path;
-        final legacyPath = (await _legacyCacheFile(row)).path;
-        final rowBase = _isUnderCacheBase(row.uploadPath!, legacyPath)
-            ? legacyPath
-            : cachePath;
+        final rowBase = _resolveRowBase(
+          row.uploadPath!,
+          (await _cacheFile(row)).path,
+          (await _legacyCacheFile(row)).path,
+        );
         final migrationPath = (await _migrationFile(row, row.id)).path;
-        final legacyMigrationPath =
-            '${legacyPath.substring(0, legacyPath.length - '.bin'.length)}.migration';
+        final legacyMigrationPath = await _legacyMigrationPath(row);
         if ((row.uploadPath == migrationPath ||
                 row.uploadPath == legacyMigrationPath) &&
             (row.lastError?.startsWith('legacy_migrated:') ?? false)) {
