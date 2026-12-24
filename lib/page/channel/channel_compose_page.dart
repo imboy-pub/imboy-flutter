@@ -343,8 +343,8 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
   /// 宽高统一从文件解码：file_picker 路径拿不到 photo_manager 的元数据，
   /// 解码结果与相册路径一致（attachment_handler 同款做法）。
   Future<_ImageUpload?> _uploadImage(File file) async {
-    final uri = await _uploadChannelFile(file);
-    if (uri == null || uri.isEmpty) return null;
+    // 先解码宽高再上传：恢复来源元数据需要与消息 payload 一致的 w/h，
+    // 否则缓存失效后恢复的图文条目会退化为 0×0。
     var width = 0, height = 0;
     try {
       final decoded = img.decodeImage(await file.readAsBytes());
@@ -355,10 +355,16 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
     } catch (e) {
       debugPrint('[channel_compose] decodeImage error: $e');
     }
+    final uri = await _uploadChannelFile(file, width: width, height: height);
+    if (uri == null || uri.isEmpty) return null;
     return (uri: uri, w: width, h: height);
   }
 
-  Future<String?> _uploadChannelFile(File file) async {
+  Future<String?> _uploadChannelFile(
+    File file, {
+    int? width,
+    int? height,
+  }) async {
     if (!_sessionCurrent) return null;
     final scopeRef = channelTargetId(
       ref.read(channelDetailProvider).channel,
@@ -387,8 +393,11 @@ class _ChannelComposePageState extends ConsumerState<ChannelComposePage> {
       // 订阅者渲染时 view_url 授权失败（"无权访问该附件"）。
       scope: 'channel',
       scopeRef: scopeRef,
-      recoveryOrigin: const AttachmentRecoveryOrigin(
+      recoveryOrigin: AttachmentRecoveryOrigin(
         AttachmentRecoverySurface.channelCompose,
+        name: file.uri.pathSegments.last,
+        width: width,
+        height: height,
       ),
     );
     return (await completer.future) ? uploadedUrl : null;

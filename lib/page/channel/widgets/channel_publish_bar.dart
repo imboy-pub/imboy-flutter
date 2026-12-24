@@ -540,7 +540,13 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
       payload['thumb'] = {'uri': result['thumb_uri']};
     } else {
       // 图片/文件仍走单文件上传
-      final uploadedUri = await _uploadChannelFile(file, prefix: uploadPrefix);
+      final uploadedUri = await _uploadChannelFile(
+        file,
+        prefix: uploadPrefix,
+        name: asset.title,
+        width: asset.width,
+        height: asset.height,
+      );
       if (uploadedUri == null || uploadedUri.isEmpty) return null;
       payload['uri'] = uploadedUri;
     }

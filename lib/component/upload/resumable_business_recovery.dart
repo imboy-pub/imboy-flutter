@@ -1,6 +1,14 @@
 part of 'resumable_attachment_uploader.dart';
 
-enum BusinessRecoverySourceError implements Exception { cancelled, mismatch }
+/// 恢复源校验失败原因：
+/// - [cancelled]：用户取消选择；
+/// - [mismatch]：所选文件与原文件字节不一致（无法证明是同一份源文件）；
+/// - [cacheLost]：本地暂存已丢失，且该来源无法重新选取文件校验（如视频对）。
+enum BusinessRecoverySourceError implements Exception {
+  cancelled,
+  mismatch,
+  cacheLost,
+}
 
 String? chatRecoveryOrigin(String scope, Map<String, dynamic>? intent) {
   if (intent?['requires_recovery_confirmation'] != true) return null;
@@ -481,7 +489,8 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     if (matches(cached)) return cached;
     if (confirmed) return null;
     if (pickSource == null) {
-      throw StateError('upload recovery source unavailable');
+      // 暂存缺失且无法重新选取（如视频对）：明确告知需要重新发起上传。
+      throw BusinessRecoverySourceError.cacheLost;
     }
     final picked = await pickSource();
     _requireSession(task.userId);

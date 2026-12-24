@@ -389,7 +389,10 @@ void _registerRecoveryInventoryTests(
             putFn: f.put,
             confirmFn: f.confirm,
           );
-      await expectLater(recover(), throwsStateError);
+      await expectLater(
+        recover(),
+        throwsA(BusinessRecoverySourceError.cacheLost),
+      );
       expect(f.presignCalls, isEmpty);
       expect(
         (await repo.find('thumb-id'))!.stage,
@@ -513,6 +516,57 @@ void _registerRecoveryInventoryTests(
       isFalse,
       reason: '新的上传暂存不得再写入会被系统清理的 Caches 目录',
     );
+  });
+
+  test('恢复后的业务附件保留原始展示名与宽高（用于重建消息 payload）', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final f = fakes();
+    final bytes = _testBytes();
+    final up = ResumableAttachmentUploader(
+      repo: repo,
+      keyStore: keys,
+      encrypt: false,
+      sessionGuard: (_) => true,
+      cacheDirectory: _uploadCache,
+      cacheWriter: (write, _) => write(),
+    );
+    const id = 'named-photo-upload';
+    const origin = AttachmentRecoveryOrigin(
+      AttachmentRecoverySurface.channelPublish,
+      name: '海边日落.jpg',
+      width: 640,
+      height: 480,
+    );
+    await up.upload(
+      idempotencyKey: id,
+      userId: _uidA,
+      bytes: bytes,
+      fileName: 'a1b2c3_exif.jpg',
+      mime: 'image/jpeg',
+      bindingHashHex: '',
+      scope: 'channel',
+      scopeRef: '77',
+      recoveryOrigin: origin.encode(),
+      prepareOnly: true,
+    );
+    final row = (await repo.find(id))!;
+    await File(row.uploadPath!).delete();
+    final recovered = await up.recoverBusinessAttachment(
+      taskId: id,
+      userId: _uidA,
+      surface: AttachmentRecoverySurface.channelPublish,
+      scopeRef: '77',
+      pickSource: () async => bytes,
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+    expect(recovered.origin.name, '海边日落.jpg');
+    expect(recovered.origin.width, 640);
+    expect(recovered.origin.height, 480);
+    expect(recovered.task.plainSize, bytes.length);
+    expect(f.putBodies.single, bytes);
   });
 
   test('升级前落在旧 Caches 的源文件仍可恢复，并在恢复时迁入持久 outbox', () async {
