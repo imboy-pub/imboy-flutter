@@ -71,25 +71,14 @@ class PassportNotifier extends _$PassportNotifier {
   /// 检查 ref 是否仍然 mounted，避免在 provider dispose 后更新 state
   void safeSetState(PassportState newState) {
     if (ref.mounted) {
-      try {
-        state = newState;
-      } on Exception catch (_) {
-        // 同 safeUpdateState：mounted 检查与 state 写入之间被释放的窗口。
-      }
+      state = newState;
     }
   }
 
   /// 安全地通过 copyWith 更新 state
   void safeUpdateState(PassportState Function(PassportState) updater) {
     if (ref.mounted) {
-      try {
-        state = updater(state);
-      } on Exception catch (_) {
-        // ref.mounted 通过后、state 读写前 provider 被释放（登录成功触发的
-        // 路由重定向恰好卸载登录页；riverpod 3.x 抛 UnmountedRefException
-        // 且其 mounted 快照与 state 写入存在窗口）：登录成功的事实不受
-        // 影响，静默跳过。Error 类不受此捕获，编程错误照常上抛。
-      }
+      state = updater(state);
     }
   }
 
@@ -382,9 +371,11 @@ class PassportNotifier extends _$PassportNotifier {
       _showCancelLogoutDialog();
       return t.common.cancelLogoutTitle;
     } else {
-      return state.error.isNotEmpty
-          ? state.error
-          : t.common.operationFailedAgainLater;
+      // 与 safeUpdateState 同理：await 期间无监听的 autoDispose provider 可能
+      // 已被回收，此时读不到 state.error，回落通用失败文案——否则
+      // UnmountedRefException 会经 loginUser 的 catch 串成返回的错误文案。
+      final error = ref.mounted ? state.error : '';
+      return error.isNotEmpty ? error : t.common.operationFailedAgainLater;
     }
   }
 

@@ -44,7 +44,7 @@ final class PassportNotifierProvider
   }
 }
 
-String _$passportNotifierHash() => r'369a81f5c63d2c96df012abca0aa51f5864d32d1';
+String _$passportNotifierHash() => r'ac8f9ecc6979f28fbdef7400b95bbd97f6de0ad5';
 
 /// Passport 模块 Riverpod Notifier
 
