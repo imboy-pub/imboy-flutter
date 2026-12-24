@@ -71,14 +71,25 @@ class PassportNotifier extends _$PassportNotifier {
   /// 检查 ref 是否仍然 mounted，避免在 provider dispose 后更新 state
   void safeSetState(PassportState newState) {
     if (ref.mounted) {
-      state = newState;
+      try {
+        state = newState;
+      } on Exception catch (_) {
+        // 同 safeUpdateState：mounted 检查与 state 写入之间被释放的窗口。
+      }
     }
   }
 
   /// 安全地通过 copyWith 更新 state
   void safeUpdateState(PassportState Function(PassportState) updater) {
     if (ref.mounted) {
-      state = updater(state);
+      try {
+        state = updater(state);
+      } on Exception catch (_) {
+        // ref.mounted 通过后、state 读写前 provider 被释放（登录成功触发的
+        // 路由重定向恰好卸载登录页；riverpod 3.x 抛 UnmountedRefException
+        // 且其 mounted 快照与 state 写入存在窗口）：登录成功的事实不受
+        // 影响，静默跳过。Error 类不受此捕获，编程错误照常上抛。
+      }
     }
   }
 
