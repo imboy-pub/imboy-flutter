@@ -783,6 +783,191 @@ void _registerRecoveryInventoryTests(
     expect(done.stage, AttachmentUploadStage.confirmed);
     expect(f.putBodies.single, bytes);
   });
+
+  test('会话恢复对账把缓存丢失的业务任务分流为服务端收敛或显式 cache-lost', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final f = fakes();
+    final bytes = _testBytes();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final up = ResumableAttachmentUploader(
+      repo: repo,
+      keyStore: keys,
+      encrypt: false,
+      sessionGuard: (_) => true,
+      cacheDirectory: _uploadCache,
+      cacheWriter: (write, _) => write(),
+    );
+    const publishOrigin = AttachmentRecoveryOrigin(
+      AttachmentRecoverySurface.channelPublish,
+    );
+    const editOrigin = AttachmentRecoveryOrigin(
+      AttachmentRecoverySurface.channelEdit,
+    );
+    const momentOrigin = AttachmentRecoveryOrigin(
+      AttachmentRecoverySurface.momentCreate,
+    );
+    Future<AttachmentUploadTask> seed({
+      required String id,
+      required AttachmentUploadStage stage,
+      required AttachmentRecoveryOrigin origin,
+      String? objectKey,
+      String? uploadPath,
+      String? lastError,
+      String scope = 'channel',
+      String? scopeRef = '77',
+    }) async {
+      final row = AttachmentUploadTask(
+        id: id,
+        userId: _uidA,
+        scope: scope,
+        scopeRef: scopeRef,
+        fileName: 'photo.jpg',
+        mime: 'image/jpeg',
+        plainSize: bytes.length,
+        plainSha256: sha256.convert(bytes).toString(),
+        objectKey: objectKey,
+        uploadPath: uploadPath,
+        recoveryOrigin: origin.encode(),
+        stage: stage,
+        cipher: null,
+        bindingHash: '',
+        keyRef: null,
+        ciphertextSha256: null,
+        anchorMsgId: null,
+        lastError: lastError,
+        createdAt: now,
+        updatedAt: now,
+      );
+      expect(await repo.insert(row), isTrue);
+      return row;
+    }
+
+    // 1) pending + 暂存丢失 → 显式 cache-lost
+    await seed(
+      id: 'reconcile-pending',
+      stage: AttachmentUploadStage.pending,
+      origin: publishOrigin,
+      uploadPath: '/nonexistent/reconcile-pending.bin',
+    );
+    // 2) put_done + 暂存丢失 + 服务端 CONFIRMED → 收敛为 confirmed
+    await seed(
+      id: 'reconcile-confirmed',
+      stage: AttachmentUploadStage.putDone,
+      origin: editOrigin,
+      objectKey: 'server-confirmed-key',
+      uploadPath: '/nonexistent/reconcile-confirmed.bin',
+    );
+    // 3) presigned + 暂存丢失 + 服务端 GRANTED → 显式 cache-lost
+    await seed(
+      id: 'reconcile-granted',
+      stage: AttachmentUploadStage.presigned,
+      origin: momentOrigin,
+      scope: 'moment',
+      scopeRef: null,
+      objectKey: 'server-granted-key',
+      uploadPath: '/nonexistent/reconcile-granted.bin',
+    );
+    // 4) 暂存有效 → 不标记、不查询服务端
+    await up.upload(
+      idempotencyKey: 'reconcile-cached',
+      userId: _uidA,
+      bytes: bytes,
+      fileName: 'cached.jpg',
+      mime: 'image/jpeg',
+      bindingHashHex: '',
+      scope: 'channel',
+      scopeRef: '77',
+      recoveryOrigin: editOrigin.encode(),
+      prepareOnly: true,
+    );
+    // 5) confirmed + draft、6) 派发中 → 不触碰
+    await seed(
+      id: 'reconcile-draft',
+      stage: AttachmentUploadStage.confirmed,
+      origin: editOrigin,
+      objectKey: 'draft-key',
+      lastError: attachmentRecoveryDraft,
+      uploadPath: '/nonexistent/reconcile-draft.bin',
+    );
+    await seed(
+      id: 'reconcile-dispatching',
+      stage: AttachmentUploadStage.confirmed,
+      origin: editOrigin,
+      objectKey: 'dispatch-key',
+      lastError: attachmentRecoveryDispatching,
+      uploadPath: '/nonexistent/reconcile-dispatching.bin',
+    );
+
+    final queried = <String>[];
+    await up.reconcileBusinessRecovery(
+      _uidA,
+      statusFn: (key) async {
+        queried.add(key);
+        return key == 'server-confirmed-key'
+            ? DirectAttachmentApi.stateConfirmed
+            : 'GRANTED';
+      },
+    );
+    expect(
+      queried,
+      unorderedEquals(['server-confirmed-key', 'server-granted-key']),
+    );
+    expect(
+      (await repo.find('reconcile-pending'))!.lastError,
+      attachmentCacheLostReason,
+    );
+    expect(
+      (await repo.find('reconcile-granted'))!.lastError,
+      attachmentCacheLostReason,
+    );
+    final confirmed = (await repo.find('reconcile-confirmed'))!;
+    expect(confirmed.stage, AttachmentUploadStage.confirmed);
+    expect(confirmed.lastError, attachmentRecoveryDraft);
+    // 收敛后无源文件即可直接重应用，产出同一 objectKey。
+    final reapplied = await up.recoverBusinessAttachment(
+      taskId: 'reconcile-confirmed',
+      userId: _uidA,
+      surface: AttachmentRecoverySurface.channelEdit,
+      scopeRef: '77',
+      pickSource: () async => throw StateError('must not pick source'),
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+    expect(reapplied.objectKey, 'server-confirmed-key');
+    expect(f.presignCalls, isEmpty);
+    expect(f.putBodies, isEmpty);
+    expect(f.confirmBodies, isEmpty);
+    expect((await repo.find('reconcile-cached'))!.lastError, isNull);
+    expect(
+      (await repo.find('reconcile-draft'))!.lastError,
+      attachmentRecoveryDraft,
+    );
+    expect(
+      (await repo.find('reconcile-dispatching'))!.lastError,
+      attachmentRecoveryDispatching,
+    );
+    expect(
+      (await repo.listRecoveryRequired(_uidA)).map((row) => row.id).toSet(),
+      containsAll([
+        'reconcile-pending',
+        'reconcile-confirmed',
+        'reconcile-granted',
+        'reconcile-cached',
+        'reconcile-draft',
+        'reconcile-dispatching',
+      ]),
+    );
+
+    // 幂等：已显式标记 cache-lost 的行不重复查询、不重复写入。
+    queried.clear();
+    await up.reconcileBusinessRecovery(
+      _uidA,
+      statusFn: (key) async => throw StateError('should not query again'),
+    );
+    expect(queried, isEmpty);
+  });
 }
 
 class _RecoveryRereadRepo extends AttachmentUploadTaskRepo {

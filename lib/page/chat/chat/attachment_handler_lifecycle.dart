@@ -77,7 +77,7 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
               (r) => {
                 'legacy_reselect',
                 'legacy_outbox_check',
-                'upload cache lost; new task and key required',
+                attachmentCacheLostReason,
                 'cipher material lost; new task and key required',
               }.contains(r.lastError),
             )

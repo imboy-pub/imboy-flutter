@@ -375,6 +375,55 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     });
   }
 
+  /// 会话恢复阶段对业务附件的历史暂存做一次幂等对账：
+  /// - `confirmed`：无需源文件，保持可由用户重新发布；
+  /// - `presigned/put_done` 且本地暂存缺失：以服务端状态为权威，CONFIRMED 时
+  ///   收敛本地阶段，其余标记显式 cache-lost；
+  /// - `pending` 且本地暂存缺失：标记显式 cache-lost，收件箱给出重选指引。
+  ///
+  /// 已显式标记 cache-lost、已确认、派发中或迁移中的行不重复处理。
+  Future<void> reconcileBusinessRecovery(
+    String uid, {
+    Future<String?> Function(String objectKey)? statusFn,
+  }) => _runOwned(uid, () async {
+    final rows = await repo.listRecoveryRequired(uid);
+    final seen = <String>{};
+    for (final row in rows) {
+      _requireSession(uid);
+      if (!seen.add(row.id)) continue;
+      final origin = AttachmentRecoveryOrigin.decode(row.recoveryOrigin);
+      if (origin == null ||
+          origin.surface == AttachmentRecoverySurface.directChat ||
+          origin.surface == AttachmentRecoverySurface.groupChat ||
+          row.stage == AttachmentUploadStage.abandoned ||
+          row.stage == AttachmentUploadStage.confirmed ||
+          row.lastError == attachmentRecoveryDraft ||
+          row.lastError == attachmentCacheLostReason ||
+          isAttachmentRecoveryDispatching(row.lastError) ||
+          (row.lastError?.startsWith('legacy_migrating:') ?? false) ||
+          (row.lastError?.startsWith('legacy_migrated:') ?? false)) {
+        continue;
+      }
+      try {
+        if (await _recoveryCachePresent(row)) continue;
+        final reconciled = await _confirmFromServerIfNeeded(row, statusFn);
+        if (reconciled.stage == AttachmentUploadStage.confirmed) {
+          // 服务端已确认但尚未提交发布：保留草稿入口，用户可直接复用 objectKey。
+          if (reconciled.lastError != attachmentRecoveryDraft &&
+              !isAttachmentRecoveryDispatching(reconciled.lastError)) {
+            await repo.setRecoveryReason(reconciled, attachmentRecoveryDraft);
+          }
+          continue;
+        }
+        await repo.setRecoveryReason(row, attachmentCacheLostReason);
+      } on Object {
+        _requireSession(uid);
+        // 单行对账失败不阻塞其它任务的显式状态标记。
+        debugPrint('[attachment_upload] business reconciliation row blocked');
+      }
+    }
+  });
+
   /// Called only after the target page's explicit recovery action.
   Future<RecoveredBusinessAttachment> recoverBusinessAttachment({
     required String taskId,

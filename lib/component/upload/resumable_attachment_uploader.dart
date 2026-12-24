@@ -677,6 +677,7 @@ class ResumableAttachmentUploader {
             () async {
               await uploader.resumeAll(uid);
             },
+            () => uploader.reconcileBusinessRecovery(uid),
             () => uploader.reconcileMessages(uid),
             () => uploader.recoverBusinessOutbox(uid),
           ]) {
@@ -1203,11 +1204,7 @@ class ResumableAttachmentUploader {
         if (row.uploadPath == null || !await File(row.uploadPath!).exists()) {
           // Migrated keys still need their marker to reconstruct from the old key.
           if (!(row.lastError?.startsWith('legacy_migrated:') ?? false)) {
-            await _repo.abandon(
-              row.id,
-              userId,
-              'upload cache lost; new task and key required',
-            );
+            await _repo.abandon(row.id, userId, attachmentCacheLostReason);
           }
           continue;
         }

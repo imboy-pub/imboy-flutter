@@ -311,8 +311,7 @@ Future<bool> showLegacyUploadRecoveryInbox(
                               entry.kind == LegacyUploadRecoveryKind.profile) =>
                     t.common.attachmentRecoveryReselect,
                   _
-                      when entry.task.lastError ==
-                              'upload cache lost; new task and key required' ||
+                      when entry.task.lastError == attachmentCacheLostReason ||
                           entry.task.lastError ==
                               'cipher material lost; new task and key required' ||
                           entry.task.lastError ==
