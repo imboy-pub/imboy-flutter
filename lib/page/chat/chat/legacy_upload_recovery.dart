@@ -310,6 +310,14 @@ Future<bool> showLegacyUploadRecoveryInbox(
                               entry.kind == LegacyUploadRecoveryKind.moment ||
                               entry.kind == LegacyUploadRecoveryKind.profile) =>
                     t.common.attachmentRecoveryReselect,
+                  _
+                      when entry.task.lastError ==
+                              'upload cache lost; new task and key required' ||
+                          entry.task.lastError ==
+                              'cipher material lost; new task and key required' ||
+                          entry.task.lastError ==
+                              'upload session rejected; new task required' =>
+                    t.common.attachmentRecoveryReselect,
                   _ => stamp,
                 };
                 return FlatListTile(
