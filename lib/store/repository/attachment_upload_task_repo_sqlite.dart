@@ -994,6 +994,36 @@ class AttachmentUploadTaskRepo {
   Future<List<AttachmentUploadTask>> listRecoveryRequired(String userId) =>
       _listRecoveryRequired(userId);
 
+  /// 本地暂存丢失后，以服务端权威状态收敛：仅当对象已 CONFIRMED 时把
+  /// presigned/put_done 行推进到 confirmed，后续恢复无需再读源文件。
+  Future<bool> confirmFromServer(
+    String id,
+    String userId,
+    String objectKey,
+  ) async {
+    final db = await _boundDb;
+    if (db == null) throw StateError('upload journal database unavailable');
+    final n = await db.update(
+      tableName,
+      {
+        'stage': AttachmentUploadStage.confirmed.value,
+        'object_key': objectKey,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      where:
+          'id = ? AND user_id = ? AND object_key = ? AND stage IN (?, ?)'
+          " AND (last_error IS NULL OR (last_error NOT LIKE 'legacy_migrating:%' AND last_error NOT LIKE 'legacy_migrated:%'))",
+      whereArgs: [
+        id,
+        userId,
+        objectKey,
+        AttachmentUploadStage.presigned.value,
+        AttachmentUploadStage.putDone.value,
+      ],
+    );
+    return n > 0;
+  }
+
   /// 显式放弃（密钥材料丢失/授权撤销）：任何非终态 → abandoned。
   Future<bool> abandon(String id, String userId, String reason) async {
     final db = await _boundDb;

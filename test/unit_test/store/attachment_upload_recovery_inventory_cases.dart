@@ -569,6 +569,160 @@ void _registerRecoveryInventoryTests(
     expect(f.putBodies.single, bytes);
   });
 
+  test('已确认上传无需源文件即可重新应用，不重复上传', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final f = fakes();
+    final bytes = _testBytes();
+    final up = ResumableAttachmentUploader(
+      repo: repo,
+      keyStore: keys,
+      encrypt: false,
+      sessionGuard: (_) => true,
+      cacheDirectory: _uploadCache,
+      cacheWriter: (write, _) => write(),
+    );
+    const id = 'confirmed-reapply-upload';
+    const origin = AttachmentRecoveryOrigin(
+      AttachmentRecoverySurface.channelEdit,
+    );
+    await up.upload(
+      idempotencyKey: id,
+      userId: _uidA,
+      bytes: bytes,
+      fileName: 'avatar.png',
+      mime: 'image/png',
+      bindingHashHex: '',
+      scope: 'channel',
+      scopeRef: '77',
+      recoveryOrigin: origin.encode(),
+      prepareOnly: true,
+    );
+    final first = await up.recoverBusinessAttachment(
+      taskId: id,
+      userId: _uidA,
+      surface: AttachmentRecoverySurface.channelEdit,
+      scopeRef: '77',
+      pickSource: () async => bytes,
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+    expect(first.objectKey, f.objectKey);
+    expect(f.putBodies, hasLength(1));
+    final confirmed = (await repo.find(id))!;
+    expect(confirmed.stage, AttachmentUploadStage.confirmed);
+    expect(
+      await repo.setRecoveryReason(confirmed, 'legacy_return_page'),
+      isTrue,
+    );
+    final uploadPath = confirmed.uploadPath;
+    if (uploadPath != null && await File(uploadPath).exists()) {
+      await File(uploadPath).delete();
+    }
+    final reapplied = await up.recoverBusinessAttachment(
+      taskId: id,
+      userId: _uidA,
+      surface: AttachmentRecoverySurface.channelEdit,
+      scopeRef: '77',
+      pickSource: () async => throw StateError('must not pick source'),
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+    expect(reapplied.objectKey, f.objectKey);
+    expect(reapplied.previewBytes, isNull);
+    expect(f.putBodies, hasLength(1), reason: '已确认上传不得再次 PUT');
+    expect(f.confirmBodies, hasLength(1), reason: '已确认上传不得再次 finalize');
+    expect((await repo.find(id))!.lastError, attachmentRecoveryDraft);
+  });
+
+  test('暂存丢失时以服务端 CONFIRMED 状态收敛任务，无需重新选文件', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final f = fakes();
+    final bytes = _testBytes();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    const origin = AttachmentRecoveryOrigin(
+      AttachmentRecoverySurface.channelEdit,
+    );
+    final up = ResumableAttachmentUploader(
+      repo: repo,
+      keyStore: keys,
+      encrypt: false,
+      sessionGuard: (_) => true,
+      cacheDirectory: _uploadCache,
+      cacheWriter: (write, _) => write(),
+    );
+    Future<AttachmentUploadTask> seed(String id, String stage) async {
+      final row = AttachmentUploadTask(
+        id: id,
+        userId: _uidA,
+        scope: 'channel',
+        scopeRef: '77',
+        fileName: 'photo.jpg',
+        mime: 'image/jpeg',
+        plainSize: bytes.length,
+        plainSha256: sha256.convert(bytes).toString(),
+        objectKey: 'server-key-$id',
+        uploadPath: '/nonexistent/cache/$id.bin',
+        recoveryOrigin: origin.encode(),
+        stage: AttachmentUploadStage.fromValue(stage),
+        cipher: null,
+        bindingHash: '',
+        keyRef: null,
+        ciphertextSha256: null,
+        anchorMsgId: null,
+        lastError: null,
+        createdAt: now,
+        updatedAt: now,
+      );
+      expect(await repo.insert(row), isTrue);
+      return row;
+    }
+
+    await seed('server-confirmed', 'put_done');
+    final reconciled = await up.recoverBusinessAttachment(
+      taskId: 'server-confirmed',
+      userId: _uidA,
+      surface: AttachmentRecoverySurface.channelEdit,
+      scopeRef: '77',
+      statusFn: (key) async {
+        expect(key, 'server-key-server-confirmed');
+        return DirectAttachmentApi.stateConfirmed;
+      },
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+    expect(reconciled.objectKey, 'server-key-server-confirmed');
+    expect(reconciled.previewBytes, isNull);
+    final done = (await repo.find('server-confirmed'))!;
+    expect(done.stage, AttachmentUploadStage.confirmed);
+    expect(done.lastError, attachmentRecoveryDraft);
+    expect(f.putBodies, isEmpty);
+    expect(f.confirmBodies, isEmpty);
+
+    await seed('server-granted', 'presigned');
+    await expectLater(
+      up.recoverBusinessAttachment(
+        taskId: 'server-granted',
+        userId: _uidA,
+        surface: AttachmentRecoverySurface.channelEdit,
+        scopeRef: '77',
+        statusFn: (_) async => 'GRANTED',
+        presignFn: f.presign,
+        putFn: f.put,
+        confirmFn: f.confirm,
+      ),
+      throwsA(BusinessRecoverySourceError.cacheLost),
+    );
+    expect(
+      (await repo.find('server-granted'))!.stage,
+      AttachmentUploadStage.presigned,
+    );
+  });
+
   test('升级前落在旧 Caches 的源文件仍可恢复，并在恢复时迁入持久 outbox', () async {
     final repo = repository();
     final keys = keyStore();
