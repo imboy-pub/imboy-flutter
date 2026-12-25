@@ -638,9 +638,13 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     final sourcePath = origin.sourcePath;
     if (sourcePath != null && sourcePath.isNotEmpty) {
       try {
-        final bytes = await File(sourcePath).readAsBytes();
-        _requireSession(task.userId);
-        if (matches(bytes)) return bytes;
+        final file = File(sourcePath);
+        // 大小已不符时跳过整文件读取，继续尝试相册来源。
+        if (await file.length() == task.plainSize) {
+          final bytes = await file.readAsBytes();
+          _requireSession(task.userId);
+          if (matches(bytes)) return bytes;
+        }
       } on Object {
         // 原路径不可读时继续尝试相册来源。
       }
