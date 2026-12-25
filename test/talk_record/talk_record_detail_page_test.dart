@@ -13,12 +13,56 @@ import 'package:imboy/config/error_code.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/modules/talk_record/presentation/detail/talk_record_fixture_service.dart';
 import 'package:imboy/modules/talk_record/presentation/detail/talk_record_playback_service.dart';
+import 'package:imboy/modules/talk_record/presentation/results/talk_record_delete_page.dart';
 import 'package:imboy/modules/talk_record/presentation/talk_record_ui_helpers.dart';
 import 'package:imboy/modules/talk_record/talk_record_error.dart';
 import 'package:imboy/theme/default/app_colors.dart';
+import 'package:imboy/store/api/talk_record_api.dart' show TalkRecordFetched;
+import 'package:imboy/store/model/talk_record/talk_record_cursor_page.dart';
+import 'package:imboy/store/model/talk_record/talk_record_mark_model.dart';
 import 'package:imboy/store/model/talk_record/talk_record_model.dart';
+import 'package:imboy/store/model/talk_record/talk_record_summary_model.dart';
+import 'package:imboy/store/model/workspace_model.dart' show EntityId;
 
 import 'talk_record_detail_test_helpers.dart';
+
+/// 删除后模拟服务端 §11.3 白名单响应（无标题/摘要；summary/marks 不应被请求）。
+class _WhitelistAfterDeleteService extends FixtureTalkRecordDetailService {
+  _WhitelistAfterDeleteService(super.entries);
+
+  bool deleted = false;
+
+  @override
+  Future<TalkRecordFetched<TalkRecordModel>> record(EntityId id) async {
+    if (!deleted) return super.record(id);
+    return TalkRecordFetched(
+      TalkRecordModel.fromJson({
+        'id': id,
+        'logical_deleted': true,
+        'deleted_at': '2026-12-25T06:00:00Z',
+        'cleanup_status': 'pending',
+        'revision': 3,
+      }),
+      etag: '"3"',
+    );
+  }
+
+  @override
+  Future<TalkRecordFetched<TalkRecordSummaryModel>> summary(EntityId id) {
+    if (deleted) throw StateError('deleted record must not request summary');
+    return super.summary(id);
+  }
+
+  @override
+  Future<TalkRecordCursorPage<TalkRecordMarkModel>> marks(
+    EntityId id, {
+    String cursor = '',
+    int? limit,
+  }) {
+    if (deleted) throw StateError('deleted record must not request marks');
+    return super.marks(id, cursor: cursor, limit: limit);
+  }
+}
 
 void main() {
   setUpAll(() async {
@@ -246,6 +290,101 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(t.talkRecord.actionPendingIntegration), findsOneWidget);
+    });
+  });
+
+  group('更多操作：删除记录真实入口（T16 → T21 cleanup）', () {
+    testWidgets('owner 点击「删除记录」进入删除确认页（不再弹待接入占位）', (tester) async {
+      final harness = T16Harness(
+        service: TalkRecordFixtureScenarios.transcribedWithSummary(
+          caps: kOwnerCaps,
+        ),
+      );
+      await pumpDetailRouter(tester, harness);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('talk_record_more_entry')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('talk_record_action_delete')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('talk_record_action_pending_dialog')),
+        findsNothing,
+      );
+      // 进入 T21 删除确认/清理状态页（真实删除入口）。
+      expect(find.byType(TalkRecordDeletePage), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('talk_record_delete_submit')),
+        findsOneWidget,
+      );
+      expect(find.text(t.talkRecord.deleteConfirmBodyPoint1), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('确认删除后执行真实删除并进入已删除清理状态视图', (tester) async {
+      final harness = T16Harness(
+        service: TalkRecordFixtureScenarios.transcribedWithSummary(
+          caps: kOwnerCaps,
+        ),
+      );
+      await pumpDetailRouter(tester, harness);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('talk_record_more_entry')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('talk_record_action_delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('talk_record_delete_submit')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('talk_record_delete_confirm_action')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(t.talkRecord.deleteStatusTitle), findsOneWidget);
+      expect(find.text(t.talkRecord.deleteStatusNoContentHint), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('talk_record_cleanup_status_card_pending')),
+        findsOneWidget,
+      );
+      expect(harness.resultsService.entries.single.record.isDeleted, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('删除后返回详情：触发 reload 已删除记录并展示通用失效视图（不残留正文）', (tester) async {
+      final service = _WhitelistAfterDeleteService(
+        TalkRecordFixtureScenarios.transcribedWithSummary(caps: kOwnerCaps)
+            .entries,
+      );
+      final harness = T16Harness(service: service);
+      final router = await pumpDetailRouter(tester, harness);
+      await tester.pumpAndSettle();
+      expect(find.text(t.talkRecord.summarySectionTitle), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('talk_record_more_entry')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('talk_record_action_delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('talk_record_delete_submit')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('talk_record_delete_confirm_action')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(t.talkRecord.deleteStatusTitle), findsOneWidget);
+
+      // 模拟服务端在删除后对 GET /:id 只返回 §11.3 白名单，然后用户返回详情。
+      service.deleted = true;
+      router.pop();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('talk_record_invalid_view')),
+        findsOneWidget,
+      );
+      expect(find.text(t.talkRecord.summarySectionTitle), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 

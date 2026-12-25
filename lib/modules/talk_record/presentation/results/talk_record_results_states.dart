@@ -151,6 +151,9 @@ class TalkRecordTransferCenterState {
   final EntityId recordId;
   final TalkRecordTransferPhase phase;
   final TalkRecordModel? record;
+
+  /// GET /:id 响应返回的真实 ETag（移交 If-Match 原样回传）。
+  final String recordEtag;
   final List<TalkRecordShareCandidateModel> candidates;
   final EntityId selectedUserId;
   final String selectedUserName;
@@ -164,6 +167,7 @@ class TalkRecordTransferCenterState {
     this.recordId = '',
     this.phase = TalkRecordTransferPhase.idle,
     this.record,
+    this.recordEtag = '',
     this.candidates = const [],
     this.selectedUserId = '',
     this.selectedUserName = '',
@@ -179,7 +183,11 @@ class TalkRecordTransferCenterState {
 
   bool get isPersonal => record?.scope == TalkRecordScope.personal;
 
-  bool get canSubmit => canTransfer && selectedUserId.isNotEmpty && !submitting;
+  bool get canSubmit =>
+      canTransfer &&
+      recordEtag.isNotEmpty &&
+      selectedUserId.isNotEmpty &&
+      !submitting;
 
   bool get submitting =>
       submitPhase == TalkRecordTransferSubmitPhase.submitting;
@@ -188,6 +196,7 @@ class TalkRecordTransferCenterState {
     EntityId? recordId,
     TalkRecordTransferPhase? phase,
     TalkRecordModel? record,
+    String? recordEtag,
     List<TalkRecordShareCandidateModel>? candidates,
     EntityId? selectedUserId,
     String? selectedUserName,
@@ -199,6 +208,7 @@ class TalkRecordTransferCenterState {
       recordId: recordId ?? this.recordId,
       phase: phase ?? this.phase,
       record: record ?? this.record,
+      recordEtag: recordEtag ?? this.recordEtag,
       candidates: candidates ?? this.candidates,
       selectedUserId: selectedUserId ?? this.selectedUserId,
       selectedUserName: selectedUserName ?? this.selectedUserName,
