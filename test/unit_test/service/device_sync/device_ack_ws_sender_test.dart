@@ -35,6 +35,10 @@ void main() {
       expect(envelope['id'], isNotEmpty);
       expect(envelope['type'], 'C2C');
       expect(envelope['action'], 'device_ack');
+      // Non-authoritative envelope fields for legacy generic C2C validators.
+      expect(envelope['from'], '100');
+      expect(envelope['to'], '100');
+      expect(envelope['msg_type'], 'text');
       final payload = envelope['payload'] as Map<String, dynamic>;
       // payload == toWire minus the action key (frozen frame shape).
       final expected = _frame.toWire()..remove('action');

@@ -57,6 +57,12 @@ class DeviceAckWsSender implements DeviceAckSender {
       'id': Xid().toString(),
       'type': 'C2C',
       'action': DeviceAckProtocol.ackAction,
+      // 兼容仍按通用 C2C 内容帧校验信封的旧服务端：补齐非权威外层字段。
+      // 新服务端对 action=device_ack 豁免这些字段，且身份权威始终来自
+      // 会话认证上下文（journal_auth_context），不采信这里的 from/to。
+      'from': frame.uid,
+      'to': frame.uid,
+      'msg_type': 'text',
       'payload': wire,
       'created_at': DateTimeHelper.millisecond(),
     });
