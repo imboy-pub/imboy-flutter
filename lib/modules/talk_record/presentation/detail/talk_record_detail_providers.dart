@@ -147,6 +147,14 @@ class TalkRecordDetailNotifier extends Notifier<TalkRecordDetailState> {
         marks: marks.list,
         notesPhase: TalkRecordNotesPhase.idle,
       );
+    } on TalkRecordApiException catch (e) {
+      if (request.current) {
+        state = state.copyWith(
+          phase: e.isNoAccess
+              ? TalkRecordDetailPhase.noAccess
+              : TalkRecordDetailPhase.failed,
+        );
+      }
     } on Object {
       if (request.current) {
         state = state.copyWith(phase: TalkRecordDetailPhase.failed);
