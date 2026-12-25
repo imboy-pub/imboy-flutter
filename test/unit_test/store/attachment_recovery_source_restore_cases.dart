@@ -1,0 +1,278 @@
+part of 'attachment_upload_task_recovery_test.dart';
+
+void _registerSourceRestoreTests(
+  AttachmentUploadTaskRepo Function() repository,
+  _MemKeyStore Function() keyStore,
+  _Fakes Function() fakes,
+) {
+  const scopeRef = '77';
+
+  ResumableAttachmentUploader uploaderFor(
+    AttachmentUploadTaskRepo repo,
+    _MemKeyStore keys, {
+    AssetRecoveryBytesLoader? assetBytesLoader,
+  }) => ResumableAttachmentUploader(
+    repo: repo,
+    keyStore: keys,
+    encrypt: false,
+    sessionGuard: (_) => true,
+    cacheDirectory: _uploadCache,
+    cacheWriter: (write, _) => write(),
+    assetBytesLoader: assetBytesLoader,
+  );
+
+  Future<AttachmentUploadTask> seedTask(
+    ResumableAttachmentUploader up,
+    _Fakes f, {
+    required String id,
+    required AttachmentRecoveryOrigin origin,
+    Uint8List? bytes,
+    String fileName = 'IMG_6033.PNG',
+    String mime = 'image/png',
+  }) async {
+    final data = bytes ?? _testBytes();
+    await up.upload(
+      idempotencyKey: id,
+      userId: _uidA,
+      bytes: data,
+      fileName: fileName,
+      mime: mime,
+      bindingHashHex: '',
+      scope: 'channel',
+      scopeRef: scopeRef,
+      recoveryOrigin: origin.encode(),
+      prepareOnly: true,
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+    f.presignCalls.clear();
+    f.putBodies.clear();
+    f.confirmBodies.clear();
+    return (await repository().find(id))!;
+  }
+
+  test('缓存丢失后按 assetId 自动复现原字节并完成恢复，无需用户重选文件', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final f = fakes();
+    final bytes = _testBytes();
+    var loaderCalls = 0;
+    String? loadedAssetId;
+    final up = uploaderFor(repo, keys);
+    const taskId = 'restore-by-asset-id';
+    await seedTask(
+      up,
+      f,
+      id: taskId,
+      origin: const AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.channelPublish,
+        name: 'IMG_6033.PNG',
+        assetId: 'PH-LOCAL-ID-123',
+      ),
+      bytes: bytes,
+    );
+    final seeded = (await repo.find(taskId))!;
+    await File(seeded.uploadPath!).delete();
+
+    var pickCalls = 0;
+    final recovered =
+        await uploaderFor(
+          repo,
+          keys,
+          assetBytesLoader: (assetId, {required origin}) async {
+            loaderCalls++;
+            loadedAssetId = assetId;
+            return bytes;
+          },
+        ).recoverBusinessAttachment(
+          taskId: taskId,
+          userId: _uidA,
+          surface: AttachmentRecoverySurface.channelPublish,
+          scopeRef: scopeRef,
+          pickSource: () async {
+            pickCalls++;
+            return null;
+          },
+          presignFn: f.presign,
+          putFn: f.put,
+          confirmFn: f.confirm,
+        );
+
+    expect(recovered.task.id, taskId);
+    expect(recovered.previewBytes, bytes);
+    expect(recovered.objectKey, f.objectKey);
+    expect(loadedAssetId, 'PH-LOCAL-ID-123');
+    expect(pickCalls, 0);
+    expect(loaderCalls, 1);
+    expect(f.putBodies.single, bytes);
+  });
+
+  test('本地缓存仍匹配时不访问相册源', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final f = fakes();
+    final bytes = _testBytes();
+    var loaderCalls = 0;
+    final up = uploaderFor(
+      repo,
+      keys,
+      assetBytesLoader: (assetId, {required origin}) async {
+        loaderCalls++;
+        return bytes;
+      },
+    );
+    const taskId = 'restore-cache-hit';
+    await seedTask(
+      up,
+      f,
+      id: taskId,
+      origin: const AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.channelPublish,
+        assetId: 'PH-LOCAL-ID-999',
+      ),
+      bytes: bytes,
+    );
+
+    final recovered = await up.recoverBusinessAttachment(
+      taskId: taskId,
+      userId: _uidA,
+      surface: AttachmentRecoverySurface.channelPublish,
+      scopeRef: scopeRef,
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+
+    expect(recovered.objectKey, f.objectKey);
+    expect(loaderCalls, 0);
+  });
+
+  test('相册复现字节与原哈希不一致时不采用，继续走用户重选且不触发上传', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final f = fakes();
+    final bytes = _testBytes();
+    final up = uploaderFor(
+      repo,
+      keys,
+      assetBytesLoader: (assetId, {required origin}) async =>
+          Uint8List(bytes.length),
+    );
+    const taskId = 'restore-mismatch-ignored';
+    await seedTask(
+      up,
+      f,
+      id: taskId,
+      origin: const AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.channelPublish,
+        assetId: 'PH-LOCAL-ID-404',
+      ),
+      bytes: bytes,
+    );
+    final seeded = (await repo.find(taskId))!;
+    await File(seeded.uploadPath!).delete();
+
+    await expectLater(
+      up.recoverBusinessAttachment(
+        taskId: taskId,
+        userId: _uidA,
+        surface: AttachmentRecoverySurface.channelPublish,
+        scopeRef: scopeRef,
+        pickSource: () async => null,
+        presignFn: f.presign,
+        putFn: f.put,
+        confirmFn: f.confirm,
+      ),
+      throwsA(BusinessRecoverySourceError.cancelled),
+    );
+    expect(f.presignCalls, isEmpty);
+    expect(f.putBodies, isEmpty);
+    expect(f.confirmBodies, isEmpty);
+  });
+
+  test('相册资产不可获取（如已删除或权限受限）时安全降级到重选流程', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final f = fakes();
+    final bytes = _testBytes();
+    final up = uploaderFor(
+      repo,
+      keys,
+      assetBytesLoader: (assetId, {required origin}) async =>
+          throw StateError('PHPhotosErrorAccessRestricted'),
+    );
+    const taskId = 'restore-loader-error';
+    await seedTask(
+      up,
+      f,
+      id: taskId,
+      origin: const AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.channelPublish,
+        assetId: 'PH-LOCAL-ID-ERR',
+      ),
+      bytes: bytes,
+    );
+    final seeded = (await repo.find(taskId))!;
+    await File(seeded.uploadPath!).delete();
+
+    final recovered = await up.recoverBusinessAttachment(
+      taskId: taskId,
+      userId: _uidA,
+      surface: AttachmentRecoverySurface.channelPublish,
+      scopeRef: scopeRef,
+      pickSource: () async => bytes,
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+    expect(recovered.objectKey, f.objectKey);
+  });
+
+  test('缓存丢失后优先按持久化的 sourcePath 复现原文件字节', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final f = fakes();
+    final bytes = _testBytes();
+    final sourceFile = File('${_uploadCache.path}/source_picked.pdf')
+      ..writeAsBytesSync(bytes);
+    final up = uploaderFor(repo, keys);
+    const taskId = 'restore-by-source-path';
+    await up.upload(
+      idempotencyKey: taskId,
+      userId: _uidA,
+      bytes: bytes,
+      fileName: 'source_picked.pdf',
+      mime: 'application/pdf',
+      bindingHashHex: '',
+      scope: 'channel',
+      scopeRef: scopeRef,
+      recoveryOrigin: AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.channelPublish,
+        name: 'source_picked.pdf',
+        sourcePath: sourceFile.path,
+      ).encode(),
+      prepareOnly: true,
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+    final seeded = (await repo.find(taskId))!;
+    await File(seeded.uploadPath!).delete();
+    f.presignCalls.clear();
+    f.putBodies.clear();
+
+    final recovered = await uploaderFor(repo, keys).recoverBusinessAttachment(
+      taskId: taskId,
+      userId: _uidA,
+      surface: AttachmentRecoverySurface.channelPublish,
+      scopeRef: scopeRef,
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+
+    expect(recovered.previewBytes, bytes);
+    expect(f.putBodies.single, bytes);
+  });
+}

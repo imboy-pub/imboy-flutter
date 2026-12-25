@@ -62,6 +62,7 @@ part 'attachment_chat_recovery_cases.dart';
 part 'attachment_upload_cleanup_test_cases.dart';
 part 'attachment_browser_material_test_cases.dart';
 part 'attachment_upload_recovery_inventory_cases.dart';
+part 'attachment_recovery_source_restore_cases.dart';
 part 'attachment_upload_reselect_cases.dart';
 part 'attachment_profile_media_recovery_cases.dart';
 
@@ -1024,6 +1025,7 @@ void main() {
   _registerBrowserMaterialTests(() => db, () => repo, () => keys);
   _registerProfileMediaRecoveryTests(() => repo, () => f);
   _registerRecoveryInventoryTests(() => repo, () => keys, () => f);
+  _registerSourceRestoreTests(() => repo, () => keys, () => f);
   _registerLegacyReselectTests(() => db, () => repo, () => keys, () => f);
 
   test('并发任务插入和无任务发送栅栏只能有一方成功', () async {
