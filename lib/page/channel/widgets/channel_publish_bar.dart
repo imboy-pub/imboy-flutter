@@ -546,6 +546,7 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
         name: asset.title,
         width: asset.width,
         height: asset.height,
+        assetId: asset.id,
       );
       if (uploadedUri == null || uploadedUri.isEmpty) return null;
       payload['uri'] = uploadedUri;

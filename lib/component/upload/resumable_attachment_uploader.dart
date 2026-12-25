@@ -11,6 +11,7 @@ import 'dart:math';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
+import 'package:imboy/component/upload/recovery_asset_bytes_loader.dart';
 import 'package:dio/dio.dart';
 import 'package:imboy/config/env.dart';
 import 'package:imboy/service/account_local_task_registry.dart';
@@ -89,7 +90,6 @@ class ResumableAttachmentUploader {
        _environment = currentEnv,
        _endpoint = Env().apiBaseUrl,
        _cancel = cancelToken ?? CancelToken();
-
   final AttachmentUploadTaskRepo _repo;
   final UploadKeyStore _keys;
   final AttachmentSealRequest? _externalSeal;

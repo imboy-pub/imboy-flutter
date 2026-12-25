@@ -42,6 +42,8 @@ class AttachmentRecoveryOrigin {
     this.height,
     this.durationMs,
     this.videoPair,
+    this.assetId,
+    this.sourcePath,
   });
 
   final AttachmentRecoverySurface surface;
@@ -51,6 +53,15 @@ class AttachmentRecoveryOrigin {
   final int? durationMs;
   final String? videoPair;
 
+  /// 相册资产标识（iOS/macOS 为 PHAsset.localIdentifier，Android 为 MediaStore id），
+  /// 用于缓存丢失后按同一资产重新导出字节并校验 plainSha256。
+  final String? assetId;
+
+  /// 文件选择器或录音等本地文件来源的原始路径，用于缓存丢失后直接读取原文件。
+  final String? sourcePath;
+
+  /// 视频对（缩略图 + 压缩视频）是派生文件，无法由原相册资产或原路径复现，
+  /// 因此不继承 [assetId] / [sourcePath]，避免恢复时误读整段原视频字节。
   AttachmentRecoveryOrigin forVideo(String pair, int w, int h, int duration) =>
       AttachmentRecoveryOrigin(
         surface,
@@ -68,6 +79,8 @@ class AttachmentRecoveryOrigin {
     'height': ?height,
     'duration_ms': ?durationMs,
     'video_pair': ?videoPair,
+    'asset_id': ?assetId,
+    'source_path': ?sourcePath,
   });
 
   static AttachmentRecoveryOrigin? decode(String? encoded) {
@@ -81,6 +94,8 @@ class AttachmentRecoveryOrigin {
         height: fields['height'] as int?,
         durationMs: fields['duration_ms'] as int?,
         videoPair: fields['video_pair'] as String?,
+        assetId: fields['asset_id'] as String?,
+        sourcePath: fields['source_path'] as String?,
       );
     } on Object {
       return null;

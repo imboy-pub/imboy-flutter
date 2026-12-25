@@ -84,6 +84,7 @@ extension on _ChannelPublishBarState {
       file,
       prefix: 'img',
       name: fileName,
+      sourcePath: file.path,
     );
     if (uploadedUri == null || uploadedUri.isEmpty) return null;
     return (
@@ -103,6 +104,8 @@ extension on _ChannelPublishBarState {
     String? name,
     int? width,
     int? height,
+    String? assetId,
+    String? sourcePath,
   }) async {
     final scopeRef = _channelScopeRef;
     if (scopeRef == null) return null;
@@ -136,6 +139,8 @@ extension on _ChannelPublishBarState {
         name: name ?? file.uri.pathSegments.last,
         width: width,
         height: height,
+        assetId: assetId,
+        sourcePath: sourcePath,
       ),
     );
 

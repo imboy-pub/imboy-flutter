@@ -431,6 +431,7 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     required AttachmentRecoverySurface surface,
     required String? scopeRef,
     Future<Uint8List?> Function()? pickSource,
+    AssetRecoveryBytesLoader? assetBytesLoader,
     Future<String?> Function(String objectKey)? statusFn,
     PresignFn? presignFn,
     PutFn? putFn,
@@ -466,7 +467,11 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
       }
       return _withBusinessAttachments(userId, [selected.id], () async {
         final active = await _confirmFromServerIfNeeded(selected, statusFn);
-        final bytes = await _verifiedRecoveryBytes(active, pickSource);
+        final bytes = await _verifiedRecoveryBytes(
+          active,
+          pickSource,
+          assetBytesLoader,
+        );
         return (
           task: active,
           origin: origin,
@@ -581,8 +586,9 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
 
   Future<Uint8List?> _verifiedRecoveryBytes(
     AttachmentUploadTask task,
-    Future<Uint8List?> Function()? pickSource,
-  ) async {
+    Future<Uint8List?> Function()? pickSource, [
+    AssetRecoveryBytesLoader? assetBytesLoader,
+  ]) async {
     if (task.cipher != null ||
         task.plainSize <= 0 ||
         task.plainSize > AttachmentApi.maxUploadBytes) {
@@ -599,6 +605,9 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     _requireSession(task.userId);
     if (matches(cached)) return cached;
     if (confirmed) return null;
+    final restored = await _restoreFromPersistedSource(task, assetBytesLoader);
+    _requireSession(task.userId);
+    if (restored != null) return restored;
     if (pickSource == null) {
       // 暂存缺失且无法重新选取（如视频对）：明确告知需要重新发起上传。
       throw BusinessRecoverySourceError.cacheLost;
@@ -610,6 +619,52 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
       throw BusinessRecoverySourceError.mismatch;
     }
     return picked;
+  }
+
+  /// 缓存丢失时按持久化的源标识（sourcePath 或相册 assetId）复现原字节；
+  /// 仅当字节大小与 plainSha256 均匹配时返回，否则返回 null 交由重选流程兜底。
+  Future<Uint8List?> _restoreFromPersistedSource(
+    AttachmentUploadTask task,
+    AssetRecoveryBytesLoader? assetBytesLoader,
+  ) async {
+    final origin = AttachmentRecoveryOrigin.decode(task.recoveryOrigin);
+    // 视频对的缩略图与压缩视频均为派生文件，不能按原资产标识复现。
+    if (origin == null || origin.videoPair != null) return null;
+    bool matches(Uint8List? candidate) =>
+        candidate != null &&
+        candidate.length == task.plainSize &&
+        sha256.convert(candidate).toString() == task.plainSha256;
+
+    final sourcePath = origin.sourcePath;
+    if (sourcePath != null && sourcePath.isNotEmpty) {
+      try {
+        final file = File(sourcePath);
+        // 大小已不符时跳过整文件读取，继续尝试相册来源。
+        if (await file.length() == task.plainSize) {
+          final bytes = await file.readAsBytes();
+          _requireSession(task.userId);
+          if (matches(bytes)) return bytes;
+        }
+      } on Object {
+        // 原路径不可读时继续尝试相册来源。
+      }
+    }
+
+    final assetId = origin.assetId;
+    if (assetId != null && assetId.isNotEmpty) {
+      final loader = assetBytesLoader ?? defaultAssetRecoveryBytes;
+      for (final fromOrigin in const [true, false]) {
+        Uint8List? bytes;
+        try {
+          bytes = await loader(assetId, origin: fromOrigin);
+        } on Object {
+          bytes = null;
+        }
+        _requireSession(task.userId);
+        if (matches(bytes)) return bytes;
+      }
+    }
+    return null;
   }
 
   Future<Uint8List?> _readRecoveryCache(AttachmentUploadTask task) async {
