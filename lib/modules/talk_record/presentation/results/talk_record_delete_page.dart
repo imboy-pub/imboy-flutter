@@ -13,8 +13,9 @@
 /// - 门控：删除仅 owner（§3 角色表；viewer/editor 无入口，直开页时
 ///   如实展示无权限）。
 ///
-/// 组件阶段：清理状态来自 fixture/服务注入；真实删除与清理链路待
-/// T19/T20 联调。
+/// 删除链路：确认视图 → 二次确认 → DELETE /:id（If-Match 为 GET /:id
+/// 响应返回的真实 ETag）→ 202 已删除 + 清理状态；清理状态来自服务端
+/// 白名单读取（不再展示组件阶段 fixture 提示）。
 library;
 
 import 'dart:async';
@@ -391,18 +392,6 @@ class _DeletedStatusBody extends ConsumerWidget {
             minimumSize: const Size(120, 44),
             onPressed: () => context.go(kTalkRecordListPath),
             child: Text(t.talkRecord.deleteBackToList),
-          ),
-          const SizedBox(height: AppSpacing.small),
-          Text(
-            t.talkRecord.deleteStatusFixtureHint,
-            maxLines: null,
-            textAlign: TextAlign.center,
-            style: context.textStyle(
-              FontSizeType.caption2,
-              color: brightness == Brightness.dark
-                  ? AppColors.darkTextSecondary
-                  : AppColors.lightTextSecondary,
-            ),
           ),
         ],
       ),

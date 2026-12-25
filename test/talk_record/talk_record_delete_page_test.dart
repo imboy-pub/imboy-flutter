@@ -52,6 +52,27 @@ void main() {
       );
       expect(find.text('已提交清理队列；排队成功不代表附件字节已删除。'), findsOneWidget);
     });
+
+    testWidgets('删除提交原样携带服务端 ETag（RFC 引号形态）作为 If-Match', (tester) async {
+      // 真实后端 GET /:id 返回 etag 头 `"7"`（RFC 引号整数形态）；
+      // 客户端不得用 revision 派生伪造令牌（否则后端 422 invalid_if_match）。
+      final harness = T21Harness();
+      harness.entry.recordEtag = '"7"';
+      await pumpDeletePage(tester, harness);
+      await tester.tap(find.byKey(const ValueKey('talk_record_delete_submit')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('talk_record_delete_confirm_action')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('talk_record_delete_conflict_banner')),
+        findsNothing,
+      );
+      expect(find.text('记录已删除'), findsOneWidget);
+      expect(harness.entry.record.isDeleted, isTrue);
+    });
   });
 
   group('清理五态矩阵（§10.4；受治理保护≠异常文案）', () {

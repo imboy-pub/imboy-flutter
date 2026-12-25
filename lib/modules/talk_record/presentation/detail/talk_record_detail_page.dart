@@ -7,8 +7,9 @@
 /// - 讨论重点/待办草稿（AI 草稿标注 + 过时标记）；共享补充笔记
 ///   （editor 可编辑/viewer 只读）；
 /// - 仅录音/无语音/转写失败/摘要过时真实降级（不渲染虚构正文）；
-/// - 更多操作：分享/导出/删除按角色与能力出现（UI-SPEC §3；实际操作
-///   留 T17/T19/T20，入口诚实标注待接入）。
+/// - 更多操作：分享/导出/删除按角色与能力出现（UI-SPEC §3；删除进入
+///   T21 删除确认/清理状态页并执行真实 DELETE，分享/导出暂留入口并诚实
+///   标注待接入）。
 library;
 
 import 'dart:async';
@@ -137,7 +138,7 @@ class _TalkRecordDetailPageState extends ConsumerState<TalkRecordDetailPage> {
       title: title,
       actions: isNoAccess || record == null || !hasAnyAction
           ? null
-          : [_MoreEntry(record: record)],
+          : [_MoreEntry(record: record, onDelete: _openDeletePage)],
       contentMaxWidth: ResourcePageLayout.maxWidth,
       body: _buildBody(detail),
       bottomWidget: isNoAccess
@@ -262,6 +263,17 @@ class _TalkRecordDetailPageState extends ConsumerState<TalkRecordDetailPage> {
     context.push(
       '$kTalkRecordDetailPath/${widget.recordId}/segment/${segment.id}',
     );
+  }
+
+  /// 删除记录：进入 T21 删除确认/清理状态页（真实 DELETE + If-Match）。
+  /// 返回后重新拉取详情：删除成功后服务端仅返回白名单 → 通用失效视图，
+  /// 不残留已删除记录的标题/正文。
+  Future<void> _openDeletePage() async {
+    await context.push<void>(
+      '$kTalkRecordDetailPath/${widget.recordId}/$kTalkRecordCleanupSegment',
+    );
+    if (!mounted) return;
+    await ref.read(talkRecordDetailProvider.notifier).reload();
   }
 
   /// 摘要条目关联片段：切原文页签 + 定位播放器 + 滚动到片段（显式跳转，
@@ -544,9 +556,12 @@ class _TabSegment extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _MoreEntry extends StatelessWidget {
-  const _MoreEntry({required this.record});
+  const _MoreEntry({required this.record, required this.onDelete});
 
   final TalkRecordModel record;
+
+  /// 删除入口回调：由详情页导航到 T21 删除确认/清理状态页。
+  final Future<void> Function() onDelete;
 
   Future<void> _openSheet(BuildContext context) async {
     final caps = record.capabilitiesForActor;
@@ -581,7 +596,7 @@ class _MoreEntry extends StatelessWidget {
               isDestructiveAction: true,
               onPressed: () {
                 Navigator.of(sheetContext).pop();
-                _pendingIntegration(sheetContext, t.talkRecord.actionDelete);
+                onDelete();
               },
               child: Text(t.talkRecord.actionDelete),
             ),

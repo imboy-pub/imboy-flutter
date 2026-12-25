@@ -13,6 +13,7 @@ import 'package:imboy/config/error_code.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/modules/talk_record/presentation/detail/talk_record_fixture_service.dart';
 import 'package:imboy/modules/talk_record/presentation/detail/talk_record_playback_service.dart';
+import 'package:imboy/modules/talk_record/presentation/results/talk_record_delete_page.dart';
 import 'package:imboy/modules/talk_record/presentation/talk_record_ui_helpers.dart';
 import 'package:imboy/modules/talk_record/talk_record_error.dart';
 import 'package:imboy/theme/default/app_colors.dart';
@@ -246,6 +247,66 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(t.talkRecord.actionPendingIntegration), findsOneWidget);
+    });
+  });
+
+  group('更多操作：删除记录真实入口（T16 → T21 cleanup）', () {
+    testWidgets('owner 点击「删除记录」进入删除确认页（不再弹待接入占位）', (tester) async {
+      final harness = T16Harness(
+        service: TalkRecordFixtureScenarios.transcribedWithSummary(
+          caps: kOwnerCaps,
+        ),
+      );
+      await pumpDetailRouter(tester, harness);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('talk_record_more_entry')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('talk_record_action_delete')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('talk_record_action_pending_dialog')),
+        findsNothing,
+      );
+      // 进入 T21 删除确认/清理状态页（真实删除入口）。
+      expect(find.byType(TalkRecordDeletePage), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('talk_record_delete_submit')),
+        findsOneWidget,
+      );
+      expect(find.text(t.talkRecord.deleteConfirmBodyPoint1), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('确认删除后执行真实删除并进入已删除清理状态视图', (tester) async {
+      final harness = T16Harness(
+        service: TalkRecordFixtureScenarios.transcribedWithSummary(
+          caps: kOwnerCaps,
+        ),
+      );
+      await pumpDetailRouter(tester, harness);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('talk_record_more_entry')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('talk_record_action_delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('talk_record_delete_submit')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('talk_record_delete_confirm_action')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(t.talkRecord.deleteStatusTitle), findsOneWidget);
+      expect(find.text(t.talkRecord.deleteStatusNoContentHint), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('talk_record_cleanup_status_card_pending')),
+        findsOneWidget,
+      );
+      expect(harness.resultsService.entries.single.record.isDeleted, isTrue);
+      expect(tester.takeException(), isNull);
     });
   });
 

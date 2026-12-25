@@ -22,6 +22,8 @@ import 'package:imboy/modules/talk_record/presentation/detail/talk_record_detail
 import 'package:imboy/modules/talk_record/presentation/detail/talk_record_detail_providers.dart';
 import 'package:imboy/modules/talk_record/presentation/detail/talk_record_fixture_service.dart';
 import 'package:imboy/modules/talk_record/presentation/detail/talk_record_playback_service.dart';
+import 'package:imboy/modules/talk_record/presentation/results/talk_record_results_fixture_service.dart';
+import 'package:imboy/modules/talk_record/presentation/results/talk_record_results_providers.dart';
 import 'package:imboy/modules/talk_record/presentation/talk_record_providers.dart';
 import 'package:imboy/modules/talk_record/presentation/talk_record_services.dart';
 
@@ -141,15 +143,22 @@ const Map<String, dynamic> kViewerCaps = {
 class T16Harness {
   T16Harness({
     FixtureTalkRecordDetailService? service,
+    FixtureTalkRecordResultsService? resultsService,
     FixtureTalkRecordPlaybackGateway? gateway,
     FakePlayerBackend? backend,
     TalkRecordParticipantDirectory? directory,
   }) : service = service ?? TalkRecordFixtureScenarios.transcribedWithSummary(),
+       resultsService =
+           resultsService ??
+           TalkRecordResultsFixtureScenarios.ownerExportAllowed(),
        gateway = gateway ?? FixtureTalkRecordPlaybackGateway(),
        backend = backend ?? FakePlayerBackend(),
        directory = directory ?? const EmptyParticipantDirectory();
 
   final FixtureTalkRecordDetailService service;
+
+  /// 结果域 fixture（详情页「删除」进入 cleanup 删除状态页后绑定删除中心）。
+  final FixtureTalkRecordResultsService resultsService;
   final FixtureTalkRecordPlaybackGateway gateway;
   final FakePlayerBackend backend;
   final TalkRecordParticipantDirectory directory;
@@ -170,6 +179,9 @@ ProviderScope harnessScope(T16Harness harness, {required Widget child}) {
         ),
       ),
       talkRecordDetailServiceProvider.overrideWithValue(harness.service),
+      talkRecordResultsServiceProvider.overrideWithValue(
+        harness.resultsService,
+      ),
       talkRecordPlaybackGatewayProvider.overrideWithValue(harness.gateway),
       talkRecordPlayerBackendProvider.overrideWithValue(harness.backend),
       talkRecordParticipantDirectoryProvider.overrideWithValue(

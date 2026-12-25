@@ -133,6 +133,33 @@ void main() {
       );
     });
 
+    testWidgets('移交提交原样携带服务端 ETag（RFC 引号形态）作为 If-Match', (tester) async {
+      // 真实后端 GET /:id 返回 etag 头 `"7"`（RFC 引号整数形态）；
+      // 客户端不得用 revision 派生伪造令牌（否则后端 422 invalid_if_match）。
+      final harness = T21Harness();
+      harness.entry.recordEtag = '"7"';
+      await pumpTransferPage(tester, harness);
+      await tester.tap(
+        find.byKey(const ValueKey('talk_record_transfer_candidate_9201')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('talk_record_transfer_submit')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('talk_record_transfer_confirm_action')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('talk_record_transfer_conflict_banner')),
+        findsNothing,
+      );
+      expect(harness.entry.lastTransfer, isNotNull);
+      expect(harness.entry.lastTransfer!.newOwnerUserId, '9201');
+    });
+
     testWidgets('成功页返回详情（GoRouter pop 路径）', (tester) async {
       final router = await pumpResultsRouter(
         tester,

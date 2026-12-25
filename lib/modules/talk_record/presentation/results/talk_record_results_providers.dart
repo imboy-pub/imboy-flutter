@@ -45,10 +45,10 @@ final talkRecordResultsServiceProvider = Provider<TalkRecordResultsService>((
   return ApiTalkRecordResultsService();
 });
 
-/// record ETag 惯例：响应未带 ETag 头时以 revision 派生版本令牌
-/// （删除/移交 If-Match 用；T19/T20 联调若改为逐资源 ETag 头仅替换此纯函数）。
-String talkRecordRecordEtagOf(int revision) => 'record:$revision';
-
+/// 删除/移交的 If-Match 一律使用 GET /:id 响应返回的真实 ETag
+/// （`TalkRecordFetched.etag`，RFC 引号整数形态如 `"2"`）；不得以
+/// revision 派生 `record:<n>` 之类伪造令牌——后端 `parse_if_match`
+/// 只接受整数或引号整数，伪造值会稳定返回 422 `invalid_if_match`。
 // ---------------------------------------------------------------------------
 // 导出中心
 // ---------------------------------------------------------------------------
@@ -367,6 +367,7 @@ class TalkRecordTransferCenterNotifier
       state = state.copyWith(
         phase: TalkRecordTransferPhase.ready,
         record: record.data,
+        recordEtag: record.etag,
         candidates: candidates.list,
       );
     } on TalkRecordApiException catch (e) {
@@ -396,6 +397,11 @@ class TalkRecordTransferCenterNotifier
   /// 提交移交（二次确认后调用；成功按 keepViewer 分支呈现）。
   Future<void> submit() async {
     if (!state.canSubmit) return;
+    final ifMatch = _recordEtag();
+    if (ifMatch.isEmpty) {
+      state = state.copyWith(submitPhase: TalkRecordTransferSubmitPhase.failed);
+      return;
+    }
     state = state.copyWith(
       submitPhase: TalkRecordTransferSubmitPhase.submitting,
     );
@@ -407,7 +413,7 @@ class TalkRecordTransferCenterNotifier
         state.recordId,
         targetUserId: state.selectedUserId,
         keepViewerForOriginalOwner: state.keepViewer,
-        ifMatch: _recordEtag(),
+        ifMatch: ifMatch,
         idempotencyKey: 'transfer-${state.recordId}-${state.selectedUserId}',
       );
       if (epoch != _epoch) return;
@@ -431,10 +437,9 @@ class TalkRecordTransferCenterNotifier
   }
 
   String _recordEtag() {
-    final record = state.record;
-    if (record == null) return '';
-    // 惯例派生（见 talkRecordRecordEtagOf 文档）；真实 ETag 头联调替换。
-    return talkRecordRecordEtagOf(record.revision);
+    // 服务端 GET /:id 返回的真实 ETag（RFC 引号形态）；不得以 revision
+    // 派生伪造令牌（后端 parse_if_match 只接受整数或引号整数）。
+    return state.recordEtag;
   }
 }
 
@@ -526,15 +531,17 @@ class TalkRecordDeleteCenterNotifier
       return;
     }
     state = state.copyWith(submitPhase: TalkRecordDeleteSubmitPhase.deleting);
-    final record = state.record;
     final epoch = _epoch;
+    final ifMatch = state.recordEtag;
+    if (ifMatch.isEmpty) {
+      // 未取得服务端 ETag 时不得伪造 If-Match（否则后端 422）。
+      state = state.copyWith(submitPhase: TalkRecordDeleteSubmitPhase.failed);
+      return;
+    }
     try {
       final result = await ref
           .read(talkRecordResultsServiceProvider)
-          .deleteRecord(
-            state.recordId,
-            ifMatch: talkRecordRecordEtagOf(record?.revision ?? 0),
-          );
+          .deleteRecord(state.recordId, ifMatch: ifMatch);
       if (epoch != _epoch) return;
       state = state.copyWith(
         submitPhase: TalkRecordDeleteSubmitPhase.deleted,

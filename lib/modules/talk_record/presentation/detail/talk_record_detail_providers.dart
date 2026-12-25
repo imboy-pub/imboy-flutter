@@ -131,6 +131,12 @@ class TalkRecordDetailNotifier extends Notifier<TalkRecordDetailState> {
       if (!request.current) {
         return;
       }
+      if (record.data.isDeleted) {
+        // §11.3：已删除记录仅返回清理状态白名单（无正文）——统一失效视图，
+        // 不再请求摘要/重点，避免残留或虚构已删记录内容。
+        state = state.copyWith(phase: TalkRecordDetailPhase.noAccess);
+        return;
+      }
       final summary = await service.summary(id);
       if (!request.current) {
         return;
