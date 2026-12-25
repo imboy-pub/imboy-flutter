@@ -86,6 +86,7 @@ class FlutterSoundTalkRecordEngine implements TalkRecordAudioEngine {
   final AudioSession? _audioSessionOverride;
   AudioSession? _audioSession;
   bool _audioSessionConfigured = false;
+  bool _focusHeld = false;
   bool _foregroundFailed = false;
 
   Future<void> _foregroundLost() async {
@@ -154,9 +155,16 @@ class FlutterSoundTalkRecordEngine implements TalkRecordAudioEngine {
     if (!granted) {
       throw StateError('音频焦点申请被拒绝');
     }
+    _focusHeld = true;
   }
 
   Future<void> _releaseAudioFocusQuietly() async {
+    if (!_focusHeld) {
+      // 尚未成功持有焦点（例如 open 后未开录即 close / 首次申请被拒）：
+      // 不触碰全局 AudioSession，避免把其他音频功能的活动会话置为 inactive。
+      return;
+    }
+    _focusHeld = false;
     try {
       final session = await _getAudioSession();
       await session.setActive(false);
@@ -251,8 +259,10 @@ class FlutterSoundTalkRecordEngine implements TalkRecordAudioEngine {
   Future<void> resume() async {
     try {
       if (_foregroundFailed) throw StateError('录音前台服务已中断');
-      await _foreground.update(paused: false);
+      // 先确认焦点再改前台态：焦点被拒时前台通知保持 paused，不出现
+      // 「通知显示已继续、录音器仍暂停」的不一致。
       await _ensureAudioFocus();
+      await _foreground.update(paused: false);
       await _recorder.resumeRecorder();
       // Android 怪癖兜底：pause→resume 后部分机型 onProgress 上报停摆
       // （读秒冻结），重设上报周期重启计时器（幂等；open 时同款先例）。

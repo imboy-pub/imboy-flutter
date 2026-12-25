@@ -313,4 +313,46 @@ void main() {
     expect(session.setActiveCalls.last, true);
     await engine.close();
   });
+  test(
+    'close without holding focus does not deactivate shared audio session',
+    () async {
+      final session = FakeAudioSession(calls);
+      final engine = FlutterSoundTalkRecordEngine(
+        recorder: Recorder(calls),
+        foreground: foreground(),
+        audioSession: session,
+      );
+      await engine.open();
+      await engine.close();
+      expect(session.setActiveCalls, isEmpty);
+      expect(session.configureCalls, 0);
+    },
+  );
+  test(
+    'resume focus denial keeps foreground paused and recorder stopped',
+    () async {
+      final session = FakeAudioSession(calls);
+      final engine = FlutterSoundTalkRecordEngine(
+        recorder: Recorder(calls),
+        foreground: foreground(),
+        audioSession: session,
+      );
+      addTearDown(() async {
+        try {
+          await engine.close();
+        } catch (_) {}
+      });
+      await engine.open();
+      await engine.startSegment('/a.aac', const TalkRecordEncoderSettings());
+      await engine.pause();
+      session.denyFocus = true;
+      calls.clear();
+      await expectLater(
+        engine.resume(),
+        throwsA(isA<TalkRecordEngineException>()),
+      );
+      expect(calls.where((c) => c == 'update'), isEmpty);
+      expect(calls.any((c) => c.contains('resumeRecorder')), false);
+    },
+  );
 }
