@@ -33,6 +33,7 @@ import 'package:imboy/modules/talk_record/presentation/detail/talk_record_detail
 import 'package:imboy/modules/talk_record/presentation/detail/talk_record_player_bar.dart';
 import 'package:imboy/modules/talk_record/presentation/detail/talk_record_summary_section.dart';
 import 'package:imboy/modules/talk_record/presentation/detail/talk_record_transcript_view.dart';
+import 'package:imboy/modules/talk_record/presentation/share/talk_record_invalid_view.dart';
 import 'package:imboy/modules/talk_record/presentation/talk_record_ui_helpers.dart';
 import 'package:imboy/store/model/talk_record/talk_record_enums.dart';
 import 'package:imboy/store/model/talk_record/talk_record_model.dart';
@@ -93,8 +94,9 @@ class _TalkRecordDetailPageState extends ConsumerState<TalkRecordDetailPage> {
   Widget build(BuildContext context) {
     final detail = ref.watch(talkRecordDetailProvider);
     final record = detail.record;
+    final isNoAccess = detail.phase == TalkRecordDetailPhase.noAccess;
     _playerNotifier = ref.read(talkRecordPlayerProvider.notifier);
-    if (record != null) {
+    if (record != null && !isNoAccess) {
       // attach 会改写 provider 状态，必须推迟到帧后（build 内禁止修改）。
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -107,15 +109,24 @@ class _TalkRecordDetailPageState extends ConsumerState<TalkRecordDetailPage> {
               record.mediaStatus == TalkRecordMediaStatus.retryableFailed,
         );
       });
+    } else if (isNoAccess) {
+      // 撤权/无权限后不再保留回放会话（旧记录数据不可继续消费）。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _playerNotifier?.detach();
+      });
     }
 
     // 未加载完成沿用中性占位；已加载但无标题的老数据按创建时间显示
     // 时间戳命名（20261105-152101 式），不显示无信息量的「未命名」。
-    final title = record == null
-        ? t.talkRecord.untitledRecord
-        : (record.title.isNotEmpty
-              ? record.title
-              : talkRecordStampTitle(record.createdAt));
+    // 无权限/不存在统一失效态不展示任何记录标题（§11.3 防探测）。
+    final title = isNoAccess
+        ? t.talkRecord.invalidTitle
+        : (record == null
+              ? t.talkRecord.untitledRecord
+              : (record.title.isNotEmpty
+                    ? record.title
+                    : talkRecordStampTitle(record.createdAt)));
     // 更多入口仅在存在可用操作时出现（UI-SPEC §3：viewer/editor 不显示
     // 分享管理与删除；无任何能力时隐藏入口而非空菜单）。
     final caps = record?.capabilitiesForActor;
@@ -124,29 +135,43 @@ class _TalkRecordDetailPageState extends ConsumerState<TalkRecordDetailPage> {
 
     return IosPageTemplate(
       title: title,
-      actions: record == null || !hasAnyAction
+      actions: isNoAccess || record == null || !hasAnyAction
           ? null
           : [_MoreEntry(record: record)],
       contentMaxWidth: ResourcePageLayout.maxWidth,
       body: _buildBody(detail),
-      bottomWidget: Align(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: ResourcePageLayout.maxWidth,
-          ),
-          child: TalkRecordPlayerBar(
-            returnEntryVisible:
-                _anchorMismatch && _tab == _DetailTab.transcript,
-            onReturnToPlayback: () =>
-                _transcriptKey.currentState?.jumpToPlayingSegment(),
-          ),
-        ),
-      ),
+      bottomWidget: isNoAccess
+          ? null
+          : Align(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: ResourcePageLayout.maxWidth,
+                ),
+                child: TalkRecordPlayerBar(
+                  returnEntryVisible:
+                      _anchorMismatch && _tab == _DetailTab.transcript,
+                  onReturnToPlayback: () =>
+                      _transcriptKey.currentState?.jumpToPlayingSegment(),
+                ),
+              ),
+            ),
     );
   }
 
+  void _backFromNoAccess() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/talk_record');
+    }
+  }
+
   Widget _buildBody(TalkRecordDetailState detail) {
+    if (detail.phase == TalkRecordDetailPhase.noAccess) {
+      // §11.3：无权限/不存在统一通用失效视图，不提供重试（不泄露存在性）。
+      return TalkRecordInvalidView(onBack: _backFromNoAccess);
+    }
     if (detail.phase == TalkRecordDetailPhase.loading ||
         detail.phase == TalkRecordDetailPhase.idle) {
       return const ShimmerList();

@@ -8,7 +8,9 @@ import 'package:imboy/store/model/talk_record/talk_record_segment_model.dart';
 import 'package:imboy/store/model/talk_record/talk_record_speaker_model.dart';
 import 'package:imboy/store/model/talk_record/talk_record_summary_model.dart';
 
-enum TalkRecordDetailPhase { idle, loading, ready, failed }
+/// 详情加载阶段；[noAccess] 对应 404（无权限/不存在统一 404，§11.3），
+/// 渲染通用失效视图而非可重试的 [failed]。
+enum TalkRecordDetailPhase { idle, loading, ready, failed, noAccess }
 
 enum TalkRecordNotesPhase { idle, saving, saved, conflict, failed }
 

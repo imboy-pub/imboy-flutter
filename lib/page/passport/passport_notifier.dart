@@ -371,9 +371,11 @@ class PassportNotifier extends _$PassportNotifier {
       _showCancelLogoutDialog();
       return t.common.cancelLogoutTitle;
     } else {
-      return state.error.isNotEmpty
-          ? state.error
-          : t.common.operationFailedAgainLater;
+      // 与 safeUpdateState 同理：await 期间无监听的 autoDispose provider 可能
+      // 已被回收，此时读不到 state.error，回落通用失败文案——否则
+      // UnmountedRefException 会经 loginUser 的 catch 串成返回的错误文案。
+      final error = ref.mounted ? state.error : '';
+      return error.isNotEmpty ? error : t.common.operationFailedAgainLater;
     }
   }
 

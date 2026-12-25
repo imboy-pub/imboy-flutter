@@ -86,11 +86,18 @@ Future<void> _login(
       await UserRepoLocal.to.quitLogin();
     }
     final container = ProviderScope.containerOf(navigatorKey.currentContext!);
-    final error = await container
-        .read(passportProvider.notifier)
-        .loginUser('account', account, _password);
-    expect(error, isNull);
-    expect(UserRepoLocal.to.currentUid, expectedUid);
+    // autoDispose provider 必须挂监听保活，否则 await 期间 provider 被回收
+    // （对齐 test/unit_test/page/passport/passport_login_error_session_test.dart）。
+    final keepAlive = container.listen(passportProvider, (_, _) {});
+    try {
+      final error = await container
+          .read(passportProvider.notifier)
+          .loginUser('account', account, _password);
+      expect(error, isNull);
+      expect(UserRepoLocal.to.currentUid, expectedUid);
+    } finally {
+      keepAlive.close();
+    }
   });
   await tester.pump(const Duration(milliseconds: 400));
 }

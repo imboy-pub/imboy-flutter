@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_sound/flutter_sound.dart';
@@ -24,6 +25,31 @@ class Recorder implements FlutterSoundRecorder {
     if (name.contains('stopRecorder')) return Future<String?>.value(null);
     if (name.contains('startRecorder') && rejectStart) {
       return Future<void>.error(StateError('codec'));
+    }
+    return Future<void>.value();
+  }
+}
+
+class FakeAudioSession implements AudioSession {
+  FakeAudioSession(this.calls);
+  final List<String> calls;
+  final List<bool> setActiveCalls = <bool>[];
+  bool denyFocus = false;
+  int configureCalls = 0;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    final name = invocation.memberName.toString();
+    if (name.contains('configure')) {
+      configureCalls++;
+      return Future<void>.value();
+    }
+    if (name.contains('setActive')) {
+      final active = invocation.positionalArguments.first as bool;
+      setActiveCalls.add(active);
+      calls.add(active ? 'focusActive' : 'focusInactive');
+      if (active && denyFocus) return Future<bool>.value(false);
+      return Future<bool>.value(true);
     }
     return Future<void>.value();
   }
@@ -213,4 +239,120 @@ void main() {
     );
     await engine.close();
   });
+  test('segment start acquires audio focus before recorder and close releases it once', () async {
+    final session = FakeAudioSession(calls);
+    final engine = FlutterSoundTalkRecordEngine(
+      recorder: Recorder(calls),
+      foreground: foreground(),
+      audioSession: session,
+    );
+    addTearDown(() async {
+      try {
+        await engine.close();
+      } catch (_) {}
+    });
+    await engine.open();
+    await engine.startSegment('/a.aac', const TalkRecordEncoderSettings());
+    await engine.stopSegment();
+    await engine.startSegment('/b.aac', const TalkRecordEncoderSettings());
+    expect(
+      session.setActiveCalls.where((v) => v).length,
+      greaterThanOrEqualTo(2),
+    );
+    expect(
+      calls.indexWhere((c) => c == 'focusActive'),
+      lessThan(calls.indexWhere((c) => c.contains('startRecorder'))),
+    );
+    await engine.close();
+    expect(session.setActiveCalls.last, false);
+    expect(session.setActiveCalls.where((v) => !v).length, 1);
+  });
+  test(
+    'audio focus denial blocks startRecorder and cleans foreground',
+    () async {
+      final session = FakeAudioSession(calls)..denyFocus = true;
+      final engine = FlutterSoundTalkRecordEngine(
+        recorder: Recorder(calls),
+        foreground: foreground(),
+        audioSession: session,
+      );
+      addTearDown(() async {
+        try {
+          await engine.close();
+        } catch (_) {}
+      });
+      await engine.open();
+      calls.clear();
+      await expectLater(
+        engine.startSegment('/a.aac', const TalkRecordEncoderSettings()),
+        throwsA(isA<TalkRecordEngineException>()),
+      );
+      expect(calls.any((c) => c.contains('startRecorder')), false);
+      expect(calls, contains('stop'));
+      await engine.close();
+    },
+  );
+  test('resume re-asserts audio focus after interruption', () async {
+    final session = FakeAudioSession(calls);
+    final engine = FlutterSoundTalkRecordEngine(
+      recorder: Recorder(calls),
+      foreground: foreground(),
+      audioSession: session,
+    );
+    addTearDown(() async {
+      try {
+        await engine.close();
+      } catch (_) {}
+    });
+    await engine.open();
+    await engine.startSegment('/a.aac', const TalkRecordEncoderSettings());
+    await engine.pause();
+    final countBeforeResume = session.setActiveCalls.length;
+    await engine.resume();
+    expect(session.setActiveCalls.length, greaterThan(countBeforeResume));
+    expect(session.setActiveCalls.last, true);
+    await engine.close();
+  });
+  test(
+    'close without holding focus does not deactivate shared audio session',
+    () async {
+      final session = FakeAudioSession(calls);
+      final engine = FlutterSoundTalkRecordEngine(
+        recorder: Recorder(calls),
+        foreground: foreground(),
+        audioSession: session,
+      );
+      await engine.open();
+      await engine.close();
+      expect(session.setActiveCalls, isEmpty);
+      expect(session.configureCalls, 0);
+    },
+  );
+  test(
+    'resume focus denial keeps foreground paused and recorder stopped',
+    () async {
+      final session = FakeAudioSession(calls);
+      final engine = FlutterSoundTalkRecordEngine(
+        recorder: Recorder(calls),
+        foreground: foreground(),
+        audioSession: session,
+      );
+      addTearDown(() async {
+        try {
+          await engine.close();
+        } catch (_) {}
+      });
+      await engine.open();
+      await engine.startSegment('/a.aac', const TalkRecordEncoderSettings());
+      await engine.pause();
+      session.denyFocus = true;
+      calls.clear();
+      await expectLater(
+        engine.resume(),
+        throwsA(isA<TalkRecordEngineException>()),
+      );
+      expect(calls.where((c) => c == 'update'), isEmpty);
+      expect(calls.any((c) => c.contains('resumeRecorder')), false);
+    },
+  );
 }

@@ -82,12 +82,19 @@ class _RouterAdapter implements HttpClientAdapter {
   bool respondLoginOk = false;
   bool enableE2ee = false;
 
+  /// 响应闸门：为 true 时所有请求挂起，直到测试放行——用于把登录失败处理
+  /// 推迟到 autoDispose provider 被回收之后（无页面监听的 headless 调用）。
+  bool holdResponses = false;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    while (holdResponses) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
     final path = options.uri.path;
     requests.add(path);
     if (enableE2ee && path != API.login) {
@@ -421,4 +428,31 @@ void main() {
       }
     },
   );
+
+  test('登录失败时 provider 已被回收：回落通用失败文案，不把 Ref 异常串成错误文案', () async {
+    final container = ProviderContainer(
+      overrides: [passportProvider.overrideWith(PassportNotifier.new)],
+    );
+    addTearDown(container.dispose);
+    // 故意不挂保活监听：模拟无页面监听的 headless 调用——autoDispose 会在
+    // await 期间回收 provider，登录失败分支此时读不到 state.error。
+    final notifier = container.read(passportProvider.notifier);
+    adapter.holdResponses = true;
+    final pending = notifier.loginUserByCode(
+      'mobile',
+      '+8613800000000',
+      '000000',
+    );
+    for (var i = 0; i < 200 && container.read(passportProvider.exists); i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(
+      container.read(passportProvider.exists),
+      isFalse,
+      reason: '无监听的 autoDispose provider 应在 await 期间被回收',
+    );
+    adapter.holdResponses = false;
+    final err = await pending;
+    expect(err, t.common.operationFailedAgainLater);
+  });
 }
