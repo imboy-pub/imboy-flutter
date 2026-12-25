@@ -531,6 +531,7 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
         recoveryOrigin: AttachmentRecoveryOrigin(
           AttachmentRecoverySurface.channelPublish,
           name: asset.title,
+          assetId: asset.id,
         ),
       );
       if (result == null) return null;
@@ -546,6 +547,7 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
         name: asset.title,
         width: asset.width,
         height: asset.height,
+        assetId: asset.id,
       );
       if (uploadedUri == null || uploadedUri.isEmpty) return null;
       payload['uri'] = uploadedUri;

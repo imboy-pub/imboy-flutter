@@ -11,6 +11,7 @@ import 'dart:math';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
+import 'package:photo_manager/photo_manager.dart' as photo_manager;
 import 'package:dio/dio.dart';
 import 'package:imboy/config/env.dart';
 import 'package:imboy/service/account_local_task_registry.dart';
@@ -46,6 +47,7 @@ part 'resumable_attachment_migration_material.dart';
 part 'resumable_attachment_outbox.dart';
 part 'resumable_browser_materials.dart';
 part 'resumable_business_recovery.dart';
+part 'resumable_business_source_restore.dart';
 
 Uint8List _hexDecode(String hex) => Uint8List.fromList(
   List<int>.generate(
@@ -79,6 +81,7 @@ class ResumableAttachmentUploader {
     this.directSessionFn,
     this.directPutFn,
     this.directSourcePutFn,
+    this.assetBytesLoader,
     this.legacyMigrationBarrier,
     this.legacyMigrationCommittedBarrier,
   }) : _repo = repo ?? AttachmentUploadTaskRepo(),
@@ -102,6 +105,7 @@ class ResumableAttachmentUploader {
   final DirectSessionFn? directSessionFn;
   final DirectFilePutFn? directPutFn;
   final DirectSourcePutFn? directSourcePutFn;
+  final AssetRecoveryBytesLoader? assetBytesLoader;
   final Future<void> Function(String replacementId)? legacyMigrationBarrier;
   final Future<void> Function(String replacementId)?
   legacyMigrationCommittedBarrier;

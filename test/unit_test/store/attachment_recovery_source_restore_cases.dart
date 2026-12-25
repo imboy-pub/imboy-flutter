@@ -276,3 +276,101 @@ void _registerSourceRestoreTests(
     expect(f.putBodies.single, bytes);
   });
 }
+
+void _registerDefaultChannelSourceRestoreTest(
+  AttachmentUploadTaskRepo Function() repository,
+  _MemKeyStore Function() keyStore,
+  _Fakes Function() fakes,
+) {
+  test('默认 photo_manager 加载器按 assetId 取原图与派生文件并回退匹配哈希', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final f = fakes();
+    final bytes = _testBytes();
+    final wrongOriginFile = File('${_uploadCache.path}/origin_wrong.jpg')
+      ..writeAsBytesSync(Uint8List(bytes.length - 10));
+    final derivedFile = File('${_uploadCache.path}/derived_match.jpg')
+      ..writeAsBytesSync(bytes);
+    final originRequested = <bool>[];
+    const channel = MethodChannel('com.fluttercandies/photo_manager');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'fetchEntityProperties') {
+            final args = call.arguments as Map<Object?, Object?>;
+            return {
+              'id': args['id'],
+              'width': 100,
+              'height': 100,
+              'duration': 0,
+              'type': 1,
+            };
+          }
+          if (call.method == 'getFullFile') {
+            final args = call.arguments as Map<Object?, Object?>;
+            final isOrigin = args['isOrigin'] == true;
+            originRequested.add(isOrigin);
+            return isOrigin ? wrongOriginFile.path : derivedFile.path;
+          }
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    final up = ResumableAttachmentUploader(
+      repo: repo,
+      keyStore: keys,
+      encrypt: false,
+      sessionGuard: (_) => true,
+      cacheDirectory: _uploadCache,
+      cacheWriter: (write, _) => write(),
+    );
+    const taskId = 'restore-default-channel';
+    await up.upload(
+      idempotencyKey: taskId,
+      userId: _uidA,
+      bytes: bytes,
+      fileName: 'IMG_6033.PNG',
+      mime: 'image/png',
+      bindingHashHex: '',
+      scope: 'channel',
+      scopeRef: '77',
+      recoveryOrigin: const AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.channelPublish,
+        name: 'IMG_6033.PNG',
+        assetId: 'PH-DEFAULT-001',
+      ).encode(),
+      prepareOnly: true,
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+    final seeded = (await repo.find(taskId))!;
+    await File(seeded.uploadPath!).delete();
+    f.presignCalls.clear();
+    f.putBodies.clear();
+
+    final recovered =
+        await ResumableAttachmentUploader(
+          repo: repo,
+          keyStore: keys,
+          encrypt: false,
+          sessionGuard: (_) => true,
+          cacheDirectory: _uploadCache,
+          cacheWriter: (write, _) => write(),
+        ).recoverBusinessAttachment(
+          taskId: taskId,
+          userId: _uidA,
+          surface: AttachmentRecoverySurface.channelPublish,
+          scopeRef: '77',
+          presignFn: f.presign,
+          putFn: f.put,
+          confirmFn: f.confirm,
+        );
+
+    expect(recovered.previewBytes, bytes);
+    expect(originRequested, [true, false]);
+    expect(f.putBodies.single, bytes);
+  });
+}

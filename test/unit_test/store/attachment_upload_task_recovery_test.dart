@@ -1026,6 +1026,7 @@ void main() {
   _registerProfileMediaRecoveryTests(() => repo, () => f);
   _registerRecoveryInventoryTests(() => repo, () => keys, () => f);
   _registerSourceRestoreTests(() => repo, () => keys, () => f);
+  _registerDefaultChannelSourceRestoreTest(() => repo, () => keys, () => f);
   _registerLegacyReselectTests(() => db, () => repo, () => keys, () => f);
 
   test('并发任务插入和无任务发送栅栏只能有一方成功', () async {

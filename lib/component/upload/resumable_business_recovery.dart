@@ -599,6 +599,9 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     _requireSession(task.userId);
     if (matches(cached)) return cached;
     if (confirmed) return null;
+    final restored = await _restoreFromPersistedSource(task);
+    _requireSession(task.userId);
+    if (restored != null) return restored;
     if (pickSource == null) {
       // 暂存缺失且无法重新选取（如视频对）：明确告知需要重新发起上传。
       throw BusinessRecoverySourceError.cacheLost;
