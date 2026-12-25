@@ -9,16 +9,14 @@ void _registerSourceRestoreTests(
 
   ResumableAttachmentUploader uploaderFor(
     AttachmentUploadTaskRepo repo,
-    _MemKeyStore keys, {
-    AssetRecoveryBytesLoader? assetBytesLoader,
-  }) => ResumableAttachmentUploader(
+    _MemKeyStore keys,
+  ) => ResumableAttachmentUploader(
     repo: repo,
     keyStore: keys,
     encrypt: false,
     sessionGuard: (_) => true,
     cacheDirectory: _uploadCache,
     cacheWriter: (write, _) => write(),
-    assetBytesLoader: assetBytesLoader,
   );
 
   Future<AttachmentUploadTask> seedTask(
@@ -76,28 +74,24 @@ void _registerSourceRestoreTests(
     await File(seeded.uploadPath!).delete();
 
     var pickCalls = 0;
-    final recovered =
-        await uploaderFor(
-          repo,
-          keys,
-          assetBytesLoader: (assetId, {required origin}) async {
-            loaderCalls++;
-            loadedAssetId = assetId;
-            return bytes;
-          },
-        ).recoverBusinessAttachment(
-          taskId: taskId,
-          userId: _uidA,
-          surface: AttachmentRecoverySurface.channelPublish,
-          scopeRef: scopeRef,
-          pickSource: () async {
-            pickCalls++;
-            return null;
-          },
-          presignFn: f.presign,
-          putFn: f.put,
-          confirmFn: f.confirm,
-        );
+    final recovered = await up.recoverBusinessAttachment(
+      taskId: taskId,
+      userId: _uidA,
+      surface: AttachmentRecoverySurface.channelPublish,
+      scopeRef: scopeRef,
+      assetBytesLoader: (assetId, {required origin}) async {
+        loaderCalls++;
+        loadedAssetId = assetId;
+        return bytes;
+      },
+      pickSource: () async {
+        pickCalls++;
+        return null;
+      },
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
 
     expect(recovered.task.id, taskId);
     expect(recovered.previewBytes, bytes);
@@ -114,14 +108,7 @@ void _registerSourceRestoreTests(
     final f = fakes();
     final bytes = _testBytes();
     var loaderCalls = 0;
-    final up = uploaderFor(
-      repo,
-      keys,
-      assetBytesLoader: (assetId, {required origin}) async {
-        loaderCalls++;
-        return bytes;
-      },
-    );
+    final up = uploaderFor(repo, keys);
     const taskId = 'restore-cache-hit';
     await seedTask(
       up,
@@ -139,6 +126,10 @@ void _registerSourceRestoreTests(
       userId: _uidA,
       surface: AttachmentRecoverySurface.channelPublish,
       scopeRef: scopeRef,
+      assetBytesLoader: (assetId, {required origin}) async {
+        loaderCalls++;
+        return bytes;
+      },
       presignFn: f.presign,
       putFn: f.put,
       confirmFn: f.confirm,
@@ -153,12 +144,7 @@ void _registerSourceRestoreTests(
     final keys = keyStore();
     final f = fakes();
     final bytes = _testBytes();
-    final up = uploaderFor(
-      repo,
-      keys,
-      assetBytesLoader: (assetId, {required origin}) async =>
-          Uint8List(bytes.length),
-    );
+    final up = uploaderFor(repo, keys);
     const taskId = 'restore-mismatch-ignored';
     await seedTask(
       up,
@@ -179,6 +165,8 @@ void _registerSourceRestoreTests(
         userId: _uidA,
         surface: AttachmentRecoverySurface.channelPublish,
         scopeRef: scopeRef,
+        assetBytesLoader: (assetId, {required origin}) async =>
+            Uint8List(bytes.length),
         pickSource: () async => null,
         presignFn: f.presign,
         putFn: f.put,
@@ -196,12 +184,7 @@ void _registerSourceRestoreTests(
     final keys = keyStore();
     final f = fakes();
     final bytes = _testBytes();
-    final up = uploaderFor(
-      repo,
-      keys,
-      assetBytesLoader: (assetId, {required origin}) async =>
-          throw StateError('PHPhotosErrorAccessRestricted'),
-    );
+    final up = uploaderFor(repo, keys);
     const taskId = 'restore-loader-error';
     await seedTask(
       up,
@@ -221,6 +204,8 @@ void _registerSourceRestoreTests(
       userId: _uidA,
       surface: AttachmentRecoverySurface.channelPublish,
       scopeRef: scopeRef,
+      assetBytesLoader: (assetId, {required origin}) async =>
+          throw StateError('PHPhotosErrorAccessRestricted'),
       pickSource: () async => bytes,
       presignFn: f.presign,
       putFn: f.put,
@@ -262,7 +247,7 @@ void _registerSourceRestoreTests(
     f.presignCalls.clear();
     f.putBodies.clear();
 
-    final recovered = await uploaderFor(repo, keys).recoverBusinessAttachment(
+    final recovered = await up.recoverBusinessAttachment(
       taskId: taskId,
       userId: _uidA,
       surface: AttachmentRecoverySurface.channelPublish,
@@ -351,23 +336,15 @@ void _registerDefaultChannelSourceRestoreTest(
     f.presignCalls.clear();
     f.putBodies.clear();
 
-    final recovered =
-        await ResumableAttachmentUploader(
-          repo: repo,
-          keyStore: keys,
-          encrypt: false,
-          sessionGuard: (_) => true,
-          cacheDirectory: _uploadCache,
-          cacheWriter: (write, _) => write(),
-        ).recoverBusinessAttachment(
-          taskId: taskId,
-          userId: _uidA,
-          surface: AttachmentRecoverySurface.channelPublish,
-          scopeRef: '77',
-          presignFn: f.presign,
-          putFn: f.put,
-          confirmFn: f.confirm,
-        );
+    final recovered = await up.recoverBusinessAttachment(
+      taskId: taskId,
+      userId: _uidA,
+      surface: AttachmentRecoverySurface.channelPublish,
+      scopeRef: '77',
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
 
     expect(recovered.previewBytes, bytes);
     expect(originRequested, [true, false]);

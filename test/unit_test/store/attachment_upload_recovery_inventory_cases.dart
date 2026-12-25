@@ -968,6 +968,8 @@ void _registerRecoveryInventoryTests(
     );
     expect(queried, isEmpty);
   });
+  _registerSourceRestoreTests(repository, keyStore, fakes);
+  _registerDefaultChannelSourceRestoreTest(repository, keyStore, fakes);
 }
 
 class _RecoveryRereadRepo extends AttachmentUploadTaskRepo {
