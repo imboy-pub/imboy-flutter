@@ -344,15 +344,25 @@ class TalkRecordListState {
 
 /// 列表 Notifier（服务注入；入口绑定/筛选/搜索/翻页统一走 [_fetch]）。
 class TalkRecordListNotifier extends Notifier<TalkRecordListState> {
+  /// 服务端音频装配异步推进：存在 assembling 记录时后台静默刷新，
+  /// 避免上传完成后列表停在「音频合成中」直到手动刷新（GAP-13④）。
+  static const assemblingRefreshInterval = Duration(seconds: 2);
+  static const assemblingRefreshMaxAttempts = 30;
+
+  Timer? _assemblingRefreshTimer;
+  int _assemblingRefreshAttempts = 0;
+
   @override
   TalkRecordListState build() {
     void changed() {
+      _cancelAssemblingRefresh();
       _requestEpoch++;
       state = const TalkRecordListState();
     }
 
     final remove = ref.read(talkRecordAuthSubscribeProvider)(changed);
     ref.onDispose(() {
+      _cancelAssemblingRefresh();
       _requestEpoch++;
       remove();
     });
@@ -361,28 +371,71 @@ class TalkRecordListNotifier extends Notifier<TalkRecordListState> {
 
   int _requestEpoch = 0;
 
+  bool get _hasAssemblingRecords => state.records.any(
+    (record) => record.mediaStatus == TalkRecordMediaStatus.assembling,
+  );
+
+  void _cancelAssemblingRefresh() {
+    _assemblingRefreshTimer?.cancel();
+    _assemblingRefreshTimer = null;
+    _assemblingRefreshAttempts = 0;
+  }
+
+  void _scheduleAssemblingRefresh() {
+    _assemblingRefreshTimer?.cancel();
+    _assemblingRefreshTimer = null;
+    if (!ref.mounted || !_hasAssemblingRecords) {
+      _assemblingRefreshAttempts = 0;
+      return;
+    }
+    if (_assemblingRefreshAttempts >= assemblingRefreshMaxAttempts) {
+      return;
+    }
+    _assemblingRefreshTimer = Timer(assemblingRefreshInterval, () async {
+      _assemblingRefreshTimer = null;
+      if (!ref.mounted || !_hasAssemblingRecords) {
+        _assemblingRefreshAttempts = 0;
+        return;
+      }
+      _assemblingRefreshAttempts++;
+      await _fetch(background: true);
+      if (!ref.mounted) {
+        return;
+      }
+      if (_hasAssemblingRecords) {
+        _scheduleAssemblingRefresh();
+      } else {
+        _assemblingRefreshAttempts = 0;
+      }
+    });
+  }
+
   /// 页面进入时绑定入口上下文（上下文变化才重置并重载）。
   Future<void> bind(TalkRecordEntryContext context) async {
     if (state.context == context && state.phase != TalkRecordListPhase.idle) {
       return;
     }
+    _cancelAssemblingRefresh();
     state = TalkRecordListState(context: context);
     await reload(refreshing: false);
   }
 
   Future<void> setFilter(TalkRecordListFilter filter) async {
     if (state.filter == filter) return;
+    _cancelAssemblingRefresh();
     state = state.copyWith(filter: filter);
     await reload(refreshing: false);
   }
 
   Future<void> setQuery(String query) async {
     if (state.query == query.trim()) return;
+    _cancelAssemblingRefresh();
     state = state.copyWith(query: query.trim());
     await reload(refreshing: false);
   }
 
   Future<void> reload({bool refreshing = true}) async {
+    _cancelAssemblingRefresh();
     state = state.copyWith(
       phase: refreshing
           ? TalkRecordListPhase.refreshing
@@ -397,7 +450,7 @@ class TalkRecordListNotifier extends Notifier<TalkRecordListState> {
     await _fetch(cursor: state.nextCursor);
   }
 
-  Future<void> _fetch({String cursor = ''}) async {
+  Future<void> _fetch({String cursor = '', bool background = false}) async {
     final epoch = ++_requestEpoch;
     try {
       final page = await ref
@@ -423,9 +476,15 @@ class TalkRecordListNotifier extends Notifier<TalkRecordListState> {
         hasMore: page.hasMore,
         phase: TalkRecordListPhase.ready,
       );
+      if (!background && cursor.isEmpty) {
+        _assemblingRefreshAttempts = 0;
+        _scheduleAssemblingRefresh();
+      }
     } on Object {
       if (!ref.mounted || epoch != _requestEpoch) return;
-      // 失败如实进入 failed 态（保留既有 records 供刷新场景展示）。
+      // 后台刷新失败保留已加载列表，由下个周期重试；显式加载失败如实进入
+      // failed 态（保留既有 records 供刷新场景展示）。
+      if (background) return;
       state = state.copyWith(phase: TalkRecordListPhase.failed);
     }
   }
