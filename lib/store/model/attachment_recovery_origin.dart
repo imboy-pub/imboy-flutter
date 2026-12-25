@@ -60,6 +60,8 @@ class AttachmentRecoveryOrigin {
   /// 文件选择器或录音等本地文件来源的原始路径，用于缓存丢失后直接读取原文件。
   final String? sourcePath;
 
+  /// 视频对（缩略图 + 压缩视频）是派生文件，无法由原相册资产或原路径复现，
+  /// 因此不继承 [assetId] / [sourcePath]，避免恢复时误读整段原视频字节。
   AttachmentRecoveryOrigin forVideo(String pair, int w, int h, int duration) =>
       AttachmentRecoveryOrigin(
         surface,
@@ -68,8 +70,6 @@ class AttachmentRecoveryOrigin {
         height: h,
         durationMs: duration,
         videoPair: pair,
-        assetId: assetId,
-        sourcePath: sourcePath,
       );
 
   String encode() => jsonEncode({

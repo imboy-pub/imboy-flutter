@@ -531,7 +531,6 @@ class _ChannelPublishBarState extends ConsumerState<ChannelPublishBar> {
         recoveryOrigin: AttachmentRecoveryOrigin(
           AttachmentRecoverySurface.channelPublish,
           name: asset.title,
-          assetId: asset.id,
         ),
       );
       if (result == null) return null;

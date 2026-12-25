@@ -260,6 +260,69 @@ void _registerSourceRestoreTests(
     expect(recovered.previewBytes, bytes);
     expect(f.putBodies.single, bytes);
   });
+
+  test('视频对派生任务不按原资产标识复现，避免误读整段视频', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final f = fakes();
+    final bytes = _testBytes();
+    final up = uploaderFor(repo, keys);
+    const pairOrigin = AttachmentRecoveryOrigin(
+      AttachmentRecoverySurface.channelPublish,
+      name: 'clip.mp4',
+      assetId: 'PH-VIDEO-001',
+      videoPair: 'pair-1',
+    );
+    final channelCalls = <String>[];
+    const channel = MethodChannel('com.fluttercandies/photo_manager');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          channelCalls.add(call.method);
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    await seedTask(
+      up,
+      f,
+      id: 'restore-video-pair-video',
+      origin: pairOrigin,
+      bytes: bytes,
+      fileName: 'clip.mp4',
+      mime: 'video/mp4',
+    );
+    await seedTask(
+      up,
+      f,
+      id: 'restore-video-pair-thumb',
+      origin: pairOrigin,
+      bytes: bytes,
+      fileName: 'thumb.jpg',
+      mime: 'image/jpeg',
+    );
+    for (final id in ['restore-video-pair-video', 'restore-video-pair-thumb']) {
+      final seeded = (await repo.find(id))!;
+      await File(seeded.uploadPath!).delete();
+    }
+
+    await expectLater(
+      up.recoverBusinessAttachment(
+        taskId: 'restore-video-pair-video',
+        userId: _uidA,
+        surface: AttachmentRecoverySurface.channelPublish,
+        scopeRef: scopeRef,
+        presignFn: f.presign,
+        putFn: f.put,
+        confirmFn: f.confirm,
+      ),
+      throwsA(BusinessRecoverySourceError.cacheLost),
+    );
+    expect(channelCalls, isEmpty);
+    expect(f.putBodies, isEmpty);
+  });
 }
 
 void _registerDefaultChannelSourceRestoreTest(

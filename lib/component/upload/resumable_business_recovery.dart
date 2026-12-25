@@ -628,7 +628,8 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
     AssetRecoveryBytesLoader? assetBytesLoader,
   ) async {
     final origin = AttachmentRecoveryOrigin.decode(task.recoveryOrigin);
-    if (origin == null) return null;
+    // 视频对的缩略图与压缩视频均为派生文件，不能按原资产标识复现。
+    if (origin == null || origin.videoPair != null) return null;
     bool matches(Uint8List? candidate) =>
         candidate != null &&
         candidate.length == task.plainSize &&

@@ -45,5 +45,22 @@ void main() {
       expect(encoded, isNot(contains('asset_id')));
       expect(encoded, isNot(contains('source_path')));
     });
+
+    test('视频对派生任务不继承原资产标识与原路径', () {
+      const origin = AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.channelPublish,
+        name: 'IMG_6033.MOV',
+        assetId: 'PH-VIDEO-001',
+        sourcePath: '/var/mobile/Media/DCIM/IMG_6033.MOV',
+      );
+
+      final pair = origin.forVideo('pair-1', 640, 480, 5000);
+
+      expect(pair.assetId, isNull);
+      expect(pair.sourcePath, isNull);
+      expect(pair.videoPair, 'pair-1');
+      expect(pair.encode(), isNot(contains('asset_id')));
+      expect(pair.encode(), isNot(contains('source_path')));
+    });
   });
 }
