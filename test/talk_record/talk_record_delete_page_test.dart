@@ -73,6 +73,25 @@ void main() {
       expect(find.text('记录已删除'), findsOneWidget);
       expect(harness.entry.record.isDeleted, isTrue);
     });
+
+    testWidgets('缺少服务端 ETag 时不发送伪造 If-Match：如实进入失败态且记录未删除', (tester) async {
+      final harness = T21Harness();
+      harness.entry.recordEtag = '';
+      await pumpDeletePage(tester, harness);
+      await tester.tap(find.byKey(const ValueKey('talk_record_delete_submit')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('talk_record_delete_confirm_action')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('talk_record_delete_failed_banner')),
+        findsOneWidget,
+      );
+      expect(find.text('记录已删除'), findsNothing);
+      expect(harness.entry.record.isDeleted, isFalse);
+    });
   });
 
   group('清理五态矩阵（§10.4；受治理保护≠异常文案）', () {

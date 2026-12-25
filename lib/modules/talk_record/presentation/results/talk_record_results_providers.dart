@@ -397,11 +397,6 @@ class TalkRecordTransferCenterNotifier
   /// 提交移交（二次确认后调用；成功按 keepViewer 分支呈现）。
   Future<void> submit() async {
     if (!state.canSubmit) return;
-    final ifMatch = _recordEtag();
-    if (ifMatch.isEmpty) {
-      state = state.copyWith(submitPhase: TalkRecordTransferSubmitPhase.failed);
-      return;
-    }
     state = state.copyWith(
       submitPhase: TalkRecordTransferSubmitPhase.submitting,
     );
@@ -413,7 +408,7 @@ class TalkRecordTransferCenterNotifier
         state.recordId,
         targetUserId: state.selectedUserId,
         keepViewerForOriginalOwner: state.keepViewer,
-        ifMatch: ifMatch,
+        ifMatch: state.recordEtag,
         idempotencyKey: 'transfer-${state.recordId}-${state.selectedUserId}',
       );
       if (epoch != _epoch) return;
@@ -434,12 +429,6 @@ class TalkRecordTransferCenterNotifier
       if (epoch != _epoch) return;
       state = state.copyWith(submitPhase: TalkRecordTransferSubmitPhase.failed);
     }
-  }
-
-  String _recordEtag() {
-    // 服务端 GET /:id 返回的真实 ETag（RFC 引号形态）；不得以 revision
-    // 派生伪造令牌（后端 parse_if_match 只接受整数或引号整数）。
-    return state.recordEtag;
   }
 }
 
