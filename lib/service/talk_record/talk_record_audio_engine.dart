@@ -12,6 +12,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter_sound/flutter_sound.dart';
 
 import 'talk_record_recorder_config.dart';
@@ -71,8 +72,10 @@ class FlutterSoundTalkRecordEngine implements TalkRecordAudioEngine {
   FlutterSoundTalkRecordEngine({
     FlutterSoundRecorder? recorder,
     TalkRecordForeground? foreground,
+    AudioSession? audioSession,
   }) : _recorder = recorder ?? FlutterSoundRecorder(),
-       _foreground = foreground ?? TalkRecordForeground() {
+       _foreground = foreground ?? TalkRecordForeground(),
+       _audioSessionOverride = audioSession {
     _foreground.onLost = () {
       unawaited(_foregroundLost());
     };
@@ -80,6 +83,9 @@ class FlutterSoundTalkRecordEngine implements TalkRecordAudioEngine {
 
   final FlutterSoundRecorder _recorder;
   final TalkRecordForeground _foreground;
+  final AudioSession? _audioSessionOverride;
+  AudioSession? _audioSession;
+  bool _audioSessionConfigured = false;
   bool _foregroundFailed = false;
 
   Future<void> _foregroundLost() async {
@@ -104,6 +110,60 @@ class FlutterSoundTalkRecordEngine implements TalkRecordAudioEngine {
 
   static final Codec _codec = Codec.aacADTS;
   static const String _mime = 'audio/aac';
+
+  /// 与 voice_widget 录音一致的音乐/语音会话与 Android 焦点配置。
+  /// flutter_sound 自身不申请系统音频焦点；只有经 AudioSession.setActive(true)
+  /// 持有焦点，OS 焦点抢占才会经 audio_session 回调派发 interruptionEventStream。
+  static final AudioSessionConfiguration _recordingSessionConfig =
+      AudioSessionConfiguration(
+        avAudioSessionCategory: AVAudioSessionCategory.playAndRecord,
+        avAudioSessionCategoryOptions:
+            AVAudioSessionCategoryOptions.allowBluetooth |
+            AVAudioSessionCategoryOptions.defaultToSpeaker,
+        avAudioSessionMode: AVAudioSessionMode.spokenAudio,
+        avAudioSessionRouteSharingPolicy:
+            AVAudioSessionRouteSharingPolicy.defaultPolicy,
+        avAudioSessionSetActiveOptions: AVAudioSessionSetActiveOptions.none,
+        androidAudioAttributes: AndroidAudioAttributes(
+          contentType: AndroidAudioContentType.speech,
+          flags: AndroidAudioFlags.none,
+          usage: AndroidAudioUsage.voiceCommunication,
+        ),
+        androidAudioFocusGainType: AndroidAudioFocusGainType.gain,
+        androidWillPauseWhenDucked: true,
+      );
+
+  Future<AudioSession> _getAudioSession() async =>
+      _audioSession ??
+      _audioSessionOverride ??
+      (_audioSession = await AudioSession.instance);
+
+  Future<void> _ensureAudioFocus() async {
+    final session = await _getAudioSession();
+    if (!_audioSessionConfigured) {
+      await session.configure(_recordingSessionConfig);
+      _audioSessionConfigured = true;
+    }
+    final granted = await session.setActive(
+      true,
+      androidAudioFocusGainType: AndroidAudioFocusGainType.gain,
+      androidAudioAttributes: _recordingSessionConfig.androidAudioAttributes,
+      androidWillPauseWhenDucked: true,
+      fallbackConfiguration: _recordingSessionConfig,
+    );
+    if (!granted) {
+      throw StateError('音频焦点申请被拒绝');
+    }
+  }
+
+  Future<void> _releaseAudioFocusQuietly() async {
+    try {
+      final session = await _getAudioSession();
+      await session.setActive(false);
+    } catch (_) {
+      // 焦点释放尽力而为：不得掩盖麦克风 close / 前台停止结果或租约状态。
+    }
+  }
 
   /// 引擎产物的 MIME（service 层封段时带进加密元数据）。
   static String get segmentMime => _mime;
@@ -145,6 +205,8 @@ class FlutterSoundTalkRecordEngine implements TalkRecordAudioEngine {
       await _foreground.start();
       await _foreground.update(paused: false);
       if (_foregroundFailed) throw StateError('录音前台服务已中断');
+      await _ensureAudioFocus();
+      if (_foregroundFailed) throw StateError('录音前台服务已中断');
       await _recorder.startRecorder(
         toFile: targetFilePath,
         codec: _codec,
@@ -170,6 +232,7 @@ class FlutterSoundTalkRecordEngine implements TalkRecordAudioEngine {
         _opened = false;
       }
       await _foreground.stop();
+      await _releaseAudioFocusQuietly();
       throw TalkRecordEngineException('startRecorder 失败: $e', cause: e);
     }
   }
@@ -189,6 +252,7 @@ class FlutterSoundTalkRecordEngine implements TalkRecordAudioEngine {
     try {
       if (_foregroundFailed) throw StateError('录音前台服务已中断');
       await _foreground.update(paused: false);
+      await _ensureAudioFocus();
       await _recorder.resumeRecorder();
       // Android 怪癖兜底：pause→resume 后部分机型 onProgress 上报停摆
       // （读秒冻结），重设上报周期重启计时器（幂等；open 时同款先例）。
@@ -233,6 +297,7 @@ class FlutterSoundTalkRecordEngine implements TalkRecordAudioEngine {
         _opened = false;
       }
       await _foreground.stop();
+      await _releaseAudioFocusQuietly();
       await _dispositions.close();
     }
   }
