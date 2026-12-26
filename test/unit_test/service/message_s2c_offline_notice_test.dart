@@ -1,7 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:imboy/component/ui/app_loading.dart';
 import 'package:imboy/config/const.dart';
 import 'package:imboy/config/init.dart' as init;
 import 'package:imboy/page/contact/contact/contact_provider.dart';
@@ -10,8 +8,8 @@ import 'package:imboy/page/conversation/conversation_provider.dart';
 import 'package:imboy/service/ack_manager.dart';
 import 'package:imboy/service/events/events.dart';
 import 'package:imboy/service/message.dart';
-import 'package:imboy/service/message_s2c.dart';
 import 'package:imboy/service/message_retry.dart';
+import 'package:imboy/service/message_s2c.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
 import 'package:imboy/store/model/contact_model.dart';
@@ -42,6 +40,9 @@ void main() {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     originalDeviceId = init.deviceId;
+  });
+
+  setUpAll(() {
     init.deviceId = 'd5-offline-notice-device';
   });
 
@@ -77,11 +78,15 @@ void main() {
     container.dispose();
     SqliteService.setDbForTest(null);
     await database.close();
+  });
+
+  tearDownAll(() {
     init.deviceId = originalDeviceId;
   });
 
   Future<List<String>> collectAcks(Future<void> Function() action) async {
     final sent = <String>[];
+    AckManager.to;
     final subscription = AppEventBus.on<WebSocketMessageSendRequestEvent>()
         .listen((event) => sent.add(event.message));
     AppEventBus.fire(const WebSocketStatusChangedEvent(status: 'connected'));
@@ -95,117 +100,93 @@ void main() {
     }
   }
 
-  testWidgets(
-    'offline apply_friend_confirm without nested to/from maps ACKs and saves contact',
-    (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(builder: AppLoading.init(), home: const Scaffold()),
-      );
-      await tester.runAsync(() async {
-        await database.insert('new_friend', {
-          'uid': 100,
-          'from_id': 200,
-          'to_id': 100,
-          'nickname': 'Applicant',
-          'avatar': '',
-          'msg': 'hello',
-          'status': '0',
-          'payload': '{}',
-          'updated_at': 1700000000000,
-          'created_at': 1700000000000,
-        });
-      });
-      final id = 's2cnotice:${'A' * 64}';
-      final frame = <String, dynamic>{
-        'id': id,
-        'type': 'S2C',
-        'action': 'apply_friend_confirm',
-        'from': '200',
-        'to': '100',
-        'payload': {'is_from': 1, 'source': ''},
-      };
-      final acks = await tester.runAsync(
-        () => collectAcks(
-          () => MessageS2CService.switchS2C(frame, propagateErrors: true),
-        ),
-      );
-      expect(acks, ['CLIENT_ACK,S2C,$id,d5-offline-notice-device']);
-      final contacts = await tester.runAsync(
-        () => database.query('contact', where: 'peer_id = ?', whereArgs: [200]),
-      );
-      expect(contacts, hasLength(1));
-      expect(contacts!.single['is_friend'], 1);
-      expect(contacts.single['nickname'], '');
-      expect(contacts.single['account'], '');
-      final rows = await tester.runAsync(
-        () => database.query(
-          'new_friend',
-          where: 'from_id = ? AND to_id = ?',
-          whereArgs: [200, 100],
-        ),
-      );
-      expect(rows!.single['status'], '1');
-      // 重复投递命中帧去重但仍 ACK，且不重复落库。
-      final replay = await tester.runAsync(
-        () => collectAcks(
-          () => MessageS2CService.switchS2C(frame, propagateErrors: true),
-        ),
-      );
-      expect(replay, ['CLIENT_ACK,S2C,$id,d5-offline-notice-device']);
-      final contactsAfter = await tester.runAsync(
-        () => database.query('contact', where: 'peer_id = ?', whereArgs: [200]),
-      );
-      expect(contactsAfter, hasLength(1));
-    },
-  );
-
-  testWidgets(
-    'offline apply_friend without nested from map ACKs and stores friend request',
-    (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(builder: AppLoading.init(), home: const Scaffold()),
-      );
-      final id = 's2cnotice:${'B' * 64}';
-      final frame = <String, dynamic>{
-        'id': id,
-        'type': 'S2C',
-        'action': 'apply_friend',
-        'from': '200',
-        'to': '100',
-        'payload': {'msg': 'hello from minimal payload'},
-      };
-      final acks = await tester.runAsync(
-        () => collectAcks(
-          () => MessageS2CService.switchS2C(frame, propagateErrors: true),
-        ),
-      );
-      expect(acks, ['CLIENT_ACK,S2C,$id,d5-offline-notice-device']);
-      final rows = await tester.runAsync(
-        () => database.query(
-          'new_friend',
-          where: 'uid = ? AND from_id = ? AND to_id = ?',
-          whereArgs: [100, 200, 100],
-        ),
-      );
-      expect(rows, hasLength(1));
-      expect(rows!.single['nickname'], '');
-      expect(rows.single['avatar'], '');
-      expect(rows.single['msg'], 'hello from minimal payload');
-      expect(rows.single['status'], '0');
-    },
-  );
-
-  testWidgets('offline batch replay acknowledges both minimal friend notices', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(builder: AppLoading.init(), home: const Scaffold()),
+  test('offline apply_friend_confirm without nested to/from maps ACKs and saves contact', () async {
+    await database.insert('new_friend', {
+      'uid': 100,
+      'from_id': 100,
+      'to_id': 200,
+      'nickname': 'Applicant',
+      'avatar': '',
+      'msg': 'hello',
+      'status': '0',
+      'payload': '{}',
+      'updated_at': 1700000000000,
+      'created_at': 1700000000000,
+    });
+    final id = 's2cnotice:${'A' * 64}';
+    final frame = <String, dynamic>{
+      'id': id,
+      'type': 'S2C',
+      'action': 'apply_friend_confirm',
+      'from': '200',
+      'to': '100',
+      'payload': {'is_from': 1, 'source': ''},
+    };
+    final acks = await collectAcks(
+      () => MessageS2CService.switchS2C(frame, propagateErrors: true),
     );
-    final applyId = 's2cnotice:${'C' * 64}';
-    final confirmId = 's2cnotice:${'D' * 64}';
-    final acknowledged = await tester.runAsync(() {
+    expect(acks, ['CLIENT_ACK,S2C,$id,d5-offline-notice-device']);
+    final contacts = await database.query(
+      'contact',
+      where: 'peer_id = ?',
+      whereArgs: [200],
+    );
+    expect(contacts, hasLength(1));
+    expect(contacts.single['is_friend'], 1);
+    expect(contacts.single['nickname'], '');
+    expect(contacts.single['account'], '');
+    final rows = await database.query(
+      'new_friend',
+      where: 'from_id = ? AND to_id = ?',
+      whereArgs: [100, 200],
+    );
+    expect(rows.single['status'], '1');
+    // 重复投递命中帧去重但仍 ACK，且不重复落库。
+    final replay = await collectAcks(
+      () => MessageS2CService.switchS2C(frame, propagateErrors: true),
+    );
+    expect(replay, ['CLIENT_ACK,S2C,$id,d5-offline-notice-device']);
+    final contactsAfter = await database.query(
+      'contact',
+      where: 'peer_id = ?',
+      whereArgs: [200],
+    );
+    expect(contactsAfter, hasLength(1));
+  });
+
+  test('offline apply_friend without nested from map ACKs and stores friend request', () async {
+    final id = 's2cnotice:${'B' * 64}';
+    final frame = <String, dynamic>{
+      'id': id,
+      'type': 'S2C',
+      'action': 'apply_friend',
+      'from': '200',
+      'to': '100',
+      'payload': {'msg': 'hello from minimal payload'},
+    };
+    final acks = await collectAcks(
+      () => MessageS2CService.switchS2C(frame, propagateErrors: true),
+    );
+    expect(acks, ['CLIENT_ACK,S2C,$id,d5-offline-notice-device']);
+    final rows = await database.query(
+      'new_friend',
+      where: 'uid = ? AND from_id = ? AND to_id = ?',
+      whereArgs: [100, 200, 100],
+    );
+    expect(rows, hasLength(1));
+    expect(rows.single['nickname'], '');
+    expect(rows.single['avatar'], '');
+    expect(rows.single['msg'], 'hello from minimal payload');
+    expect(rows.single['status'], '0');
+  });
+
+  test(
+    'offline batch replay acknowledges both minimal friend notices',
+    () async {
+      final applyId = 's2cnotice:${'C' * 64}';
+      final confirmId = 's2cnotice:${'D' * 64}';
       final repo = MessageRepo(tableName: MessageRepo.getTableName('C2C'));
-      return repo.batchInsertOfflineMessages(
+      final acknowledged = await repo.batchInsertOfflineMessages(
         [
           {
             'id': applyId,
@@ -229,15 +210,11 @@ void main() {
         onS2CMessage: (event) =>
             MessageS2CService.switchS2C(event, propagateErrors: true),
       );
-    });
-    expect(acknowledged, [applyId, confirmId]);
-    final rows = await tester.runAsync(
-      () => database.query('new_friend', where: 'uid = 100'),
-    );
-    expect(rows, hasLength(1));
-    final contacts = await tester.runAsync(
-      () => database.query('contact', where: 'peer_id = 200'),
-    );
-    expect(contacts, hasLength(1));
-  });
+      expect(acknowledged, [applyId, confirmId]);
+      final rows = await database.query('new_friend', where: 'uid = 100');
+      expect(rows, hasLength(1));
+      final contacts = await database.query('contact', where: 'peer_id = 200');
+      expect(contacts, hasLength(1));
+    },
+  );
 }
