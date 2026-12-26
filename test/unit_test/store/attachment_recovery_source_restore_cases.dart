@@ -330,6 +330,13 @@ void _registerDefaultChannelSourceRestoreTest(
   _MemKeyStore Function() keyStore,
   _Fakes Function() fakes,
 ) {
+  // photo_manager 3.12 的 _platformMatched 仅含 iOS/macOS/Android/Ohos：
+  // Linux/Windows 上 getFile() 被 assert 短路（defaultAssetRecoveryBytes 的
+  // on Object 吞为 null）。平台合同：不支持平台的恢复链路明确报 cacheLost
+  // 要求重新发起上传；支持平台才验证取原图→派生回退的完整链路。
+  // 两个分支都是真实断言（execution 合同 zero-skip，不做平台 skip）。
+  final bool photoManagerPlatformSupported =
+      Platform.isIOS || Platform.isMacOS || Platform.isAndroid;
   test('默认 photo_manager 加载器按 assetId 取原图与派生文件并回退匹配哈希', () async {
     final repo = repository();
     final keys = keyStore();
@@ -398,6 +405,24 @@ void _registerDefaultChannelSourceRestoreTest(
     await File(seeded.uploadPath!).delete();
     f.presignCalls.clear();
     f.putBodies.clear();
+
+    if (!photoManagerPlatformSupported) {
+      // photo_manager 短路平台的合同行为：恢复链路明确报 cacheLost
+      // （要求重新发起上传），不得静默错误恢复。
+      await expectLater(
+        up.recoverBusinessAttachment(
+          taskId: taskId,
+          userId: _uidA,
+          surface: AttachmentRecoverySurface.channelPublish,
+          scopeRef: '77',
+          presignFn: f.presign,
+          putFn: f.put,
+          confirmFn: f.confirm,
+        ),
+        throwsA(BusinessRecoverySourceError.cacheLost),
+      );
+      return;
+    }
 
     final recovered = await up.recoverBusinessAttachment(
       taskId: taskId,
