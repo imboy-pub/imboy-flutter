@@ -331,100 +331,111 @@ void _registerDefaultChannelSourceRestoreTest(
   _Fakes Function() fakes,
 ) {
   // photo_manager 3.12 的 _platformMatched 仅含 iOS/macOS/Android/Ohos：
-  // Linux/Windows 上 getFile() 在 defaultAssetRecoveryBytes 里被 assert
-  // 短路并吞为 null，默认加载器行为物理不可验证；产品也不支持这些平台。
-  // 该行为由 darwin/mobile 腿（macos sqlite-ffi）全量验证，桌面不适用腿按
-  // 平台前提跳过，不属于掩盖业务回归。
-  const photoManagerDesktopUnsupported =
-      'photo_manager 不支持 Linux/Windows，'
-      '默认加载器行为在 darwin/mobile 腿验证';
-  test(
-    '默认 photo_manager 加载器按 assetId 取原图与派生文件并回退匹配哈希',
-    skip: (Platform.isLinux || Platform.isWindows)
-        ? photoManagerDesktopUnsupported
-        : null,
-    () async {
-      final repo = repository();
-      final keys = keyStore();
-      final f = fakes();
-      final bytes = _testBytes();
-      final wrongOriginFile = File('${_uploadCache.path}/origin_wrong.jpg')
-        ..writeAsBytesSync(Uint8List(bytes.length - 10));
-      final derivedFile = File('${_uploadCache.path}/derived_match.jpg')
-        ..writeAsBytesSync(bytes);
-      final originRequested = <bool>[];
-      const channel = MethodChannel('com.fluttercandies/photo_manager');
+  // Linux/Windows 上 getFile() 被 assert 短路（defaultAssetRecoveryBytes 的
+  // on Object 吞为 null）。平台合同：不支持平台的恢复链路明确报 cacheLost
+  // 要求重新发起上传；支持平台才验证取原图→派生回退的完整链路。
+  // 两个分支都是真实断言（execution 合同 zero-skip，不做平台 skip）。
+  final bool photoManagerPlatformSupported =
+      Platform.isIOS || Platform.isMacOS || Platform.isAndroid;
+  test('默认 photo_manager 加载器按 assetId 取原图与派生文件并回退匹配哈希', () async {
+    final repo = repository();
+    final keys = keyStore();
+    final f = fakes();
+    final bytes = _testBytes();
+    final wrongOriginFile = File('${_uploadCache.path}/origin_wrong.jpg')
+      ..writeAsBytesSync(Uint8List(bytes.length - 10));
+    final derivedFile = File('${_uploadCache.path}/derived_match.jpg')
+      ..writeAsBytesSync(bytes);
+    final originRequested = <bool>[];
+    const channel = MethodChannel('com.fluttercandies/photo_manager');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'fetchEntityProperties') {
+            final args = call.arguments as Map<Object?, Object?>;
+            return {
+              'id': args['id'],
+              'width': 100,
+              'height': 100,
+              'duration': 0,
+              'type': 1,
+            };
+          }
+          if (call.method == 'getFullFile') {
+            final args = call.arguments as Map<Object?, Object?>;
+            final isOrigin = args['isOrigin'] == true;
+            originRequested.add(isOrigin);
+            return isOrigin ? wrongOriginFile.path : derivedFile.path;
+          }
+          return null;
+        });
+    addTearDown(() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            if (call.method == 'fetchEntityProperties') {
-              final args = call.arguments as Map<Object?, Object?>;
-              return {
-                'id': args['id'],
-                'width': 100,
-                'height': 100,
-                'duration': 0,
-                'type': 1,
-              };
-            }
-            if (call.method == 'getFullFile') {
-              final args = call.arguments as Map<Object?, Object?>;
-              final isOrigin = args['isOrigin'] == true;
-              originRequested.add(isOrigin);
-              return isOrigin ? wrongOriginFile.path : derivedFile.path;
-            }
-            return null;
-          });
-      addTearDown(() {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null);
-      });
+          .setMockMethodCallHandler(channel, null);
+    });
 
-      final up = ResumableAttachmentUploader(
-        repo: repo,
-        keyStore: keys,
-        encrypt: false,
-        sessionGuard: (_) => true,
-        cacheDirectory: _uploadCache,
-        cacheWriter: (write, _) => write(),
-      );
-      const taskId = 'restore-default-channel';
-      await up.upload(
-        idempotencyKey: taskId,
-        userId: _uidA,
-        bytes: bytes,
-        fileName: 'IMG_6033.PNG',
-        mime: 'image/png',
-        bindingHashHex: '',
-        scope: 'channel',
-        scopeRef: '77',
-        recoveryOrigin: const AttachmentRecoveryOrigin(
-          AttachmentRecoverySurface.channelPublish,
-          name: 'IMG_6033.PNG',
-          assetId: 'PH-DEFAULT-001',
-        ).encode(),
-        prepareOnly: true,
-        presignFn: f.presign,
-        putFn: f.put,
-        confirmFn: f.confirm,
-      );
-      final seeded = (await repo.find(taskId))!;
-      await File(seeded.uploadPath!).delete();
-      f.presignCalls.clear();
-      f.putBodies.clear();
+    final up = ResumableAttachmentUploader(
+      repo: repo,
+      keyStore: keys,
+      encrypt: false,
+      sessionGuard: (_) => true,
+      cacheDirectory: _uploadCache,
+      cacheWriter: (write, _) => write(),
+    );
+    const taskId = 'restore-default-channel';
+    await up.upload(
+      idempotencyKey: taskId,
+      userId: _uidA,
+      bytes: bytes,
+      fileName: 'IMG_6033.PNG',
+      mime: 'image/png',
+      bindingHashHex: '',
+      scope: 'channel',
+      scopeRef: '77',
+      recoveryOrigin: const AttachmentRecoveryOrigin(
+        AttachmentRecoverySurface.channelPublish,
+        name: 'IMG_6033.PNG',
+        assetId: 'PH-DEFAULT-001',
+      ).encode(),
+      prepareOnly: true,
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+    final seeded = (await repo.find(taskId))!;
+    await File(seeded.uploadPath!).delete();
+    f.presignCalls.clear();
+    f.putBodies.clear();
 
-      final recovered = await up.recoverBusinessAttachment(
-        taskId: taskId,
-        userId: _uidA,
-        surface: AttachmentRecoverySurface.channelPublish,
-        scopeRef: '77',
-        presignFn: f.presign,
-        putFn: f.put,
-        confirmFn: f.confirm,
+    if (!photoManagerPlatformSupported) {
+      // photo_manager 短路平台的合同行为：恢复链路明确报 cacheLost
+      // （要求重新发起上传），不得静默错误恢复。
+      await expectLater(
+        up.recoverBusinessAttachment(
+          taskId: taskId,
+          userId: _uidA,
+          surface: AttachmentRecoverySurface.channelPublish,
+          scopeRef: '77',
+          presignFn: f.presign,
+          putFn: f.put,
+          confirmFn: f.confirm,
+        ),
+        throwsA(BusinessRecoverySourceError.cacheLost),
       );
+      return;
+    }
 
-      expect(recovered.previewBytes, bytes);
-      expect(originRequested, [true, false]);
-      expect(f.putBodies.single, bytes);
-    },
-  );
+    final recovered = await up.recoverBusinessAttachment(
+      taskId: taskId,
+      userId: _uidA,
+      surface: AttachmentRecoverySurface.channelPublish,
+      scopeRef: '77',
+      presignFn: f.presign,
+      putFn: f.put,
+      confirmFn: f.confirm,
+    );
+
+    expect(recovered.previewBytes, bytes);
+    expect(originRequested, [true, false]);
+    expect(f.putBodies.single, bytes);
+  });
 }
