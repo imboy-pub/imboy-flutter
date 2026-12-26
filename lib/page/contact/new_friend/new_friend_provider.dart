@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:imboy/store/model/channel_decimal_id.dart';
+import 'package:imboy/store/model/model_parse_utils.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:imboy/component/ui/app_loading.dart';
@@ -82,13 +83,17 @@ class NewFriendNotifier extends Notifier<NewFriendState> {
     if (payload is String) {
       payload = json.decode(payload);
     }
+    final payloadMap = payload is Map ? payload : const <String, dynamic>{};
+    final fromInfo = payloadMap["from"] is Map
+        ? payloadMap["from"] as Map
+        : const <String, dynamic>{};
     Map<String, dynamic> saveData = {
       "uid": uid,
       NewFriendRepo.from: from,
       NewFriendRepo.to: to,
-      NewFriendRepo.nickname: payload["from"]["nickname"] ?? "",
-      NewFriendRepo.avatar: payload["from"]["avatar"] ?? "",
-      NewFriendRepo.msg: payload["from"]["msg"] ?? payload["msg"] ?? "",
+      NewFriendRepo.nickname: parseModelString(fromInfo["nickname"]),
+      NewFriendRepo.avatar: parseModelString(fromInfo["avatar"]),
+      NewFriendRepo.msg: parseModelString(fromInfo["msg"] ?? payloadMap["msg"]),
       NewFriendRepo.payload: json.encode(payload),
       NewFriendRepo.status: NewFriendStatus.waitingForValidation.index,
       // ⚠️ 必须是毫秒整数（num），不能传 DateTime 对象：save() 对已存在

@@ -870,7 +870,10 @@ class MessageS2CService {
       if (reservedKey != null && _processedS2CIds[reservedKey] == reservedAt) {
         _processedS2CIds.remove(reservedKey);
       }
-      iPrint('switchS2C error: ${e.runtimeType}');
+      iPrint(
+        'switchS2C error: action=${parseModelString(data['action'])} '
+        'id=$msgId errType=${e.runtimeType}\n$s',
+      );
       Error.throwWithStackTrace(e, s);
     }
   }
@@ -1870,18 +1873,24 @@ class MessageS2CService {
       }
   */
 
+    final fromInfo = payload['from'] is Map
+        ? payload['from'] as Map
+        : const <String, dynamic>{};
+    final toInfo = payload['to'] is Map
+        ? payload['to'] as Map
+        : const <String, dynamic>{};
     // 对端 的个人信息
     final json = {
       'id': data['from'], // 服务端对调了 from to，离线消息需要对调
-      'account': payload['to']['account'],
-      'nickname': payload['to']['nickname'],
-      'avatar': payload['to']['avatar'],
-      'sign': payload['to']['sign'],
-      'gender': payload['to']['gender'],
-      ContactRepo.tag: payload['to'][ContactRepo.tag] ?? '',
-      'region': payload['to']['region'],
-      'remark': payload['from']['remark'] ?? '', // from 给对方的备注
-      'source': payload['from']['source'],
+      'account': parseModelString(toInfo['account']),
+      'nickname': parseModelString(toInfo['nickname']),
+      'avatar': parseModelString(toInfo['avatar']),
+      'sign': parseModelString(toInfo['sign']),
+      'gender': parseModelInt(toInfo['gender']),
+      ContactRepo.tag: parseModelString(toInfo[ContactRepo.tag]),
+      'region': parseModelString(toInfo['region']),
+      'remark': parseModelString(fromInfo['remark']), // from 给对方的备注
+      'source': parseModelString(fromInfo['source']),
     };
 
     await _container.read(contactProvider.notifier).receivedConfirmFriend(json);
