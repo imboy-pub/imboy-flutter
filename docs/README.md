@@ -8,7 +8,7 @@
 |---|---|
 | 第一次运行项目 | [根 README](../README.md) |
 | 了解架构和边界 | [CLAUDE.md](../CLAUDE.md) · [模块地图](./module-map.md) |
-| 使用 ECC 工程提示词 | [Flutter ECC 案例库](./prompts/ECC_USE_CASES.zh-CN.md) · [四仓统一索引](https://github.com/imboy-pub/imboy/blob/main/docs/prompts/README.md) |
+| 使用 ECC 工程提示词 | [七仓统一案例库（Backend 权威）](https://github.com/imboy-pub/imboy/tree/main/docs/prompts) · [完整索引](https://github.com/imboy-pub/imboy/blob/main/docs/prompts/README.md) |
 | 找代码入口 | [代码地图](./codemaps/index.md)（2026-06-18 生成快照，文件路径以实际代码为准） |
 | 写 UI | 先读 [DESIGN.md](../DESIGN.md) |
 | 查脚本分类、稳定入口和执行风险 | [Scripts 使用说明](../scripts/README.md) · [脚本 Agent 规则](../scripts/AGENTS.md) |
