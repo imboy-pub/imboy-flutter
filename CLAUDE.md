@@ -117,6 +117,7 @@ flutter build ios                   # iOS 发布构建（iOS 无 flavor scheme�
 ### 开发规则
 
 - **Android 调试必须使用真机**，禁止用模拟器做功能验证。
+- 真机出现「配置解密失败」或 `initConfigDecryptFailed` 时先核对 `/api/v1/init`。在 `APP_ENV=local` 下，`SOLIDIFIED_KEY_OVERRIDE` 和 `SOLIDIFIED_KEY_IV_OVERRIDE` 应与本轮隔离节点的 `IMBOY_SOLIDIFIED_KEY` 和 `IMBOY_SOLIDIFIED_KEY_IV` 分别一致。重新构建独立 QA 包，禁止清数据、记录密钥或关闭校验。详见[后端工程守则 §8](../imboy/docs/engineering/engineering-guardrails.md#qa-init-decryption)。
 - 文件大小统一门禁：生产 Dart 源码最多 **1200 行**，`test/` 与 `integration_test/` 测试源码最多 **2000 行**；CI 比较测试合并提交与其第一父提交中的变更文件，新超限文件阻断、历史超限文件不得再增长。细则与本地验证命令见 [scripts/quality/README.md](./scripts/quality/README.md)。
 - 后端代码位于 `../imboy/`（Erlang/OTP 28+）。
 
