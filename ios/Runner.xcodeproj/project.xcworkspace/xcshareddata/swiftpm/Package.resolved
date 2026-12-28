@@ -1,0 +1,14 @@
+{
+  "pins": [
+    {
+      "identity": "jcore-sdk",
+      "kind": "remoteSourceControl",
+      "location": "https://github.com/jpush/jcore-sdk.git",
+      "state": {
+        "revision": "1de3d0e0a56e0875fda456dc54d1f31181a3fd57",
+        "version": "5.6.0"
+      }
+    }
+  ],
+  "version": 2
+}
