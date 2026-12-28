@@ -54,7 +54,7 @@ jobs:
       - name: Setup Dart
         # 生成器纯 dart:io 标准库（无 package: 依赖、无需 pub get、
         # 无需 Flutter SDK），使用满足项目 SDK 下限的 Dart 3.13.4
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1
         with:
           sdk: '3.13.4'
 
@@ -114,7 +114,7 @@ jobs:
           protoc --version
 
       - name: Setup Dart + protoc_plugin
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1
         with:
           sdk: '3.13.4'
       - name: Verify SDK compatibility
