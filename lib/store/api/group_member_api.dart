@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:math';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:imboy/config/const.dart';
 import 'package:dio/dio.dart';
@@ -120,11 +123,39 @@ class GroupMemberApi extends HttpClient {
     required String gid,
     required List<String> memberUserIds,
   }) async {
-    final requested = List<String>.of(memberUserIds, growable: false);
-    final resp = await post(
-      API.groupMemberJoin,
-      data: {'gid': gid, 'member_uids': requested},
-    );
+    final owner = AccountPreferences.capture();
+    // The server treats the invitation as a set. Keep the same request ID
+    // for an uncertain retry of that exact set, even if UI selection order
+    // changed, but never reuse a confirmed invitation for a later tenure.
+    final requested = memberUserIds.toSet().toList()..sort();
+    final body = {'gid': gid, 'member_uids': requested};
+    final setDigest = sha256.convert(utf8.encode(jsonEncode(requested)));
+    final IMBoyHttpResponse resp;
+    try {
+      resp = await dispatchSavedRequest(
+        account: owner.owner.uid,
+        operation: 'group_member_join',
+        scopeId: '$gid:$setDigest',
+        payload: body,
+        guard: () {
+          if (owner.owner.uid.isEmpty || !owner.isCurrent) {
+            throw const GroupMemberApiException(
+              409,
+              'group operation session changed',
+            );
+          }
+        },
+        dispatch: (id) =>
+            post(API.groupMemberJoin, data: {...body, 'request_id': id}),
+        // A definitive request rejection does not leave a pending invitation.
+        // Unknown/network/availability outcomes retain the exact request ID.
+        isConfirmed: (response) =>
+            response.ok ||
+            const {400, 403, 404, 409, 422}.contains(response.code),
+      );
+    } on PendingRequestConflict {
+      throw const GroupMemberApiException(409, 'pending_group_invitation');
+    }
 
     if (!resp.ok) {
       // 失败必须抛出并透传服务端消息：邀请向导把 join 包成 Future<void>

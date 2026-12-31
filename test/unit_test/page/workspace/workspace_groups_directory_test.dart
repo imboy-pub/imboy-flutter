@@ -24,6 +24,7 @@ import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:imboy/component/http/http_client.dart';
+import 'package:imboy/config/const.dart';
 import 'package:imboy/app_core/feature_flags/app_manifest_service.dart';
 import 'package:imboy/service/creation_receipt/creation_intent_store.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
@@ -309,6 +310,26 @@ void main() {
   });
 
   testWidgets('企业群邀请 409 后只保留仍合格的选择', (tester) async {
+    // The real join persists its request identity under the authenticated
+    // local account; the provider-only fake is not sufficient.
+    await StorageService.to.setString(Keys.currentUid, '91001');
+    addTearDown(() => StorageService.to.remove(Keys.currentUid));
+    // This adapter is an offline HTTP fixture. Pair its synthetic account
+    // with the same non-expired synthetic token shape used by role-event tests.
+    String encode(List<int> bytes) =>
+        base64Url.encode(bytes).replaceAll('=', '');
+    final token =
+        '${encode(utf8.encode(jsonEncode({'alg': 'HS256'})))}.'
+        '${encode(utf8.encode(jsonEncode({'exp': 4102444800})))}.'
+        '${encode(utf8.encode('synthetic'))}';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+          (call) async =>
+              call.method == 'read' && call.arguments['key'] == 'secure_token'
+              ? token
+              : null,
+        );
     final adapter = _EnterpriseInviteAdapter();
     HttpClient.adapterForTest = adapter;
     final api = _Api(organizationId: '84');
@@ -349,6 +370,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(adapter.joinBodies.last['member_uids'], ['880014']);
     expect(adapter.joinBodies, hasLength(2));
+    expect(adapter.joinBodies.first['request_id'], isA<String>());
+    expect(
+      adapter.joinBodies.last['request_id'],
+      isNot(adapter.joinBodies.first['request_id']),
+    );
     expect(api.memberCalls, 0);
   });
 

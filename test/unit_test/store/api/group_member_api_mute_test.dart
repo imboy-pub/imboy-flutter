@@ -16,6 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/component/http/http_transformer.dart';
 import 'package:imboy/config/const.dart';
+import 'package:imboy/service/storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:imboy/store/api/group_member_api.dart';
 
 class _FakeGroupMemberApi extends GroupMemberApi {
@@ -48,6 +50,11 @@ class _FakeGroupMemberApi extends GroupMemberApi {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await StorageService.init();
+    await StorageService.to.setString(Keys.currentUid, '1001');
+  });
 
   group('GroupMemberApi.mute 入参校验', () {
     test('duration = 0 → 抛 ArgumentError，不发请求', () async {
@@ -100,6 +107,53 @@ void main() {
       expect(ok, isFalse);
       expect(api.requestCount, 1);
     });
+  });
+
+  group('GroupMemberApi.join stable invitation identity', () {
+    test(
+      'uncertain retry reuses ID; confirmed new invitation gets new ID',
+      () async {
+        final api = _FakeGroupMemberApi()
+          ..nextResponse = IMBoyHttpResponse.failure(errCode: 503);
+        await expectLater(
+          api.join(gid: '7', memberUserIds: ['9', '8']),
+          throwsA(isA<GroupMemberApiException>()),
+        );
+        final first = api.lastData['request_id'];
+        expect(first, isA<String>());
+        expect((first as String).length, inInclusiveRange(16, 128));
+        expect(api.lastData['member_uids'], ['8', '9']);
+        api.nextResponse = IMBoyHttpResponse.success(<String, dynamic>{});
+        await api.join(gid: '7', memberUserIds: ['8', '9']);
+        expect(api.lastData['request_id'], first);
+        await api.join(gid: '7', memberUserIds: ['9', '8']);
+        expect(api.lastData['request_id'], isNot(first));
+      },
+    );
+    test(
+      'definitive rejection retires request ID; different set is independent',
+      () async {
+        final api = _FakeGroupMemberApi()
+          ..nextResponse = IMBoyHttpResponse.failure(errCode: 409);
+        await expectLater(
+          api.join(gid: '7', memberUserIds: ['8']),
+          throwsA(isA<GroupMemberApiException>()),
+        );
+        final rejected = api.lastData['request_id'];
+        api.nextResponse = IMBoyHttpResponse.failure(errCode: 503);
+        await expectLater(
+          api.join(gid: '7', memberUserIds: ['8']),
+          throwsA(isA<GroupMemberApiException>()),
+        );
+        final pending = api.lastData['request_id'];
+        expect(pending, isNot(rejected));
+        api.nextResponse = IMBoyHttpResponse.success(<String, dynamic>{});
+        await api.join(gid: '7', memberUserIds: ['9']);
+        expect(api.lastData['request_id'], isNot(pending));
+        await api.join(gid: '7', memberUserIds: ['8']);
+        expect(api.lastData['request_id'], pending);
+      },
+    );
   });
 
   group('GroupMemberApi.join 整批拒绝', () {
