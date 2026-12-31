@@ -1,25 +1,8 @@
-// DF-08 群会话消息 本地单端 API/WS 闭环（纯 dart test，无设备）。
-//
-// 运行（本地后端 http://127.0.0.1:9800）：
-//   API_BASE_URL=http://127.0.0.1:9800 \
-//   IMBOY_SOLIDIFIED_KEY=<本地签名密钥> \
-//   TEST_PHONE=<account-a> TEST_PASSWORD=<password-a> \
-//   TEST_PHONE2=<account-b> TEST_PASSWORD2=<password-b> \
-//   TEST_LOGIN_TYPE2=<mobile-or-account> \
-//   TEST_ALLOW_API_WRITES=true \
-//   dart test integration_test/demo_flow/group_local_message_flow_test.dart \
-//     --concurrency=1
-//
-// 本地环境为 strict E2EE policy（/api/v1/app/policy 只读确认
-// e2ee_mode=required、storage_mode=secure_e2ee），因此本文件覆盖：
-//   1. 明文 C2G 文本消息被 required 策略 fail-closed 拒收
-//      （policy_violation / encrypted_message_required）——本地 strict 门禁有效证据；
-//   2. 策略允许的密文结构 C2G 消息（e2ee 非空信封 + 非空密文 payload）
-//      经 WS 发送 → 收到 C2G_SERVER_ACK → GET /api/v1/group/msg_page
-//      服务端历史回读包含该消息（C2G 管道 + 归档证据）。
-//      注意：该消息为结构化测试密文，仅验证消息管道，不构成 E2EE 安全验收
-//      （无真实密钥协商/解密），也不计入双端实时收发（维持 2026-08-10 生产
-//      双账号 PASS 历史证据，本轮无第二设备）。
+// DF-08 单端群消息契约：隔离后端、真实 Megolm 信封与归档回读。
+// TEST_GROUP_ID 指向已完成 Journal cutover 并开启 E2EE 的专用测试群。
+// 合成账号 A 为群主，B 为成员。macOS VM 使用锁定依赖的 Vodozemac 动态库。
+// 覆盖 required 明文拒收、密文 ACK、PostgreSQL 归档和历史 API。
+// 双端密钥分发与解密由独立用例验证。
 
 @TestOn('vm')
 library;
@@ -29,61 +12,25 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart' as crypto;
+import 'package:imboy/service/e2ee/vodozemac_init.dart';
 import 'package:imboy/service/protocol/imboy_frame.dart';
 import 'package:imboy/service/protocol/imboy_pb_codec.dart';
 import 'package:test/test.dart';
+import 'package:vodozemac/vodozemac.dart' as vod;
 
 import '../../test/unit_test/api/api_test_client.dart';
 
 const _msgPrefix = 'DEMO-FLOW-20260827';
-
-/// 与 ApiTestClient._defaultHeaders 相同的设备签名（did 与登录客户端一致）。
-Map<String, String> _signedHeaders(String deviceId) {
-  final cos = Platform.isMacOS
-      ? 'macos'
-      : Platform.isAndroid
-      ? 'android'
-      : Platform.isIOS
-      ? 'ios'
-      : 'linux';
-  final pkg = Platform.isAndroid
-      ? 'imboy.chat'
-      : Platform.isMacOS
-      ? 'pub.imboy.macos'
-      : Platform.isIOS
-      ? 'pub.imboy.2'
-      : 'pub.imboy.app';
-  const vsn = '0.8.0';
-  final raw = '$deviceId|$vsn|$cos|$pkg';
-  final key = utf8.encode(Platform.environment['IMBOY_SOLIDIFIED_KEY']!);
-  final signature = base64.encode(
-    crypto.Hmac(crypto.sha512, key).convert(utf8.encode(raw)).bytes,
-  );
-  return {
-    'cos': cos,
-    'vsn': vsn,
-    'pkg': pkg,
-    'did': deviceId,
-    'tz_offset': '${DateTime.now().timeZoneOffset.inMilliseconds}',
-    'method': 'sha512',
-    'sk': '1',
-    'sign': signature,
-  };
-}
 
 Future<WebSocket> _connect(ApiTestClient client) async {
   final wsUrl = ApiTestConfig.apiBaseUrl
       .replaceFirst('https://', 'wss://')
       .replaceFirst('http://', 'ws://');
   final wsUri = wsUrl.endsWith('/ws') ? wsUrl : '$wsUrl/api/v1/ws';
-  final headers = _signedHeaders(
-    'e2e-dart-ws-$pid-${DateTime.now().microsecondsSinceEpoch}',
-  );
-  headers['authorization'] = 'Bearer ${client.accessToken}';
+  // Journal leases bind the WebSocket to the identity used during login.
   return WebSocket.connect(
     wsUri,
-    headers: headers,
+    headers: client.authenticatedHeaders,
     protocols: const ['imboy.v2'],
   );
 }
@@ -150,6 +97,19 @@ void main() {
       skipReason = '需要显式互异数字型 TEST_EXPECTED_UID_A/B 和合法 TEST_LOGIN_TYPE2';
       return;
     }
+    final host = Uri.parse(ApiTestConfig.apiBaseUrl).host;
+    final pgHost = Platform.environment['PGHOST'];
+    final pgPort = int.tryParse(Platform.environment['PGPORT'] ?? '');
+    gid = Platform.environment['TEST_GROUP_ID'] ?? '';
+    if (!{'localhost', '127.0.0.1', '::1'}.contains(host) ||
+        !{'localhost', '127.0.0.1', '::1'}.contains(pgHost) ||
+        pgPort == null ||
+        pgPort < 1 ||
+        pgPort > 65535 ||
+        !RegExp(r'^[1-9][0-9]*$').hasMatch(gid)) {
+      skipReason = '需要隔离 API/PG 与专用 TEST_GROUP_ID';
+      return;
+    }
     if (!ApiTestConfig.isDualConfigured) {
       skipReason = '需要双账号（B 用于建群成员集合）';
       return;
@@ -175,22 +135,26 @@ void main() {
       skipReason = 'A 登录 UID 与 TEST_EXPECTED_UID_A 不一致';
       return;
     }
-    // 只为登录 B 拿 uid 用于建群成员集合；消息发送由 A 完成。
     final clientB = ApiTestClient(baseUrl: ApiTestConfig.apiBaseUrl);
-    final respB = await clientB.login(
-      account: ApiTestConfig.testPhone2,
-      password: ApiTestConfig.testPassword2,
-      type: loginType2,
-    );
-    clientB.close();
-    if (respB['code'] != 0) {
-      skipReason = 'B 登录失败';
-      return;
-    }
-    uidB = '${((respB['payload'] as Map)['uid'] ?? '')}';
-    if (uidB != expectedUidB || uidA == uidB) {
-      skipReason = 'B 登录 UID 与 TEST_EXPECTED_UID_B 不一致或两账号相同';
-      return;
+    try {
+      final respB = await clientB.login(
+        account: ApiTestConfig.testPhone2,
+        password: ApiTestConfig.testPassword2,
+        type: loginType2,
+      );
+      ApiAssert.success(respB, context: 'B login');
+      uidB = clientB.currentUid ?? '';
+      expect(uidB, expectedUidB);
+      final detail = await clientB.get(
+        '/api/v1/group/detail',
+        queryParameters: {'gid': gid},
+      );
+      ApiAssert.success(detail, context: 'B group/detail');
+      final group = detail['payload'] as Map<String, dynamic>;
+      expect('${group['owner_uid']}', uidA);
+      expect('${group['e2ee_mode']}', '1');
+    } finally {
+      clientB.close();
     }
     ready = true;
   });
@@ -265,28 +229,6 @@ void main() {
   test('DF-08-1 明文群消息被本地 required 策略 fail-closed 拒收', () async {
     if (!ready) return markTestSkipped(skipReason);
 
-    // add/face2face 共用 uid 维度 three_second_once 限流桶；保护跨文件/上一轮
-    // 运行的限流残留。
-    await Future<void>.delayed(const Duration(seconds: 4));
-    final add = await clientA.post(
-      '/api/v1/group/add',
-      data: {
-        'member_uids': [uidB],
-      },
-    );
-    ApiAssert.success(add, context: 'group/add');
-    gid =
-        '${(((add['payload'] as Map)['group'] ?? const <String, dynamic>{}) as Map)['id'] ?? ''}';
-    expect(gid.isNotEmpty, isTrue, reason: 'group/add 缺少群 id');
-
-    // 组级 fail-closed 门（P0-B B4）只拦 e2ee_mode=1 的群；新群默认关，
-    // 必须显式开启组级加密，否则明文消息不会被拒收、policy_violation 永不到来。
-    final setMode = await clientA.post(
-      '/api/v1/group/set_e2ee_mode',
-      data: {'gid': gid, 'e2ee_mode': 1},
-    );
-    ApiAssert.success(setMode, context: 'group/set_e2ee_mode');
-
     final ws = await _connect(clientA);
     try {
       final ts = DateTime.now().millisecondsSinceEpoch;
@@ -310,16 +252,15 @@ void main() {
         inbound: inbound,
       );
       final reason =
-          '${((frame['payload'] ?? const <String, dynamic>{}) as Map)['reason'] ?? ''}';
+          '${((frame['payload'] ?? const <String, dynamic>{}) as Map<String, dynamic>)['reason'] ?? ''}';
       expect(reason, 'encrypted_message_required');
     } finally {
       await ws.close();
     }
   });
 
-  test('DF-08-2 密文结构群消息经 WS 取得服务端 ACK 并归档回读', () async {
+  test('DF-08-2 Megolm 群消息经 WS 取得服务端 ACK 并归档回读', () async {
     if (!ready) return markTestSkipped(skipReason);
-    if (gid.isEmpty) return markTestSkipped('依赖 DF-08-1 建群');
 
     // DF-08-1 的 WS 关闭后服务端仍短暂视为同设备在线（单设备策略会踢新连接），
     // 等待旧连接完全释放后再建立新连接。
@@ -329,7 +270,9 @@ void main() {
       final ts = DateTime.now().millisecondsSinceEpoch;
       final msgId = 'demoflow-cipher-$ts';
       final cipherMark = '$_msgPrefix-CIPHER-$ts';
-      final ciphertext = base64.encode(utf8.encode(cipherMark));
+      await VodozemacInit.ensure();
+      final session = vod.GroupSession();
+      final ciphertext = session.encrypt(cipherMark);
       ws.add(
         _c2gFrame({
           'id': msgId,
@@ -338,72 +281,43 @@ void main() {
           'from': uidA,
           'to': gid,
           'created_at': ts,
-          // 结构化测试密文：满足 required 策略对 e2ee 非空信封 + 非空密文
-          // payload 的结构校验；非真实密钥协商产物，不计入 E2EE 安全验收。
           'e2ee': {
-            'e2ee': true,
-            'e2ee_ver': 1,
-            'e2ee_suite': 'TEST-PIPELINE-ONLY',
-            'nonce': base64.encode(utf8.encode('$msgId-nonce')),
+            'e2ee_suite': 'MEGOLM.V1',
+            'session_id': session.sessionId,
+            'gid': gid,
           },
           'payload': ciphertext,
         }),
       );
 
       final inbound = <String>[];
-      Map<String, dynamic>? ack;
-      try {
-        ack = await waitForFrame(ws, (m) {
-          final type = '${m['type'] ?? m['action'] ?? ''}';
-          return type.contains('C2G') && type.contains('ACK');
-        }, inbound: inbound);
-        expect(
-          '${ack['type'] ?? ack['action']}',
-          contains('SERVER_ACK'),
-          reason: '应为服务端回执帧：$ack',
-        );
-      } on TimeoutException {
-        // 本地 alpha.27 的 C2G ACK 异步回帧存在已知不回归（消息已归档、
-        // ACK 帧不回），此时以 msg_page 归档回读作为服务端成功证据。
-        stderr.writeln(
-          '[DF-08] 15 秒内未收到 C2G ACK 帧（消息以归档回读判定）'
-          '，入站帧=$inbound',
-        );
-      }
-
-      // 服务端历史回读。已知后端 bug（2026-08-27 复核：HEAD 22e1a905 的
-      // group_handler.erl:481 仍构造 to_groupid，msg_c2g 实际列为 to_id）：
-      // group_handler:msg_page 的查询键 to_groupid 与 msg_c2g 实际列 to_id
-      // 不匹配，SQL 失败被吞后恒返回 total=0——这与历史 flow 中
-      // "服务端历史接口归档为空(historyUnavailable)"现象一致，根因待后端修复。
-      // 因此归档证据以 DB msg_c2g 行为准（服务端写入行为的直接记录）；
-      // 若 total>0 则进一步核对 list 是否含本条 msg_id，作为修复判定观测。
-      final page = await clientA.get(
-        '/api/v1/group/msg_page',
-        queryParameters: {'gid': gid, 'page': 1, 'size': 20},
-      );
-      ApiAssert.success(page, context: 'group/msg_page');
-      final pagePayload = (page['payload'] ?? const <String, dynamic>{}) as Map;
-      final pageTotal = pagePayload['total'];
-      final pageList = pagePayload['list'];
-      final pageMsgIds = pageList is List
-          ? pageList
-                .whereType<Map<String, dynamic>>()
-                .map((m) => '${m['msg_id'] ?? ''}')
-                .toList()
-          : <String>[];
-      stderr.writeln(
-        '[DF-08] group/msg_page total=$pageTotal '
-        'list含本条msg_id=${pageMsgIds.contains(msgId)}'
-        '（键名 bug 未修时 total=0，归档以 DB 行判定）',
-      );
+      final ack = await waitForFrame(ws, (frame) {
+        return frame['type'] == 'C2G_SERVER_ACK' &&
+            (frame['in_reply_to'] ?? frame['id']) == msgId;
+      }, inbound: inbound);
+      expect(ack['conv_seq'], isA<int>());
 
       expect(
         await _waitForArchivedMsgId(msgId),
         msgId,
         reason:
             '服务端 msg_c2g 表应包含刚发送的密文消息归档行'
-            '（msgId=$msgId，ack=${ack == null ? "未收到ACK帧" : "已收到"}）',
+            '（msgId=$msgId）',
+      );
+      final page = await clientA.get(
+        '/api/v1/group/msg_page',
+        queryParameters: {'gid': gid, 'page': 1, 'size': 20},
+      );
+      ApiAssert.success(page, context: 'group/msg_page');
+      final pagePayload =
+          (page['payload'] ?? const <String, dynamic>{})
+              as Map<String, dynamic>;
+      final pageList = pagePayload['list'] as List;
+      expect(
+        pageList.whereType<Map<String, dynamic>>().map(
+          (row) => '${row['msg_id']}',
+        ),
+        contains(msgId),
       );
     } finally {
       await ws.close();

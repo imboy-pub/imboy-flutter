@@ -1,4 +1,5 @@
 import 'package:go_router/go_router.dart';
+import 'package:imboy/config/local_oa_fixture.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart' show Theme;
 import 'package:imboy/component/ui/resource_entry_tile.dart';
@@ -45,9 +46,9 @@ class EnterpriseWorkbenchPage extends StatelessWidget {
     await Navigator.of(context).push(
       CupertinoPageRoute<dynamic>(
         builder: (_) => WebViewPage(
-          appsUrl,
+          LocalOaFixture.entry(appsUrl),
           t.enterpriseOa.apps,
-          allowOaDevicePermissions: true,
+          allowOaDevicePermissions: !LocalOaFixture.requested,
           oaAuthCodeHandler: _issueBridgeAuthCode,
         ),
       ),

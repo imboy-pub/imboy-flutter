@@ -278,6 +278,8 @@ fileWithNameSize(name,size): "$name ($size)"
 voiceDurationSeconds(seconds): "$seconds с"
 bundleInvalidOrEmpty: Неверная или пустая история чата
 bundleForwardedBy(name): "Переслано: $name"
+retrySubmitted: Запрошена повторная отправка. Ожидаем подтверждения.
+retryAwaitingConfirmation: Отправка пока не подтверждена. Не отправляйте сообщение повторно.
 chatStatusOutcomeUnknown: Попытка отклонена; результат доставки не подтверждён
 
 # ---- DSN-06 gap fill (machine-candidate 2026-11-16) ----

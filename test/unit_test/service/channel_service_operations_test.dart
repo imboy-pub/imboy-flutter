@@ -482,6 +482,7 @@ class _FakeChannelMessageOutboxRepo extends ChannelMessageOutboxRepo {
   @override
   Future<void> enqueue(
     ChannelMessageModel message, {
+    bool publication = false,
     String? error,
     Transaction? txn,
   }) async {

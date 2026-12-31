@@ -15,7 +15,8 @@ import 'package:imboy/page/group/group_avatar_cache.dart';
 import 'package:imboy/page/group/group_list/group_list_service.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/store/api/conversation_api.dart';
-import 'package:imboy/store/model/contact_model.dart' show ContactModel;
+import 'package:imboy/store/api/contact_api.dart';
+import 'package:imboy/store/model/channel_decimal_id.dart';
 import 'package:imboy/store/model/conversation_model.dart';
 import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
@@ -212,13 +213,8 @@ class ConversationNotifier extends _$ConversationNotifier {
     } catch (_) {
       return; // 请求异常=结果未知，保留现状
     }
-    if (!ref.mounted ||
-        !user.isCurrentSession(session) ||
-        user.isClearingSession ||
-        uid != user.currentUid) {
-      return;
-    }
-    if (rows == null) return; // 请求失败/结果未知：保留现状（J16.b 不误擦）
+    // 未知结果或旧账号的迟到响应都不能清空现有标记。
+    if (rows == null || !_isCurrentSession(uid, session)) return;
     final map = <String, bool>{};
     final versions = <String, int>{};
     for (final row in rows) {
@@ -258,29 +254,17 @@ class ConversationNotifier extends _$ConversationNotifier {
     if (result == null) {
       return (applied: false, conflict: false, serverValue: null);
     }
-    if (result.conflict) {
-      // 回读当前权威版本；已达目标即成功。
-      _manualPendingVersions[uk3] = result.currentVersion;
-      if (result.currentValue == target) {
-        final newMap = Map<String, bool>.from(state.manualPending);
-        newMap[uk3] = target;
-        state = state.copyWith(manualPending: newMap);
-        return (
-          applied: true,
-          conflict: true,
-          serverValue: result.currentValue,
-        );
-      }
-      final newMap = Map<String, bool>.from(state.manualPending);
-      newMap[uk3] = result.currentValue;
-      state = state.copyWith(manualPending: newMap);
-      return (applied: false, conflict: true, serverValue: result.currentValue);
-    }
-    _manualPendingVersions[uk3] = result.version;
-    final newMap = Map<String, bool>.from(state.manualPending);
-    newMap[uk3] = target;
-    state = state.copyWith(manualPending: newMap);
-    return (applied: true, conflict: false, serverValue: null);
+    // 冲突时以服务端回读值和版本为准，已达目标也算应用成功。
+    final value = result.conflict ? result.currentValue : target;
+    _manualPendingVersions[uk3] = result.conflict
+        ? result.currentVersion
+        : result.version;
+    state = state.copyWith(manualPending: {...state.manualPending, uk3: value});
+    return (
+      applied: value == target,
+      conflict: result.conflict,
+      serverValue: result.conflict ? value : null,
+    );
   }
 
   // Apply a full conversation snapshot from backend/local persistence.
@@ -404,66 +388,35 @@ class ConversationNotifier extends _$ConversationNotifier {
     replaceConversation(obj);
   }
 
-  // Get group title - temporary implementation until GroupListLogic is migrated
-  Future<String> _getGroupTitle(String peerId) async {
-    try {
-      final group = await (GroupRepo()).findById(peerId);
-      if (group != null && group.title.trim().isNotEmpty) {
-        return group.title;
-      }
-    } catch (e) {
-      iPrint('_getGroupTitle error: $e');
-    }
-    // BUG#4 根因：这里原本 `return peerId`，随后被 computeTitle 持久化写进
-    // conversation.title —— gid 就此永久落库，渲染层再怎么加兜底也碰不到
-    // （真机实测群会话标题一直是 `104603643803863040`）。
-    // 缺名一律返回空串：不落库，交给渲染层统一兜底为「未命名」。
-    return '';
-  }
-
   Future<String> computeTitle(ConversationModel obj) async {
     String computedTitle = '';
 
     if (obj.type == 'C2G') {
-      // 群组会话：如果设置了群名称，就应该取群名称；否则取 _groupListLogic.computeTitle 的结果
-      final group = await (GroupRepo()).findById(obj.peerId.toString());
+      final group = await GroupRepo().findById(obj.peerId);
       if (group != null && group.title.trim().isNotEmpty) {
         computedTitle = group.title;
       } else {
-        computedTitle = await _getGroupTitle(obj.peerId.toString());
-      }
-      if (computedTitle.isEmpty) {
-        // 无名群：群列表页 / 聊天页都会回落到成员昵称拼接
-        // （GroupListService.computeTitle），只有会话列表漏了这一跳，
-        // 于是同一个群在群列表有名字、在会话列表却是「未命名」。
-        //
-        // 结果只写内存态 obj.computeTitle，**不落库**：派生名固化进 title
-        // 就是 BUG#4 家族的老坑（成员改名后永不更新）。
-        // computeTitle 取不到时返回空串，绝不回落 TSID。
-        obj.computeTitle = (await GroupListService().computeTitle(
-          obj.peerId.toString(),
-        )).trim();
+        // 无名群随成员昵称变化。派生名只留在内存，不能固化到 title 或回落到 TSID。
+        obj.computeTitle = (await GroupListService().computeTitle(obj.peerId))
+            .trim();
       }
     } else if (obj.type == 'C2C') {
       // 个人会话：获取联系人标题
+      final session = UserRepoLocal.to;
+      final uid = session.currentUid;
+      final generation = session.sessionGeneration;
       computedTitle = await _getContactTitle(obj.peerId.toString());
+      if (!_isCurrentSession(uid, generation) || session.isAuthTransitioning) {
+        return '';
+      }
     }
     iPrint('ConversationNotifier: title computed type=${obj.type}');
-    // 存量纠正：修复前 _getGroupTitle/_getContactTitle 缺名时返回 peerId，
-    // 已经把 gid/uid 写进了 title 落库。这类历史脏值只靠新逻辑清不掉
-    // （title 非空 → 渲染层兜底永远碰不到），必须在这里主动抹掉一次。
-    if (obj.title.trim() == obj.peerId.toString()) {
-      await (ConversationRepo()).updateById(obj.id, {
-        ConversationRepo.title: '',
-      });
-      obj.title = '';
-    }
-    // 将计算结果持久化到数据库
-    if (computedTitle.isNotEmpty) {
-      await (ConversationRepo()).updateById(obj.id, {
+    // BUG#4 旧版曾把缺名时的 peerId 落库。有新标题时直接覆盖，避免先清空再写。
+    if (computedTitle.isNotEmpty || obj.title.trim() == obj.peerId) {
+      await ConversationRepo().updateById(obj.id, {
         ConversationRepo.title: computedTitle,
       });
-      obj.title = computedTitle; // 更新内存中的对象
+      obj.title = computedTitle;
     }
     _computedTitles[obj] = true;
     return computedTitle;
@@ -783,18 +736,12 @@ class ConversationNotifier extends _$ConversationNotifier {
       return false;
     }
 
-    final ok = pinned
-        ? await _conversationApi.pin(
-            conversationId: conversation.peerId.toString(),
-            type: conversation.type,
-          )
-        : await _conversationApi.unpin(
-            conversationId: conversation.peerId.toString(),
-            type: conversation.type,
-          );
-    if (!ok) {
-      return false;
-    }
+    final update = pinned ? _conversationApi.pin : _conversationApi.unpin;
+    final ok = await update(
+      conversationId: conversation.peerId,
+      type: conversation.type,
+    );
+    if (!ok) return false;
 
     await _persistPinnedState(conversation, pinned);
     return true;
@@ -1099,12 +1046,29 @@ class ConversationNotifier extends _$ConversationNotifier {
           "${ConversationRepo.userId}=? and ${ConversationRepo.lastMsgId}=?";
       List<String> whereArgs = [uid, msgId];
 
-      await db.update(
+      // Keep the status predicate in the write: a receipt may race the ACK.
+      // Mixed updates (e.g. a send failure prompt) are not status receipts.
+      final sentOnly =
+          updateData.length == 1 &&
+          updateData[ConversationRepo.lastMsgStatus] == IMBoyMessageStatus.sent;
+      final status = ConversationRepo.lastMsgStatus;
+      final changed = await db.update(
         ConversationRepo.tableName,
         updateData,
-        where: where,
-        whereArgs: whereArgs,
+        where: sentOnly
+            ? '$where AND ($status IS NULL OR $status IN (?, ?, ?, ?))'
+            : where,
+        whereArgs: [
+          ...whereArgs,
+          if (sentOnly) ...[
+            IMBoyMessageStatus.sending,
+            IMBoyMessageStatus.pendingRetry,
+            IMBoyMessageStatus.error,
+            IMBoyMessageStatus.outcomeUnknown,
+          ],
+        ],
       );
+      if (changed == 0) return [];
       if (!_isCurrentSession(uid, generation)) return [];
       final items = await ConversationRepo().search(where, whereArgs);
       return _isCurrentSession(uid, generation) ? items : [];
@@ -1263,77 +1227,102 @@ class ConversationNotifier extends _$ConversationNotifier {
     }
   }
 
-  // 依据一组消息ID推进"已读水位"至这些消息中的最大 auto_id，然后重算未读数
   Future<void> advanceReadWatermarkByMsgIds(
     ConversationModel cm,
     List<String> msgIds,
+  ) => _advanceWatermark(cm, msgIds);
+
+  Future<void> advanceWatermarkToLatest(ConversationModel cm) =>
+      _advanceWatermark(cm, null);
+
+  /// null 表示标记整个会话，空列表表示本次没有已读消息。只推进来自对方的消息。
+  Future<void> _advanceWatermark(
+    ConversationModel cm,
+    List<String>? msgIds,
   ) async {
-    if (cm.uk3.isEmpty || msgIds.isEmpty) return;
+    if (cm.uk3.isEmpty || (msgIds != null && msgIds.isEmpty)) return;
     final lifetime = ref.keepAlive();
     try {
-      String tb = MessageRepo.getTableName(cm.type);
-      final placeholders = List.filled(msgIds.length, '?').join(',');
-      final where =
-          "${MessageRepo.conversationUk3} = ? and ${MessageRepo.isAuthor} = ? and ${MessageRepo.id} IN ($placeholders)";
-      final whereArgs = [cm.uk3, 0, ...msgIds];
-
-      final int? maxAutoId = await SqliteService.to.pluck<int>(
+      var where =
+          '${MessageRepo.conversationUk3} = ? and ${MessageRepo.isAuthor} = ?';
+      if (msgIds != null) {
+        final placeholders = List.filled(msgIds.length, '?').join(',');
+        where += ' and ${MessageRepo.id} IN ($placeholders)';
+      }
+      final maxAutoId = await SqliteService.to.pluck<int>(
         'MAX(${MessageRepo.autoId})',
-        tb,
+        MessageRepo.getTableName(cm.type),
         where: where,
-        whereArgs: whereArgs,
+        whereArgs: [cm.uk3, 0, ...?msgIds],
       );
       if (maxAutoId != null) {
         await _setLastReadAutoId(cm, maxAutoId);
         await recalculateConversationRemind(cm);
       }
     } catch (e) {
-      iPrint('advanceReadWatermarkByMsgIds error=${e.runtimeType}');
-    } finally {
-      lifetime.close();
-    }
-  }
-
-  // 将水位推进到当前会话"来自对方"的最新消息（用于"标为已读"）
-  Future<void> advanceWatermarkToLatest(ConversationModel cm) async {
-    if (cm.uk3.isEmpty) return;
-    final lifetime = ref.keepAlive();
-    try {
-      String tb = MessageRepo.getTableName(cm.type);
-      final int? maxAutoId = await SqliteService.to.pluck<int>(
-        'MAX(${MessageRepo.autoId})',
-        tb,
-        where:
-            "${MessageRepo.conversationUk3} = ? and ${MessageRepo.isAuthor} = ?",
-        whereArgs: [cm.uk3, 0],
-      );
-      if (maxAutoId != null) {
-        await _setLastReadAutoId(cm, maxAutoId);
-        await recalculateConversationRemind(cm);
-      }
-    } catch (e) {
-      iPrint('advanceWatermarkToLatest error=${e.runtimeType}');
+      iPrint('_advanceWatermark error=${e.runtimeType}');
     } finally {
       lifetime.close();
     }
   }
 
   /// 获取联系人标题(用于C2C会话)
+  final _titleLookups = <(String, int), Future<List<dynamic>>>{};
+
+  Future<List<dynamic>> loadTitleFriends(void Function() check) =>
+      ContactApi().listFriend(requireCurrent: check);
+
   Future<String> _getContactTitle(String peerId) async {
-    if (peerId.trim().isEmpty || peerId == '0') {
-      return '';
+    if (peerId.trim().isEmpty || peerId == '0') return '';
+    final session = UserRepoLocal.to;
+    final uid = session.currentUid;
+    final generation = session.sessionGeneration;
+    void check() {
+      if (uid.isEmpty ||
+          !_isCurrentSession(uid, generation) ||
+          session.isAuthTransitioning) {
+        throw StateError('Contact title session changed');
+      }
     }
 
     try {
-      ContactModel? c = await ContactRepo().findByUid(peerId, autoFetch: true);
-      if (c != null) {
-        return c.title;
+      check();
+      final repo = ContactRepo();
+      final contact = await repo.findByUid(peerId, account: uid);
+      check();
+      if (contact != null && contact.title.trim().isNotEmpty) {
+        return contact.title;
       }
+      // Public profiles omit private remarks. Share only an in-flight lookup
+      // among unnamed conversations from the same signed-in session.
+      final key = (uid, generation);
+      final friends = await _titleLookups.putIfAbsent(
+        key,
+        () => loadTitleFriends(check).whenComplete(() {
+          _titleLookups.remove(key);
+        }),
+      );
+      check();
+      final matches = friends.whereType<Map<String, dynamic>>().where(
+        (row) => row['is_friend'] == 1 && channelDecimalId(row['id']) == peerId,
+      );
+      if (matches.length != 1) return '';
+      final remark = matches.single['remark'];
+      if (remark is! String || remark.trim().isEmpty) return '';
+      final fresh = await repo.findByUid(
+        peerId,
+        account: uid,
+        autoFetch: false,
+      );
+      check();
+      return fresh != null && fresh.title.trim().isNotEmpty
+          ? fresh.title
+          : remark.trim();
     } catch (e) {
       iPrint('_getContactTitle error=${e.runtimeType}');
     }
 
-    // 同 _getGroupTitle：缺名不返回 uid，避免把内部 ID 写进 title 落库
+    // 缺名不返回 uid，避免把内部 ID 写进 title 落库。
     return '';
   }
 

@@ -857,6 +857,8 @@ class _Translations$chat$ko_KR extends Translations$chat$zh_CN {
 	@override String voiceDurationSeconds({required Object seconds}) => '${seconds}초';
 	@override String get bundleInvalidOrEmpty => '잘못되었거나 비어 있는 채팅 기록';
 	@override String bundleForwardedBy({required Object name}) => '${name}님이 전달함';
+	@override String get retrySubmitted => '재전송을 요청했습니다. 확인을 기다리는 중입니다.';
+	@override String get retryAwaitingConfirmation => '전송 결과가 아직 확인되지 않았습니다. 다시 보내지 마세요.';
 	@override String get chatStatusOutcomeUnknown => '이번 전송이 거부되었습니다. 전송 결과를 확인할 수 없습니다';
 	@override String get e2eeMsgBeforeDevice => '이 메시지는 이 기기가 참여하기 전에 전송되어 이 기기에서 표시할 수 없습니다';
 	@override String get e2eeMsgBeforeDeviceTapHint => '이 메시지는 이 기기를 포함하지 않고 암호화되었습니다(예: 기기 변경 전 과거 메시지). 여기서 복호화할 수 없습니다. 이 기기에서 주고받는 새 메시지에는 영향이 없습니다';
@@ -4914,6 +4916,8 @@ extension on TranslationsKoKr {
 			'chat.voiceDurationSeconds' => ({required Object seconds}) => '${seconds}초',
 			'chat.bundleInvalidOrEmpty' => '잘못되었거나 비어 있는 채팅 기록',
 			'chat.bundleForwardedBy' => ({required Object name}) => '${name}님이 전달함',
+			'chat.retrySubmitted' => '재전송을 요청했습니다. 확인을 기다리는 중입니다.',
+			'chat.retryAwaitingConfirmation' => '전송 결과가 아직 확인되지 않았습니다. 다시 보내지 마세요.',
 			'chat.chatStatusOutcomeUnknown' => '이번 전송이 거부되었습니다. 전송 결과를 확인할 수 없습니다',
 			'chat.e2eeMsgBeforeDevice' => '이 메시지는 이 기기가 참여하기 전에 전송되어 이 기기에서 표시할 수 없습니다',
 			'chat.e2eeMsgBeforeDeviceTapHint' => '이 메시지는 이 기기를 포함하지 않고 암호화되었습니다(예: 기기 변경 전 과거 메시지). 여기서 복호화할 수 없습니다. 이 기기에서 주고받는 새 메시지에는 영향이 없습니다',
@@ -5204,10 +5208,10 @@ extension on TranslationsKoKr {
 			'common.timeJustNow' => '방금',
 			'common.timeMinutesAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ko'))(n, other: '${n}분 전', ), 
 			'common.tipConnectDesc' => '네트워크 없음',
-			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
-			'common.tipDeleteContact' => ({required Object param}) => '연락처 "${param}"을(를) 삭제하고 해당 연락처의 채팅 기록도 삭제합니다',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
+			'common.tipDeleteContact' => ({required Object param}) => '연락처 "${param}"을(를) 삭제하고 해당 연락처의 채팅 기록도 삭제합니다',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => '기기 공간 ${param1}% 사용(${param2})',
 			'common.tipDraft' => '임시 저장',
 			'common.tipFailed' => '작업 실패!',
@@ -5718,10 +5722,10 @@ extension on TranslationsKoKr {
 			'common.imageLoadFailed' => '불러오기 실패',
 			'common.loadFailedWithError' => ({required Object error}) => '불러오기 실패: ${error}',
 			'common.webAudioNotSupported' => 'Web에서는 음성 메시지 재생을 지원하지 않습니다',
-			'common.e2eeKeyRecreationFailed' => ({required Object error}) => '키 생성 실패: ${error}',
-			'common.redPacket' => '복주머니',
 			_ => null,
 		} ?? switch (path) {
+			'common.e2eeKeyRecreationFailed' => ({required Object error}) => '키 생성 실패: ${error}',
+			'common.redPacket' => '복주머니',
 			'common.transfer' => '송금',
 			'common.withdraw' => '출금',
 			'common.redPacketSend' => '복주머니 보내기',
@@ -6232,10 +6236,10 @@ extension on TranslationsKoKr {
 			'error.networkTroubleshootingStep3' => '3. 여전히 네트워크에 연결할 수 없는 경우, 휴대전화가 연결된 Wi-Fi가 인터넷에 액세스할 수 있는지 확인하거나 네트워크 운영자에게 문의해 주세요.',
 			'error.suggestCheckNetwork' => '네트워크 설정을 확인하는 것이 좋습니다.',
 			'error.e2eeErrTimeout' => '암호화 시간 초과, 네트워크 연결을 확인하고 다시 시도해주세요',
-			'error.e2eeErrNetwork' => '네트워크 오류로 암호화 실패, 메시지가 전송되지 않았습니다',
-			'error.e2eeErrPolicyNotReady' => '종단 간 암호화 정책이 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요',
 			_ => null,
 		} ?? switch (path) {
+			'error.e2eeErrNetwork' => '네트워크 오류로 암호화 실패, 메시지가 전송되지 않았습니다',
+			'error.e2eeErrPolicyNotReady' => '종단 간 암호화 정책이 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요',
 			'error.liveRoomTitleRequired' => '제목을 입력해주세요',
 			'group.enterSameGroup' => '주변 친구와 같은 그룹 채팅에 들어가세요',
 			'group.enterTheGroup' => '그룹 입장',
@@ -6746,10 +6750,10 @@ extension on TranslationsKoKr {
 			'organization.invitations.createInvitation' => '초대 만들기',
 			'organization.invitations.empty' => '초대가 없습니다',
 			'organization.invitations.emptyRecord' => '초대 기록이 없습니다',
-			'organization.invitations.orgLine' => ({required Object orgId}) => '기업 ${orgId}',
-			'organization.invitations.invitationLine' => ({required Object invitationId}) => '초대 ${invitationId}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.orgLine' => ({required Object orgId}) => '기업 ${orgId}',
+			'organization.invitations.invitationLine' => ({required Object invitationId}) => '초대 ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '대상 ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => '초대를 탭하면 바로 수락할 수 있습니다(토큰 불필요).\n수락 후 멤버십은 서버 기준을 따릅니다.',
 			'organization.invitations.revokeAction' => '철회',
@@ -7260,10 +7264,10 @@ extension on TranslationsKoKr {
 			'talkRecord.exportRegenerate' => '다시 생성',
 			'talkRecord.exportRemaining' => ({required Object minutes}) => '약 ${minutes}분 남음',
 			'talkRecord.exportTitle' => '텍스트 내보내기',
-			'talkRecord.fieldTitleLabel' => '제목',
-			'talkRecord.fieldTitlePlaceholder' => '선택 사항. 나중에 찾기 쉽습니다',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.fieldTitleLabel' => '제목',
+			'talkRecord.fieldTitlePlaceholder' => '선택 사항. 나중에 찾기 쉽습니다',
 			'talkRecord.filterAll' => '전체',
 			'talkRecord.filterOwned' => '내가 생성',
 			'talkRecord.filterShared' => '나에게 공유됨',

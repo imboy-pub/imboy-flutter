@@ -7,8 +7,8 @@
 /// 契约(钉死):
 ///   - isSentByMe = (messageAuthorId == currentUid)
 ///   - canRetry   = isSentByMe && status == MessageStatus.error
-///   - canRevoke  = isSentByMe  (derived getter)
-///   - canDeleteForEveryone = isSentByMe  (derived getter)
+///   - canRevoke  = 本人且已确认发送
+///   - canDeleteForEveryone = 本人且已确认发送
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -94,9 +94,27 @@ void main() {
   });
 
   // ─────────────────────────────────────────────────────────
+  // 仅本人已确认发送的消息可操作对端副本。
+  for (final status in [...MessageStatus.values, null]) {
+    test('本人消息 $status 的全员删除与撤回一致', () {
+      final caps = resolveLongPressCapabilities(
+        messageAuthorId: me,
+        currentUid: me,
+        messageStatus: status,
+      );
+      final confirmed =
+          status == MessageStatus.sent ||
+          status == MessageStatus.delivered ||
+          status == MessageStatus.seen;
+      expect(caps.canRevoke, confirmed);
+      expect(caps.canDeleteForEveryone, confirmed);
+      expect(caps.canRetry, status == MessageStatus.error);
+    });
+  }
+
   // 派生 getter:canRevoke / canDeleteForEveryone
   // ─────────────────────────────────────────────────────────
-  group('canRevoke (derived = isSentByMe)', () {
+  group('canRevoke (sent)', () {
     test('自己发送 → canRevoke=true', () {
       final caps = resolveLongPressCapabilities(
         messageAuthorId: me,
@@ -116,7 +134,31 @@ void main() {
     });
   });
 
-  group('canDeleteForEveryone (derived = isSentByMe)', () {
+  test('全员删除不支持时仍可独立撤回', () {
+    final caps = resolveLongPressCapabilities(
+      messageAuthorId: me,
+      currentUid: me,
+      messageStatus: MessageStatus.sent,
+      supportsEveryoneDelete: false,
+    );
+    expect(caps.canRevoke, isTrue);
+    expect(caps.canDeleteForEveryone, isFalse);
+  });
+
+  test('提交结果未知不重发或删除对端消息', () {
+    final caps = resolveLongPressCapabilities(
+      messageAuthorId: me,
+      currentUid: me,
+      messageStatus: MessageStatus.error,
+      outcomeUnknown: true,
+    );
+    expect(
+      caps.canRetry || caps.canRevoke || caps.canDeleteForEveryone,
+      isFalse,
+    );
+  });
+
+  group('canDeleteForEveryone (sent)', () {
     test('自己发送 → canDeleteForEveryone=true', () {
       final caps = resolveLongPressCapabilities(
         messageAuthorId: me,

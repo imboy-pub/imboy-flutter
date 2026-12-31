@@ -73,7 +73,7 @@ def tls_server(cert, key):
     return server
 
 
-def debug_overlay(root, cert):
+def debug_overlay(root, cert, *, local_api=False):
     overlay = root / 'android/app/src/gzCustomerDebug'
     if overlay.exists():
         raise RuntimeError('Debug overlay already exists; refusing to overwrite')
@@ -82,6 +82,11 @@ def debug_overlay(root, cert):
         overlay / 'res/xml/oa_native_test_security.xml': '<network-security-config><domain-config cleartextTrafficPermitted="false"><domain includeSubdomains="false">127.0.0.1</domain><trust-anchors><certificates src="@raw/oa_native_test_ca" /></trust-anchors></domain-config></network-security-config>',
         overlay / 'res/raw/oa_native_test_ca.crt': cert.read_text(),
     }
+    if local_api:
+        # Only the native fixture API uses HTTP on loopback. OA remains HTTPS.
+        policy = overlay / 'res/xml/oa_native_test_security.xml'
+        files[policy] = files[policy].replace(
+            'cleartextTrafficPermitted="false"', 'cleartextTrafficPermitted="true"')
     for path, content in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)

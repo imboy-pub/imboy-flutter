@@ -467,6 +467,39 @@ void _registerRecoveryInventoryTests(
     },
   );
 
+  test('新附件仅在声明和文件内容均匹配时复用恢复任务', () async {
+    final repo = repository();
+    final root = await Directory.systemTemp.createTemp('imboy-match-');
+    addTearDown(() => root.delete(recursive: true));
+    final uploader = ResumableAttachmentUploader(
+      repo: repo,
+      keyStore: keyStore(),
+      encrypt: false,
+      sessionGuard: (_) => true,
+      supportDirectory: () async => root,
+      cacheWriter: (write, _) => write(),
+    );
+    Future<String> prepare(Uint8List data, String anchor) =>
+        uploader.uploadProduction(
+          userId: _uidA,
+          bytes: data,
+          fileName: 'sample.bin',
+          mime: 'application/octet-stream',
+          scope: 'channel',
+          scopeRef: '77',
+          anchorMsgId: anchor,
+          prepareOnly: true,
+        );
+
+    final original = await prepare(_testBytes(), 'first');
+    expect(await prepare(_testBytes(), 'first'), original);
+    expect(await prepare(_testBytes(), 'second'), isNot(original));
+    final changed = Uint8List.fromList(_testBytes())..[0] ^= 1;
+    expect(await prepare(changed, 'first'), isNot(original));
+    expect(await prepare(_testBytes(), 'first'), original);
+    expect(await repo.listResumable(_uidA), hasLength(3));
+  });
+
   test('上传源文件落在持久 outbox（Application Support），不再写入 Caches', () async {
     final repo = repository();
     final keys = keyStore();

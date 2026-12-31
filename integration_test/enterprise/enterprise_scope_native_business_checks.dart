@@ -425,12 +425,25 @@ Future<void> checkNativeOa(WidgetTester tester) async {
     await pumpBrief();
   }
   expect(ready, 'ready', reason: 'OA 联调页应已加载');
+  if (const bool.fromEnvironment('IMBOY_LOCAL_OA_FIXTURE')) {
+    expect(
+      await eval(
+        'document.getElementById("oaGetCode").getAttribute("data-ready")',
+      ),
+      'yes',
+      reason: 'QA OA 联调页脚本未执行',
+    );
+  }
   await eval('document.getElementById("oaGetCode").click(); "clicked"');
 
   Map<String, dynamic>? codeData;
   final codeDeadline = DateTime.now().add(const Duration(seconds: 40));
   while (DateTime.now().isBefore(codeDeadline)) {
     final text = await eval('document.getElementById("oaResult").textContent');
+    if (const bool.fromEnvironment('IMBOY_LOCAL_OA_FIXTURE') &&
+        text.startsWith('{"error":')) {
+      fail('QA OA bridge failed: ${jsonDecode(text)['error']}');
+    }
     try {
       final decoded = jsonDecode(text);
       if (decoded is Map<String, dynamic> &&

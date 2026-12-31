@@ -97,8 +97,8 @@ void main() {
   late ApiTestClient clientB;
   String? gate;
 
-  setUpAll(() {
-    gate = _gateReason();
+  setUpAll(() async {
+    gate = _gateReason() ?? ApiTestConfig.skipReasonIfNoRealNetwork;
     clientA = ApiTestClient(
       baseUrl: ApiTestConfig.apiBaseUrl,
       deviceId: 'demoflow-df17-a',
@@ -107,20 +107,7 @@ void main() {
       baseUrl: ApiTestConfig.apiBaseUrl,
       deviceId: 'demoflow-df17-b',
     );
-  });
-
-  tearDownAll(() {
-    clientA.close();
-    clientB.close();
-  });
-
-  test('DF-17 本地转账闭环：topup → send → accept → 双方余额/流水回读', () async {
-    if (gate != null) return markTestSkipped(gate!);
-    final reason = ApiTestConfig.skipReasonIfNoRealNetwork;
-    if (reason != null) return markTestSkipped(reason);
-
-    // A：2026-08-27 起登录名为 account '50578'（alpha.69 密码协议后账号字段现状，
-    // md5 预哈希姿势实测可登录，见 test/demo_flow/wallet_flow.md 第 6.3 节）。
+    if (gate != null) return;
     final loginA = await clientA.login(
       account: ApiTestConfig.testPhone,
       password: ApiTestConfig.testPassword,
@@ -133,6 +120,16 @@ void main() {
       type: 'account',
     );
     expect(loginB['code'], 0, reason: '收款方 B 登录失败: ${loginB['msg']}');
+  });
+
+  tearDownAll(() {
+    clientA.close();
+    clientB.close();
+  });
+
+  test('DF-17 本地转账闭环：topup → send → accept → 双方余额/流水回读', () async {
+    if (gate != null) return markTestSkipped(gate!);
+
     final uidA = clientA.currentUid!;
     final uidB = clientB.currentUid!;
     _ev('登录成功 A(uid=$uidA) B(uid=$uidB)');
@@ -251,18 +248,6 @@ void main() {
         );
       }
 
-      final loginA = await clientA.login(
-        account: ApiTestConfig.testPhone,
-        password: ApiTestConfig.testPassword,
-        type: 'account',
-      );
-      expect(loginA['code'], 0);
-      final loginB = await clientB.login(
-        account: ApiTestConfig.testPhone2,
-        password: ApiTestConfig.testPassword2,
-        type: 'account',
-      );
-      expect(loginB['code'], 0);
       final uidB = clientB.currentUid!;
 
       final cBefore = _balanceOf(await clientB.get('/api/v1/wallet/balance'));
@@ -333,12 +318,6 @@ void main() {
   group('DF-17 转账错误分支（本地）', () {
     test('负数金额（-100）被下界拒绝且不崩溃', () async {
       if (gate != null) return markTestSkipped(gate!);
-      final login = await clientA.login(
-        account: ApiTestConfig.testPhone,
-        password: ApiTestConfig.testPassword,
-        type: 'account',
-      );
-      expect(login['code'], 0);
       // 2026-08-27 起 alpha.69 后端最低转账金额已由 100 分降为 1 分
       // （transfer_logic.erl:14 Amount >= 1，前端 transfer_send_page.dart 同步为 <1 拦截，
       // 两端一致）；99 分现为合法金额，本用例改为负数覆盖新下界。
@@ -356,12 +335,6 @@ void main() {
 
     test('非法格式金额（字符串小数）被拒绝且不崩溃', () async {
       if (gate != null) return markTestSkipped(gate!);
-      final login = await clientA.login(
-        account: ApiTestConfig.testPhone,
-        password: ApiTestConfig.testPassword,
-        type: 'account',
-      );
-      expect(login['code'], 0);
       final resp = await clientA.post(
         '/api/v1/wallet/transfer/send',
         data: {
@@ -376,12 +349,6 @@ void main() {
 
     test('金额缺失（0）被拒绝且不崩溃', () async {
       if (gate != null) return markTestSkipped(gate!);
-      final login = await clientA.login(
-        account: ApiTestConfig.testPhone,
-        password: ApiTestConfig.testPassword,
-        type: 'account',
-      );
-      expect(login['code'], 0);
       final resp = await clientA.post(
         '/api/v1/wallet/transfer/send',
         data: {
@@ -396,12 +363,6 @@ void main() {
 
     test('超出余额被拒绝且不崩溃', () async {
       if (gate != null) return markTestSkipped(gate!);
-      final login = await clientA.login(
-        account: ApiTestConfig.testPhone,
-        password: ApiTestConfig.testPassword,
-        type: 'account',
-      );
-      expect(login['code'], 0);
       final resp = await clientA.post(
         '/api/v1/wallet/transfer/send',
         data: {
@@ -416,12 +377,6 @@ void main() {
 
     test('空/非法 receiver_uid 被拒绝且不崩溃', () async {
       if (gate != null) return markTestSkipped(gate!);
-      final login = await clientA.login(
-        account: ApiTestConfig.testPhone,
-        password: ApiTestConfig.testPassword,
-        type: 'account',
-      );
-      expect(login['code'], 0);
       final empty = await clientA.post(
         '/api/v1/wallet/transfer/send',
         data: {'receiver_uid': '', 'amount': 100},

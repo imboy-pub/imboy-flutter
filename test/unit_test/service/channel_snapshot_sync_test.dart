@@ -151,6 +151,7 @@ class _FailingMessageOutbox extends ChannelMessageOutboxRepo {
   @override
   Future<void> enqueue(
     ChannelMessageModel message, {
+    bool publication = false,
     String? error,
     Transaction? txn,
   }) async => throw StateError('outbox failed');
@@ -197,6 +198,18 @@ class _DeferredSubscriptionsApi extends ChannelApi {
   }) {
     started.complete();
     return response.future;
+  }
+}
+
+class _FailOnceRepo extends ChannelMessageRepo {
+  int writes = 0;
+  @override
+  Future<void> saveMessage(
+    ChannelMessageModel message, {
+    Transaction? txn,
+  }) async {
+    if (++writes == 1) throw StateError('first write failed');
+    await super.saveMessage(message, txn: txn);
   }
 }
 
@@ -825,6 +838,95 @@ void main() {
     expect(await db.query(ChannelPublishOutboxRepo.tableName), isEmpty);
   });
 
+  test('迟到的发布响应不能覆盖先到的频道编辑', () async {
+    await syncChannelSnapshot(
+      repo: ChannelRepo(),
+      channels: [_channel(10)],
+      isCurrent: () => true,
+    );
+    final response = Completer<ChannelMessageModel?>();
+    final service = ChannelService.forTest(
+      api: _PublishApi(response.future),
+      repo: ChannelRepo(),
+      outboxRepo: ChannelMessageOutboxRepo(),
+      bindPublishDatabase: true,
+    );
+    final original = ChannelMessageModel(
+      id: 101,
+      channelId: 10,
+      content: 'original',
+      msgType: 'channel_text',
+      createdAt: DateTime.utc(2026),
+    );
+    final pending = service.publishMessage(
+      channelId: '10',
+      content: 'original',
+      msgType: 'channel_text',
+    );
+    await db.transaction((txn) async {
+      final repo = ChannelMessageRepo();
+      await repo.saveMessage(original, txn: txn);
+      await repo.editChannelMessage('10', '101', 'edited', txn);
+    });
+    response.complete(original);
+    expect((await pending)?.id, '101');
+    expect((await db.query('channel_message')).single['content'], 'edited');
+    expect(await db.query(ChannelMessageOutboxRepo.tableName), isEmpty);
+  });
+
+  test('发布回包不能替换队列中同 ID 的同步更新', () async {
+    final outbox = ChannelMessageOutboxRepo();
+    ChannelMessageModel snapshot(String content) => ChannelMessageModel(
+      id: 106,
+      channelId: 10,
+      content: content,
+      msgType: 'channel_text',
+      createdAt: DateTime.utc(2026),
+    );
+    await outbox.enqueue(snapshot('edited'));
+    await outbox.enqueue(snapshot('original'), publication: true);
+    await db.transaction((txn) async {
+      await outbox.enqueue(snapshot('original'), publication: true, txn: txn);
+      final entry = await outbox.current('106', txn);
+      expect(entry?.publication, isFalse);
+      expect(entry?.message.content, 'edited');
+    });
+  });
+
+  test('消息 outbox 重放保留先到的编辑', () async {
+    await syncChannelSnapshot(
+      repo: ChannelRepo(),
+      channels: [_channel(10)],
+      isCurrent: () => true,
+    );
+    final outbox = ChannelMessageOutboxRepo();
+    final original = ChannelMessageModel(
+      id: 106,
+      channelId: 10,
+      content: 'pending',
+      msgType: 'channel_text',
+      createdAt: DateTime.utc(2026),
+    );
+    await outbox.enqueue(original, publication: true);
+    await db.transaction((txn) async {
+      final repo = ChannelMessageRepo();
+      await repo.saveMessage(original, txn: txn);
+      await repo.editChannelMessage('10', '106', 'edited', txn);
+    });
+    final service = ChannelService.forTest(
+      api: _FailPublishApi(),
+      repo: ChannelRepo(),
+      publishOutboxRepo: ChannelPublishOutboxRepo(),
+      outboxRepo: outbox,
+      bindPublishDatabase: true,
+    );
+    expect(
+      (await service.getMessages(channelId: '10')).single.content,
+      'edited',
+    );
+    expect(await db.query(ChannelMessageOutboxRepo.tableName), isEmpty);
+  });
+
   test('服务端成功但缓存失败时原子保留消息重试', () async {
     await syncChannelSnapshot(
       repo: ChannelRepo(),
@@ -1115,6 +1217,39 @@ void main() {
     ]);
     expect(await pending, isEmpty);
     expect(await db.query('channel_message'), isEmpty);
+    expect(await db.query(ChannelMessageOutboxRepo.tableName), isEmpty);
+  });
+
+  test('同步写入失败后重放仍更新旧缓存', () async {
+    await syncChannelSnapshot(
+      repo: ChannelRepo(),
+      channels: [_channel(10)],
+      isCurrent: () => true,
+    );
+    final message = ChannelMessageModel(
+      id: 110,
+      channelId: 10,
+      content: 'network',
+      msgType: 'channel_text',
+      createdAt: DateTime.utc(2026),
+    );
+    await db.transaction((txn) async {
+      final repo = ChannelMessageRepo();
+      await repo.saveMessage(message, txn: txn);
+      await repo.editChannelMessage('10', '110', 'old', txn);
+    });
+    final cache = _FailOnceRepo();
+    final service = ChannelService.forTest(
+      api: _MessagesApi([message]),
+      repo: ChannelRepo(),
+      messageRepo: cache,
+      publishOutboxRepo: ChannelPublishOutboxRepo(),
+      outboxRepo: ChannelMessageOutboxRepo(),
+      bindPublishDatabase: true,
+    );
+    expect((await service.syncMessages(channelId: '10')).single.id, '110');
+    expect(cache.writes, 2);
+    expect((await db.query('channel_message')).single['content'], 'network');
     expect(await db.query(ChannelMessageOutboxRepo.tableName), isEmpty);
   });
 

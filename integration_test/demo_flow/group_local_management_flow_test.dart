@@ -22,6 +22,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:io' show stdout;
+
 import 'package:test/test.dart';
 
 import '../../test/unit_test/api/api_test_client.dart';
@@ -109,6 +111,26 @@ void main() {
     );
   }
 
+  // Journal 提交与查询投影分离。只轮询读取，写操作仅发送一次。
+  Future<Map<String, dynamic>> readProjection(
+    Map<String, dynamic> reply,
+    Future<Map<String, dynamic>> Function() read,
+    bool Function(Map<String, dynamic>) ready,
+  ) async {
+    final receipt = reply['payload'] as Map;
+    expect(receipt['result'], anyOf('committed', 'duplicate'));
+    expect(receipt['journal_event_id'], isNotEmpty);
+    final watch = Stopwatch()..start();
+    var row = await read();
+    while (!ready(row) && watch.elapsed < const Duration(seconds: 5)) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      row = await read();
+    }
+    // 保留首读与最终一致性之间的耗时，超时由调用方精确断言。
+    stdout.writeln('DF-09 projection_ms=${watch.elapsedMilliseconds}');
+    return row;
+  }
+
   test('DF-09-1 建群并写入群名与公告，服务端回读', () async {
     if (!requireReady()) return;
     // add/face2face 共用 uid 维度 three_second_once 限流桶；保护跨文件/上一轮
@@ -151,19 +173,37 @@ void main() {
     await throttleGap();
     final up = await clientA.post(
       '/api/v1/group_member/role',
-      data: {'gid': gid, 'user_id': uidB, 'role': 3},
+      data: {
+        'gid': gid,
+        'user_id': uidB,
+        'role': 3,
+        'request_id': 'df09-promote-${DateTime.now().microsecondsSinceEpoch}',
+      },
     );
     ApiAssert.success(up, context: 'group_member/role 1->3');
-    var rowB = await fetchMember(uidB);
+    var rowB = await readProjection(
+      up,
+      () => fetchMember(uidB),
+      (row) => row['role'] == 3,
+    );
     expect(rowB['role'], 3, reason: '提升后 B 角色应为 3，实际=$rowB');
 
     await throttleGap();
     final down = await clientA.post(
       '/api/v1/group_member/role',
-      data: {'gid': gid, 'user_id': uidB, 'role': 1},
+      data: {
+        'gid': gid,
+        'user_id': uidB,
+        'role': 1,
+        'request_id': 'df09-restore-${DateTime.now().microsecondsSinceEpoch}',
+      },
     );
     ApiAssert.success(down, context: 'group_member/role 3->1');
-    rowB = await fetchMember(uidB);
+    rowB = await readProjection(
+      down,
+      () => fetchMember(uidB),
+      (row) => row['role'] == 1,
+    );
     expect(rowB['role'], 1, reason: '恢复后 B 角色应为 1，实际=$rowB');
   });
 
@@ -205,20 +245,20 @@ void main() {
     if (!requireReady()) return;
     if (gid.isEmpty) return markTestSkipped('依赖 DF-09-1 建群（限流间隔）');
 
-    // 专用一次性面对面群：B 登记暗号 → A 凭暗号加入 → B 凭暗号加入 →
-    // A face2face_save 落库建群（save 调用方成为 group 行 owner，即 A）。
+    // A 登记后即为群主，B 使用同一暗号加入，A 保存并发起转让。
     await throttleGap();
     final code = '${1000 + DateTime.now().millisecondsSinceEpoch % 9000}';
     const lng = '113.951220';
     const lat = '22.553590';
-    final reg = await clientB.get(
+    final reg = await clientA.get(
       '/api/v1/group/face2face',
       queryParameters: {'code': code, 'longitude': lng, 'latitude': lat},
     );
-    ApiAssert.success(reg, context: 'group/face2face B 登记暗号');
+    ApiAssert.success(reg, context: 'group/face2face A 登记暗号');
     final fGid = '${(reg['payload'] as Map)['gid'] ?? ''}';
-    expect(fGid.isNotEmpty, isTrue, reason: 'face2face B 未返回 gid');
+    expect(fGid.isNotEmpty, isTrue, reason: 'face2face A 未返回 gid');
 
+    await throttleGap();
     final joinA = await clientA.get(
       '/api/v1/group/face2face',
       queryParameters: {'code': code, 'longitude': lng, 'latitude': lat},
@@ -236,9 +276,9 @@ void main() {
       '/api/v1/group/face2face_save',
       data: {'code': code, 'gid': fGid},
     );
-    ApiAssert.success(save, context: 'group/face2face_save A 建群行');
+    ApiAssert.success(save, context: 'group/face2face_save A 确认群');
 
-    // 前置回读：save 调用方 A 为群主（role=4），B 为普通成员（role=1）。
+    // 前置回读：登记人 A 为群主（role=4），B 为普通成员（role=1）。
     var detail = await clientA.get(
       '/api/v1/group/detail',
       queryParameters: {'gid': fGid},
@@ -247,21 +287,28 @@ void main() {
     expect(
       '${(detail['payload'] as Map)['owner_uid'] ?? ''}',
       uidA,
-      reason: '转让前 owner 应为 save 调用方 A',
+      reason: '转让前 owner 应为 登记人 A',
     );
 
     // 群主转让 A→B。
     final transfer = await clientA.post(
       '/api/v1/group/transfer',
-      data: {'gid': fGid, 'new_owner_uid': uidB},
+      data: {
+        'gid': fGid,
+        'new_owner_uid': uidB,
+        'request_id': 'df09-transfer-${DateTime.now().microsecondsSinceEpoch}',
+      },
     );
     ApiAssert.success(transfer, context: 'group/transfer A->B');
 
-    detail = await clientA.get(
-      '/api/v1/group/detail',
-      queryParameters: {'gid': fGid},
-    );
-    ApiAssert.success(detail, context: 'group/detail after transfer');
+    detail = await readProjection(transfer, () async {
+      final current = await clientA.get(
+        '/api/v1/group/detail',
+        queryParameters: {'gid': fGid},
+      );
+      ApiAssert.success(current, context: 'group/detail after transfer');
+      return current;
+    }, (row) => '${(row['payload'] as Map)['owner_uid']}' == uidB);
     expect(
       '${(detail['payload'] as Map)['owner_uid'] ?? ''}',
       uidB,
@@ -286,8 +333,16 @@ void main() {
     // （B 现为群主、权限校验可通过，被限流拦截证明不可立即回收）。
     final back = await clientB.post(
       '/api/v1/group/transfer',
-      data: {'gid': fGid, 'new_owner_uid': uidA},
+      data: {
+        'gid': fGid,
+        'new_owner_uid': uidA,
+        'request_id': 'df09-return-${DateTime.now().microsecondsSinceEpoch}',
+      },
     );
-    ApiAssert.failure(back, context: 'group/transfer 立即转回应被限流拒绝');
+    ApiAssert.failure(
+      back,
+      expectedCode: 429,
+      context: 'group/transfer 立即转回应被限流拒绝',
+    );
   });
 }

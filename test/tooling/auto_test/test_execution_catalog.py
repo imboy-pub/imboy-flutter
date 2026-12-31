@@ -773,7 +773,7 @@ class BackendProductContractTests(unittest.TestCase):
                              {p: sum(r['product_profile'] == p for r in api)
                               for p in ('phase1_delivery', 'full-selected')})
             for row in api:
-                expected = 'community' if row['product_profile'] == 'full-selected' else 'phase1_delivery'
+                expected = 'standard' if row['product_profile'] == 'full-selected' else 'phase1_delivery'
                 self.assertEqual(expected, row['product_contract']['backend_runtime_profile'])
             backup = [r for r in api if r['target'].endswith('/e2ee_backup_api_test.dart')]
             self.assertEqual(2, len(backup))

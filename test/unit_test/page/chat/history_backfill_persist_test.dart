@@ -27,6 +27,7 @@ import 'package:imboy/service/event_bus.dart';
 import 'package:imboy/service/events/message_events.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/service/storage.dart';
+import 'package:imboy/store/model/message_model.dart' show IMBoyMessageStatus;
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/store/repository/offline_message_writer.dart';
 import 'package:imboy/utils/conversation_uk3_generator.dart';
@@ -89,6 +90,71 @@ void main() {
   }
 
   group('BUG#119 history 落库闭环', () {
+    for (final outgoing in [true, false]) {
+      test(
+        'C2C archive restores confirmed read (outgoing=$outgoing)',
+        () async {
+          final repo = MessageRepo(tableName: MessageRepo.c2cTable);
+          final row = c2cHistoryRow(
+            convSeq: 701,
+            from: int.parse(outgoing ? backfillCurrentUid : backfillPeerUid),
+            to: int.parse(outgoing ? backfillPeerUid : backfillCurrentUid),
+            payload: '{"text":"read"}',
+          )..['c2c_read'] = true;
+          final wire = archiveRowToOfflineShape(row);
+          await repo.batchInsertOfflineMessages([wire], trustedArchive: true);
+          final stored = await repo.find(row['msg_id'].toString());
+          expect(stored?.status, IMBoyMessageStatus.seen);
+          expect((await db.query('conversation')).single['unread_num'], 0);
+        },
+      );
+    }
+
+    test(
+      'offline C2C HTTP receipts restore only confirmed incoming reads',
+      () async {
+        final repo = MessageRepo(tableName: MessageRepo.c2cTable);
+        for (final seen in [true, false]) {
+          final row = c2cHistoryRow(
+            convSeq: seen ? 705 : 706,
+            from: int.parse(backfillPeerUid),
+            to: int.parse(backfillCurrentUid),
+            payload: '{"text":"offline","c2c_read":true}',
+          )..['c2c_read'] = seen;
+          final wire = archiveRowToOfflineShape(row)..remove('chat_type');
+          await repo.batchInsertOfflineMessages([
+            wire,
+          ], trustedC2cOffline: true);
+          final stored = await repo.find(row['msg_id'].toString());
+          expect(
+            stored?.status,
+            seen ? IMBoyMessageStatus.seen : IMBoyMessageStatus.delivered,
+          );
+        }
+        expect((await db.query('conversation')).single['unread_num'], 1);
+      },
+    );
+
+    test(
+      'untrusted frames and payload fields cannot certify read status',
+      () async {
+        final repo = MessageRepo(tableName: MessageRepo.c2cTable);
+        for (final (seq, trusted) in [(702, false), (703, true)]) {
+          final row = c2cHistoryRow(
+            convSeq: seq,
+            from: int.parse(backfillPeerUid),
+            to: int.parse(backfillCurrentUid),
+            payload: '{"text":"unread","c2c_read":true}',
+          )..['c2c_read'] = trusted ? 'true' : true;
+          await repo.batchInsertOfflineMessages([
+            archiveRowToOfflineShape(row),
+          ], trustedArchive: trusted);
+          final stored = await repo.find(row['msg_id'].toString());
+          expect(stored?.status, IMBoyMessageStatus.delivered);
+        }
+      },
+    );
+
     test('C2C history 行落库后 pageForConversation 能查到', () async {
       final rows = [
         c2cHistoryRow(

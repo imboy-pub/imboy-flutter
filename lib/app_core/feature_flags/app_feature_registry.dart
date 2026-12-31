@@ -96,8 +96,10 @@ class AppFeatureRegistry {
         ),
       );
       if (!persisted || !current()) return false;
+      // Resume can return the same flags. Only changes invalidate the router.
+      final changed = !mapEquals(_cache, normalized);
       _cache = normalized;
-      revision.value++;
+      if (changed) revision.value++;
       return true;
     } catch (error) {
       debugPrint('[app_feature_registry] setMap error: $error');

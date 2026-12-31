@@ -66,11 +66,15 @@ Future<void> _flushChatPending(ChatNotifier notifier, String key) async {
     final again = notifier._pendingFlushAgain.remove(key);
     if (active && (retry || again) && notifier._preferences.isCurrent) {
       if (key == ChatNotifier._spPendingReadReceiptsKey) {
-        notifier._readReceiptFlushTimer?.cancel();
-        notifier._readReceiptFlushTimer = Timer(
-          retry ? const Duration(seconds: 5) : Duration.zero,
-          notifier._flushPendingReadReceipts,
-        );
+        // A new batch may already be scheduled or have fired during this flush.
+        // Only a retry with no fresh work should wait for the backoff.
+        if (again || notifier._readReceiptFlushTimer?.isActive != true) {
+          notifier._readReceiptFlushTimer?.cancel();
+          notifier._readReceiptFlushTimer = Timer(
+            again ? Duration.zero : const Duration(seconds: 5),
+            notifier._flushPendingReadReceipts,
+          );
+        }
       } else if (again) {
         unawaited(notifier._flushPending(key));
       }

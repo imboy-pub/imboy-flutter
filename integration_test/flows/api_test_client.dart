@@ -147,7 +147,14 @@ class FlowApiClient {
     bool plainPassword = false,
   }) async {
     // 自动推断 type：包含 @ 的是 email，否则默认 mobile
-    final loginType = type ?? (account.contains('@') ? 'email' : 'mobile');
+    const configuredLoginType = String.fromEnvironment('TEST_LOGIN_TYPE');
+    final loginType =
+        type ??
+        (configuredLoginType.isNotEmpty
+            ? configuredLoginType
+            : account.contains('@')
+            ? 'email'
+            : 'mobile');
     final loginCos =
         _deviceTypeOverride ??
         (Platform.isAndroid

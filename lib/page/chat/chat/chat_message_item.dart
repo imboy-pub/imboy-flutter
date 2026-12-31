@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:imboy/theme/default/app_spacing.dart';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -8,7 +6,7 @@ import 'package:flutter_chat_core/flutter_chat_core.dart';
 import 'package:flutter_chat_ui/flutter_chat_ui.dart'
     show ChatMessage, Username;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:visibility_detector/visibility_detector.dart';
+import 'package:imboy/page/chat/chat/visible_read_detector.dart';
 
 import 'package:imboy/component/chat/performance_monitor.dart';
 import 'package:imboy/component/ui/app_loading.dart';
@@ -75,7 +73,6 @@ class ChatMessageItem extends ConsumerWidget {
     required this.targetMessageKey,
     required this.burnTicker,
     required this.performanceMonitor,
-    required this.readDelayTimers,
     required this.readCommitted,
     required this.onMessageStatusTap,
     required this.onVisibleRead,
@@ -95,7 +92,6 @@ class ChatMessageItem extends ConsumerWidget {
   final GlobalKey targetMessageKey;
   final Stream<int> burnTicker;
   final ChatPerformanceMonitor performanceMonitor;
-  final Map<String, Timer> readDelayTimers;
   final Set<String> readCommitted;
   final void Function(BuildContext ctx, Message msg) onMessageStatusTap;
 
@@ -343,35 +339,27 @@ class ChatMessageItem extends ConsumerWidget {
     );
     final int delayMs = normalizeVisibilityDelayMs(s.visibilityReadDelayMs);
 
-    return VisibilityDetector(
-      key: Key('msg_vis_${message.id}'),
-      onVisibilityChanged: (info) {
-        final fraction = info.visibleFraction;
+    final incoming = message.authorId != currentUser.id;
+    return VisibleReadDetector(
+      key: ValueKey(message.id),
+      messageId: message.id,
+      threshold: fractionThreshold,
+      delay: Duration(milliseconds: delayMs),
+      onVisibility: (fraction) {
         if (fraction > 0.1) {
           performanceMonitor.markMessageVisible(message.id);
         } else {
           performanceMonitor.markMessageInvisible(message.id);
         }
-
-        final isIncoming = message.authorId != currentUser.id;
-        if (!isIncoming) return;
-        if (readCommitted.contains(message.id)) return;
-
-        if (fraction >= fractionThreshold) {
-          readDelayTimers[message.id]?.cancel();
-          readDelayTimers[message.id] = Timer(
-            Duration(milliseconds: delayMs),
-            () async {
-              if (performanceMonitor.isMessageVisible(message.id)) {
+      },
+      onRead: !incoming || readCommitted.contains(message.id)
+          ? null
+          : () async {
+              if (!readCommitted.contains(message.id)) {
                 await onVisibleRead(message);
               }
+              return readCommitted.contains(message.id);
             },
-          );
-        } else {
-          readDelayTimers[message.id]?.cancel();
-          readDelayTimers.remove(message.id);
-        }
-      },
       child: effectiveMsg,
     );
   }

@@ -61,7 +61,7 @@ class UploadProgressSession {
     final token = owner;
     if (token == null) return Future.value();
     actor.removeAuthListener(_onAuthChange);
-    return AppLoading.dismissOwnedProgress(token);
+    return AppLoading.dismissOwnedProgress(token, animation: false);
   }
 }
 

@@ -33,6 +33,15 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
   int _messageGeneration = 0;
   int _channelLoadGeneration = 0;
   int _channelTargetGeneration = 0;
+  // REST 返回前还不知道正式 ID，只在本次发布期间记录先到的删除事件。
+  Set<String>? _removedDuringPublish;
+  Set<String>? _removedDuringPage;
+
+  void _advanceChannelTarget() {
+    _channelTargetGeneration++;
+    _removedDuringPublish = null;
+    _removedDuringPage = null;
+  }
 
   @override
   ChannelDetailState build() {
@@ -72,7 +81,7 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
     _messageCursor = null;
     _messageGeneration++;
     _channelLoadGeneration++;
-    _channelTargetGeneration++;
+    _advanceChannelTarget();
     state = const ChannelDetailState();
   }
 
@@ -113,11 +122,11 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
     final service = ref.read(channelServiceProvider);
     if (_channelId != channelId) {
       _snapshotCurrentTarget();
-      _channelTargetGeneration++;
+      _advanceChannelTarget();
       _channelId = null;
       state = _restoredInitialState(channelId);
     } else if (state.channel != null && state.channel!.scope != 'personal') {
-      _channelTargetGeneration++;
+      _advanceChannelTarget();
       _channelId = null;
       state = _restoredInitialState(channelId);
     }
@@ -132,7 +141,7 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
       iPrint('loadChannel cache failed: $error');
       if (!ref.mounted || loadGeneration != _channelLoadGeneration) return;
       _channelId = null;
-      _channelTargetGeneration++;
+      _advanceChannelTarget();
       state = const ChannelDetailState().copyWith(error: t.common.loadError);
       return;
     }
@@ -218,7 +227,7 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
           (e is http.HttpException && {502, 503, 504}.contains(e.code));
       if (!temporaryFailure) {
         _channelId = null;
-        _channelTargetGeneration++;
+        _advanceChannelTarget();
         _messageGeneration++;
         state = const ChannelDetailState().copyWith(error: t.common.loadError);
         return;
@@ -253,24 +262,34 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
     int limit = 20,
   }) async {
     final generation = _messageGeneration;
+    final removed = _removedDuringPage = <String>{...?_removedDuringPublish};
+    bool current() =>
+        ref.mounted &&
+        generation == _messageGeneration &&
+        identical(removed, _removedDuringPage);
     try {
       final page = await _api.getMessagesPage(
         channelId: channelId,
         cursor: cursor,
         limit: limit,
       );
-      if (!ref.mounted || generation != _messageGeneration) return;
+      if (!current()) return;
       _messageCursor = page.nextCursor;
+      final items = page.list.where((row) => !removed.contains(row.id));
       state = state.copyWith(
         messages: cursor == null
-            ? page.list
-            : [...state.messages, ...page.list],
+            ? items.toList(growable: false)
+            : [...state.messages, ...items],
         hasMore: page.hasMore,
       );
     } catch (e) {
       iPrint('loadMessages failed: $e');
-      if (!ref.mounted || generation != _messageGeneration) return;
+      if (!current()) return;
       state = state.copyWith(error: t.common.loadError);
+    } finally {
+      if (identical(removed, _removedDuringPage)) {
+        _removedDuringPage = null;
+      }
     }
   }
 
@@ -318,6 +337,7 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
       return false;
     }
 
+    final removed = _removedDuringPublish = <String>{...?_removedDuringPage};
     state = state.copyWith(isPublishing: true);
 
     try {
@@ -335,27 +355,16 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
           );
 
       if (!ref.mounted ||
+          !identical(_removedDuringPublish, removed) ||
           generation != _channelTargetGeneration ||
           targetChannelId != _channelId) {
         return false;
       }
-      if (message != null) {
-        // 添加到消息列表开头
-        state = state.copyWith(
-          messages: [message, ...state.messages],
-          isPublishing: false,
-          error: null,
-        );
-        return true;
-      }
-      state = state.copyWith(
-        isPublishing: false,
-        error: t.channel.publishFailed,
-      );
-      return false;
+      return _finishPublish(message, removed);
     } catch (e) {
       iPrint('publishMessage failed: $e');
       if (ref.mounted &&
+          identical(_removedDuringPublish, removed) &&
           generation == _channelTargetGeneration &&
           targetChannelId == _channelId) {
         state = state.copyWith(
@@ -364,6 +373,10 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
         );
       }
       return false;
+    } finally {
+      if (identical(_removedDuringPublish, removed)) {
+        _removedDuringPublish = null;
+      }
     }
   }
 
@@ -390,6 +403,7 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
     if (currentChannel != null && !currentChannel.userRole.canPublish) {
       return false;
     }
+    final removed = _removedDuringPublish = <String>{...?_removedDuringPage};
     state = state.copyWith(isPublishing: true);
     try {
       final normalizedType = ChannelMessageType.fromMessageType(msgType);
@@ -402,31 +416,22 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
             payload: payload,
             isTargetCurrent: () =>
                 ref.mounted &&
+                identical(_removedDuringPublish, removed) &&
                 generation == _channelTargetGeneration &&
                 targetChannelId == _channelId,
             reserve: reserve,
           );
       if (!ref.mounted ||
+          !identical(_removedDuringPublish, removed) ||
           generation != _channelTargetGeneration ||
           targetChannelId != _channelId) {
         return false;
       }
-      if (message != null) {
-        state = state.copyWith(
-          messages: [message, ...state.messages],
-          isPublishing: false,
-          error: null,
-        );
-        return true;
-      }
-      state = state.copyWith(
-        isPublishing: false,
-        error: t.channel.publishFailed,
-      );
-      return false;
+      return _finishPublish(message, removed);
     } catch (e) {
       iPrint('publishRecoveredMessage failed: $e');
       if (ref.mounted &&
+          identical(_removedDuringPublish, removed) &&
           generation == _channelTargetGeneration &&
           targetChannelId == _channelId) {
         state = state.copyWith(
@@ -435,7 +440,33 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
         );
       }
       return false;
+    } finally {
+      if (identical(_removedDuringPublish, removed)) {
+        _removedDuringPublish = null;
+      }
     }
+  }
+
+  bool _finishPublish(ChannelMessageModel? message, Set<String> removed) {
+    if (message == null) {
+      state = state.copyWith(
+        isPublishing: false,
+        error: t.channel.publishFailed,
+      );
+      return false;
+    }
+    final visible = removed.isEmpty
+        ? state.messages
+        : state.messages.where((row) => !removed.contains(row.id)).toList();
+    final alreadyHandled =
+        removed.contains(message.id) ||
+        visible.any((row) => row.id == message.id);
+    state = state.copyWith(
+      messages: alreadyHandled ? visible : [message, ...visible],
+      isPublishing: false,
+      error: null,
+    );
+    return true;
   }
 
   /// 走 ChannelService，保证服务端、本地 DB、事件三者一致。
@@ -452,6 +483,10 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
 
     try {
       final incoming = ChannelMessageModel.fromJson(event.message);
+      if ((_removedDuringPublish?.contains(incoming.id) ?? false) ||
+          (_removedDuringPage?.contains(incoming.id) ?? false)) {
+        return;
+      }
       final exists = state.messages.any((msg) => msg.id == incoming.id);
       if (exists) return;
 
@@ -470,13 +505,7 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
     if (_channelId == null || event.channelId != _channelId) return;
     if (!ref.mounted) return;
 
-    final nextMessages = state.messages
-        .where((message) => message.id.toString() != event.messageId)
-        .toList(growable: false);
-    if (nextMessages.length == state.messages.length) {
-      return;
-    }
-    state = state.copyWith(messages: nextMessages);
+    removeMessageLocally(event.messageId);
   }
 
   void _handleChannelStateChanged(ChannelStateChangedEvent event) {
@@ -553,7 +582,7 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
     _channelId = null;
     _messageCursor = null;
     _channelLoadGeneration++;
-    _channelTargetGeneration++;
+    _advanceChannelTarget();
     _messageGeneration++;
     state = const ChannelDetailState().copyWith(
       error: t.channel.channelDeleted,
@@ -608,6 +637,8 @@ class ChannelDetailNotifier extends _$ChannelDetailNotifier {
 
   /// 立刻从列表移除指定消息
   void removeMessageLocally(String messageId) {
+    _removedDuringPublish?.add(messageId);
+    _removedDuringPage?.add(messageId);
     final nextMessages = state.messages
         .where((message) => message.id.toString() != messageId)
         .toList(growable: false);

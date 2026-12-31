@@ -428,13 +428,18 @@ class AttachmentUploadTaskRepo {
     return rows.map(AttachmentUploadTask.fromMap).toList();
   }
 
-  Future<List<AttachmentUploadTask>> listBusinessPending(String userId) async {
+  Future<List<AttachmentUploadTask>> listBusinessPending(
+    String userId, {
+    String? anchorMsgId,
+  }) async {
     final db = await _boundDb;
     if (db == null) throw StateError('upload journal database unavailable');
     final rows = await db.query(
       tableName,
-      where: 'user_id = ? AND business_intent IS NOT NULL',
-      whereArgs: [userId],
+      where: anchorMsgId == null
+          ? 'user_id = ? AND business_intent IS NOT NULL'
+          : 'user_id = ? AND business_intent IS NOT NULL AND anchor_msg_id = ?',
+      whereArgs: [userId, ?anchorMsgId],
     );
     return rows.map(AttachmentUploadTask.fromMap).toList();
   }
@@ -872,9 +877,13 @@ class AttachmentUploadTaskRepo {
         whereArgs: [anchor],
         limit: 1,
       );
-      if (messages.isNotEmpty &&
-          messages.single['status'] == IMBoyMessageStatus.sent) {
-        return false;
+      if (messages.isNotEmpty) {
+        final status = messages.single['status'] as int?;
+        if (!IMBoyMessageStatus.isInFlightStatus(status) &&
+            status != IMBoyMessageStatus.error &&
+            status != IMBoyMessageStatus.outcomeUnknown) {
+          return false;
+        }
       }
       for (var i = 0; i < managed.length; i++) {
         await tx.update(
@@ -892,11 +901,11 @@ class AttachmentUploadTaskRepo {
       await tx.update(
         table,
         {'status': IMBoyMessageStatus.error},
-        where: 'id = ? AND status NOT IN (?, ?)',
+        where: 'id = ? AND status IN (?, ?)',
         whereArgs: [
           anchor,
-          IMBoyMessageStatus.sent,
-          IMBoyMessageStatus.outcomeUnknown,
+          IMBoyMessageStatus.sending,
+          IMBoyMessageStatus.pendingRetry,
         ],
       );
       if (!isCurrent()) throw StateError('outbox account changed');

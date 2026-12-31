@@ -50,6 +50,7 @@ import 'package:imboy/component/ui/badge_widget.dart';
 import 'package:imboy/store/api/workspace_api.dart';
 import 'package:imboy/store/model/workspace_conversation_model.dart'
     show WorkspaceConversationModel;
+import 'package:imboy/config/local_oa_fixture.dart';
 import 'package:imboy/config/init.dart' show AppInitializer, navigatorKey;
 import 'package:imboy/service/sqlite.dart' show SqliteService;
 
@@ -75,10 +76,15 @@ void main() {
     expect(rootDepartment, matches(RegExp(r'^[1-9][0-9]+$')));
     expect(childDepartment, matches(RegExp(r'^[1-9][0-9]+$')));
     final package = await PackageInfo.fromPlatform();
-    expect(
-      package.packageName,
-      Platform.isMacOS ? 'pub.imboy.app' : 'pub.imboy.app.gzcustomer',
-    );
+    if (LocalOaFixture.requested) {
+      expect(Platform.isAndroid, isTrue);
+      expect(package.packageName, LocalOaFixture.package);
+    } else {
+      expect(
+        package.packageName,
+        Platform.isMacOS ? 'pub.imboy.app' : 'pub.imboy.app.gzcustomer',
+      );
+    }
 
     if (Platform.isMacOS) {
       final root = await tester.runAsync(isolateMacosStorage);
@@ -101,6 +107,9 @@ void main() {
     await tester.runAsync(app.bootstrap);
     // Preserve the integration binding's failure reporting after app logging setup.
     FlutterError.onError = testErrorHandler;
+    if (LocalOaFixture.requested) {
+      expect(LocalOaFixture.enabled, isTrue);
+    }
     await waitFor(
       tester,
       find.byWidgetPredicate(

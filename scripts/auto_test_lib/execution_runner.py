@@ -355,6 +355,7 @@ def reconcile(plan, results, upstream=None, *, worker_platform=None, worker_suit
               'TEST_FAILED' if exit_code == 1 else 'NONE')
     return {'status': {0: 'PASS', 1: 'FAIL', 2: 'BLOCKED'}[exit_code], 'reason_code': reason,
             'exit_code': exit_code, 'profile': plan.get('profile'), 'commit': plan.get('commit'),
+            'source_fingerprint': plan.get('source_fingerprint'),
             'scope': 'worker' if is_worker else plan.get('scope', plan.get('profile')),
             'complete_regression': bool(exit_code == 0 and plan.get('full_regression') and not is_worker),
             'expected_instances': len(expected), 'reported_instances': len(rows) - len(missing),

@@ -13,12 +13,28 @@
 ///   - null     → (null, null)
 library;
 
+import 'package:imboy/i18n/strings.g.dart' show t;
+import 'package:imboy/page/chat/chat/services/message_handling_service.dart'
+    show MessageHandlingService;
+import 'package:imboy/service/message_retry.dart' show ManualRetryResult;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_chat_core/flutter_chat_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/page/chat/chat/utils/message_status_icon_rules.dart';
 
 void main() {
+  test('手动重试分别提示已提交、已确认、等待确认和失败', () {
+    final feedback = MessageHandlingService.retryFeedback;
+    expect(feedback(ManualRetryResult.submitted), t.chat.retrySubmitted);
+    expect(feedback(ManualRetryResult.confirmed), t.chat.chatStatusSent);
+    expect(
+      feedback(ManualRetryResult.unconfirmed),
+      t.chat.retryAwaitingConfirmation,
+    );
+    expect(feedback(ManualRetryResult.failed), t.common.sendFailed);
+    expect(ManualRetryResult.values.map(feedback).toSet(), hasLength(4));
+  });
+
   test('结果待确认不提供重试，普通失败只允许本人重试', () {
     const held = TextMessage(
       id: 'held',

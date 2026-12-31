@@ -356,7 +356,7 @@ bool goldenVisualAllowed(GoldenFontResolution resolution) =>
 /// Flutter 版本钉（取自 flutter --version；Dart 版本运行时读取，Flutter
 /// 版本在测试内无 API，改为登记常量并写入 GOLDEN_ENV.md，升级 SDK 时
 /// 必须同步更新此常量与 flutter-sdk resource key）。
-const String kFlutterVersionPin = '3.47.7';
+const String kFlutterVersionPin = '3.50.0';
 
 /// 环境清单（进入 [goldenEnvironmentHash] 的全部字段）。
 /// 任何字段变化都必须改变 hash —— 金图只在 hash 一致的环境间比较。

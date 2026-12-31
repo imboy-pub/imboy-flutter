@@ -206,7 +206,7 @@ final class ChannelDetailNotifierProvider
 }
 
 String _$channelDetailNotifierHash() =>
-    r'70e33746b4951ce09dadadc9631cc63b7d570d6e';
+    r'd77a974b96550fe82e77e87c4d575c9deaa28447';
 
 abstract class _$ChannelDetailNotifier extends $Notifier<ChannelDetailState> {
   ChannelDetailState build();

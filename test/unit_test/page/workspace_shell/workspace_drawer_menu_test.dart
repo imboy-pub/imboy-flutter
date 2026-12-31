@@ -10,19 +10,9 @@
 /// - golden 基线（t14_*.png）。
 library;
 
-import 'dart:async';
-import 'dart:convert';
-
-import 'package:dio/dio.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart' show Uint8List;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:go_router/go_router.dart';
-import 'package:imboy/component/http/http_client.dart';
-import 'package:imboy/component/ui/app_loading.dart';
 import 'package:imboy/config/const.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/modules/organization/domain/organization_models.dart';
@@ -30,282 +20,16 @@ import 'package:imboy/modules/organization/infrastructure/current_organization_s
 import 'package:imboy/modules/organization/infrastructure/organization_cache.dart';
 import 'package:imboy/modules/organization/presentation/org_invite_qr_page.dart';
 import 'package:imboy/page/chat_shell/experience_provider.dart';
-import 'package:imboy/page/workspace/workspace_data_providers.dart'
-    show workspaceApiProvider;
 import 'package:imboy/page/workspace_shell/workspace_drawer_menu.dart';
 import 'package:imboy/page/workspace_shell/workspace_shell_provider.dart';
 import 'package:imboy/service/storage.dart';
-import 'package:imboy/store/model/user_model.dart';
 import 'package:imboy/store/model/workspace_model.dart';
-import 'package:imboy/store/repository/user_repo_provider.dart';
-import 'package:imboy/store/api/workspace_api.dart';
 import 'package:imboy/theme/default/app_colors.dart';
-import 'package:imboy/theme/default/font_types.dart';
-import 'package:imboy/theme/default/theme.dart';
 
 import '../../../ux_matrix/ux_harness.dart';
 import '../../../golden_baseline_guard.dart';
 import '../../../uiux/support/golden_font_loader.dart';
-
-const drawerAccount = '91001';
-const _orgA = '7001';
-const _orgB = '7002';
-
-/// 合成未过期 JWT（exp=2100-01-01）：HttpClient 在 currentUid 非空但
-/// token 为空时会走「鉴权过期 → 登出」流程，抽屉的 mine 拉取会被中断；
-/// 与 enterprise_shell_page_test 同款 fixture。
-final String _syntheticJwt = () {
-  String b64(String s) => base64Url.encode(utf8.encode(s)).replaceAll('=', '');
-  return '${b64('{"alg":"HS256","typ":"JWT"}')}.${b64('{"exp":4102444800}')}.c3ludGhldGlj';
-}();
-
-class DrawerExperience extends ProductExperienceNotifier {
-  DrawerExperience(this.initial, {this.beforeSelect});
-
-  final ProductExperience initial;
-  final Future<void> Function()? beforeSelect;
-  final selections = <ProductExperience>[];
-
-  @override
-  ProductExperience build() => initial;
-
-  @override
-  Future<void> select(ProductExperience experience) async {
-    await beforeSelect?.call();
-    selections.add(experience);
-    state = experience;
-  }
-}
-
-Map<String, dynamic> _ok(dynamic payload) => {
-  'code': 0,
-  'msg': 'success',
-  'payload': payload,
-};
-
-Map<String, dynamic> _mineOf(
-  List<String> ids, {
-  String role = 'member',
-  Map<String, String> names = const {},
-}) => _ok({
-  'list': [
-    for (final id in ids)
-      {'id': int.parse(id), 'name': names[id] ?? '组织$id', 'member_role': role},
-  ],
-  'page': 1,
-  'size': 100,
-  'total': ids.length,
-  'total_page': 1,
-});
-
-/// WS API Fake：mine 可控（两阶段切换预载/落位），不触网。
-class _WsFakeApi extends WorkspaceApi {
-  _WsFakeApi(this.workspaces);
-
-  final List<WorkspaceModel> workspaces;
-
-  @override
-  Future<WorkspaceBranding> readBranding(EntityId workspaceId) async =>
-      const WorkspaceBranding();
-
-  @override
-  Future<WorkspacePageResult<WorkspaceModel>> mine({
-    int page = 1,
-    int size = 20,
-  }) async => WorkspacePageResult<WorkspaceModel>(
-    list: workspaces,
-    total: workspaces.length,
-    totalPage: 1,
-  );
-}
-
-/// 按 URI path 分发的 adapter 已由 DrawerDetailAdapter/_FailAdapter 承担。
-
-Future<(ProviderContainer, GoRouter, DrawerExperience)> pumpDrawer(
-  WidgetTester tester, {
-  String scenario = 'organization',
-  UxCombo combo = const UxCombo(Size(360, 800)),
-  ProductExperience initialExperience = ProductExperience.workspace,
-  List<WorkspaceModel> workspaces = const [],
-  HttpClientAdapter? httpAdapter,
-  bool compact = false,
-  bool golden = false,
-  double compactMaxHeight = 600,
-  TextScaler? textScaler,
-  CupertinoThemeData? cupertinoTheme,
-  bool boldText = false,
-  double? letterSpacingOverride,
-  double? wordSpacingOverride,
-  VoidCallback? onClose,
-  DrawerExperience? experienceOverride,
-}) async {
-  final neutral = scenario == 'neutral';
-  final organization = scenario == 'long' ? '合成企业名称' * 12 : '合成企业';
-  if (!neutral) {
-    await CurrentOrganizationStore.forAccount(drawerAccount)
-        .set(Organization(id: _orgA, name: organization));
-  }
-  final experience = experienceOverride ?? DrawerExperience(initialExperience);
-  HttpClient.adapterForTest =
-      httpAdapter ??
-      RouteStubAdapter([
-        (
-          'organizations/mine',
-          [
-            (
-              200,
-              _mineOf(
-                neutral ? [] : [_orgA, _orgB],
-                names: scenario == 'long' ? {_orgA: organization} : const {},
-              ),
-            ),
-          ],
-        ),
-      ]);
-  final container = ProviderContainer(
-    overrides: [
-      currentUserProvider.overrideWithValue(
-        UserModel(uid: drawerAccount, account: 'synthetic', nickname: '合成用户'),
-      ),
-      currentWorkspaceProvider.overrideWithValue(
-        scenario == 'workspace-null' || neutral
-            ? null
-            : WorkspaceModel(
-                id: '9001',
-                name: '合成工作区',
-                ownerId: drawerAccount,
-                organizationId: _orgA,
-              ),
-      ),
-      workspaceApiProvider.overrideWith((ref) => _WsFakeApi(workspaces)),
-      productExperienceProvider.overrideWith(() => experience),
-    ],
-  );
-  addTearDown(container.dispose);
-  final scaffold = GlobalKey<ScaffoldState>();
-  final router = GoRouter(
-    routes: [
-      GoRoute(
-        path: '/',
-        builder: (context, state) => Scaffold(
-          key: scaffold,
-          drawer: compact
-              ? null
-              : WorkspaceDrawerMenu(organizationId: neutral ? '' : _orgA),
-          body: const SizedBox.shrink(),
-        ),
-      ),
-      for (final path in [
-        '/personal_info/profile',
-        '/qrcode/user',
-        '/organization/$_orgA',
-        '/organization/$_orgA/tools',
-        '/organization/picker',
-        '/mine/setting',
-      ])
-        GoRoute(
-          path: path,
-          builder: (context, state) => Scaffold(body: Text(state.uri.path)),
-        ),
-    ],
-  );
-  addTearDown(router.dispose);
-  tester.view.physicalSize = combo.viewport;
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
-  await tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp.router(
-        routerConfig: router,
-        theme: golden
-            ? applyGoldenFont(
-                combo.brightness == Brightness.light
-                    ? AppTheme.getLightThemeFromOption(FontSizeOption.normal)
-                    : AppTheme.getDarkThemeFromOption(FontSizeOption.normal),
-              )
-            : ThemeData(brightness: combo.brightness),
-        builder: AppLoading.init(
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(
-                  textScaler: textScaler ?? TextScaler.linear(combo.textScale),
-                  boldText: boldText,
-                )
-                .applyTextStyleOverrides(
-                  lineHeightScaleFactorOverride: null,
-                  letterSpacingOverride: letterSpacingOverride,
-                  wordSpacingOverride: wordSpacingOverride,
-                  paragraphSpacingOverride: null,
-                ),
-            child: cupertinoTheme == null
-                ? TranslationProvider(child: child!)
-                : DefaultTextStyle.merge(
-                    style: const TextStyle(letterSpacing: -5),
-                    child: CupertinoTheme(
-                      data: cupertinoTheme,
-                      child: TranslationProvider(child: child!),
-                    ),
-                  ),
-          ),
-        ),
-      ),
-    ),
-  );
-  if (compact) {
-    unawaited(
-      showDialog<void>(
-        context: scaffold.currentContext!,
-        builder: (menuContext) => Dialog(
-          insetPadding: const EdgeInsets.all(16),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: 320,
-              maxHeight: compactMaxHeight,
-            ),
-            child: WorkspaceDrawerMenu(
-              organizationId: neutral ? '' : _orgA,
-              compact: true,
-              onClose: () {
-                onClose?.call();
-                Navigator.of(menuContext).pop();
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-  } else {
-    scaffold.currentState!.openDrawer();
-  }
-  await tester.pumpAndSettle();
-  addTearDown(() async {
-    await AppLoading.dismiss(animation: false);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump();
-  });
-  return (container, router, experience);
-}
-
-void setupDrawerTests() {
-  setUpAll(() async {
-    await AppLocale.enUs.build();
-    await LocaleSettings.setLocale(AppLocale.zhCn);
-  });
-  setUp(() async {
-    await initUxHarness();
-    FlutterSecureStorage.setMockInitialValues({'secure_token': _syntheticJwt});
-    CurrentOrganizationStore.disposeAccount(drawerAccount);
-    OrganizationCache.disposeAccount(drawerAccount);
-    await StorageService.to.setString(Keys.currentUid, drawerAccount);
-  });
-  tearDown(() {
-    CurrentOrganizationStore.disposeAccount(drawerAccount);
-    OrganizationCache.disposeAccount(drawerAccount);
-    HttpClient.adapterForTest = null;
-    teardownUxHarness();
-  });
-}
+import 'workspace_drawer_fixture.dart';
 
 void main() {
   setupDrawerTests();
@@ -386,7 +110,7 @@ void main() {
   testWidgets('长企业名称从 mine 真源进入可见企业行', (tester) async {
     await pumpDrawer(tester, scenario: 'long');
     final longName = find.descendant(
-      of: find.byKey(const ValueKey('drawer-space-$_orgA')),
+      of: find.byKey(const ValueKey('drawer-space-$drawerOrgA')),
       matching: find.text('合成企业名称' * 12),
     );
     expect(longName, findsOneWidget);
@@ -397,8 +121,8 @@ void main() {
   testWidgets('空间区渲染：个人行 + 企业列表，当前勾选语义唯一（企业模式）', (tester) async {
     await pumpDrawer(tester);
     final personal = find.byKey(const ValueKey('drawer-space-personal'));
-    final orgA = find.byKey(const ValueKey('drawer-space-$_orgA'));
-    final orgB = find.byKey(const ValueKey('drawer-space-$_orgB'));
+    final orgA = find.byKey(const ValueKey('drawer-space-$drawerOrgA'));
+    final orgB = find.byKey(const ValueKey('drawer-space-$drawerOrgB'));
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(personal, findsOneWidget);
@@ -441,7 +165,7 @@ void main() {
     );
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('drawer-space-$_orgA')),
+        of: find.byKey(const ValueKey('drawer-space-$drawerOrgA')),
         matching: find.byIcon(CupertinoIcons.check_mark),
       ),
       findsNothing,
@@ -461,7 +185,10 @@ void main() {
       ProductExperience.personal,
     );
     expect(StorageService.to.getString(Keys.currentUid), drawerAccount);
-    expect(CurrentOrganizationStore.forAccount(drawerAccount).value?.id, _orgA);
+    expect(
+      CurrentOrganizationStore.forAccount(drawerAccount).value?.id,
+      drawerOrgA,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -490,14 +217,14 @@ void main() {
               id: '9002',
               name: 'WS乙',
               ownerId: '1',
-              organizationId: _orgB,
+              organizationId: drawerOrgB,
             ),
           ],
           httpAdapter: adapter,
           compact: compact,
           onClose: () => closed++,
         );
-        final orgB = find.byKey(const ValueKey('drawer-space-$_orgB'));
+        final orgB = find.byKey(const ValueKey('drawer-space-$drawerOrgB'));
         await tester.pumpAndSettle();
         await tester.ensureVisible(orgB);
         expect(orgB.hitTestable(), findsOneWidget);
@@ -508,7 +235,7 @@ void main() {
         expect(experience.selections, [ProductExperience.workspace]);
         expect(
           CurrentOrganizationStore.forAccount(drawerAccount).value?.id,
-          _orgB,
+          drawerOrgB,
         );
         expect(
           container.read(workspaceShellProvider).currentWorkspaceId,
@@ -531,7 +258,7 @@ void main() {
     ('合成用户', '/personal_info/profile'),
     ('合', '/personal_info/profile'),
     (t.workspace.myCard, '/qrcode/user'),
-    (t.workspace.advancedFeatures, '/organization/$_orgA/tools'),
+    (t.workspace.advancedFeatures, '/organization/$drawerOrgA/tools'),
     (t.workspace.createOrJoinEnterprise, '/organization/picker'),
     (t.main.setting, '/mine/setting'),
   ]) {
@@ -554,8 +281,8 @@ void main() {
 
   testWidgets('mine 拉取失败：保留缓存播种，抽屉功能不中断', (tester) async {
     OrganizationCache.forAccount(drawerAccount)
-        .saveOrgs(const [Organization(id: _orgA, name: '缓存企业')]);
-    await pumpDrawer(tester, httpAdapter: _FailAdapter());
+        .saveOrgs(const [Organization(id: drawerOrgA, name: '缓存企业')]);
+    await pumpDrawer(tester, httpAdapter: DrawerFailAdapter());
     await tester.pumpAndSettle();
     expect(find.text('缓存企业'), findsOneWidget);
     expect(find.text(t.workspace.createOrJoinEnterprise), findsOneWidget);
@@ -570,7 +297,7 @@ void main() {
           (
             'organizations/mine',
             [
-              (200, _mineOf([_orgA, _orgB], role: 'owner')),
+              (200, drawerMineOf([drawerOrgA, drawerOrgB], role: 'owner')),
             ],
           ),
         ]),
@@ -639,7 +366,10 @@ void main() {
     expect(find.byType(CupertinoAlertDialog), findsNothing);
     expect(router.routeInformationProvider.value.uri.path, '/');
     expect(StorageService.to.getString(Keys.currentUid), drawerAccount);
-    expect(CurrentOrganizationStore.forAccount(drawerAccount).value?.id, _orgA);
+    expect(
+      CurrentOrganizationStore.forAccount(drawerAccount).value?.id,
+      drawerOrgA,
+    );
     expect(experience.selections, isEmpty);
     expect(tester.takeException(), isNull);
   });
@@ -670,81 +400,4 @@ void main() {
     expect(find.text('/mine/setting'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-}
-
-/// organizations/* 全链路 stub：mine 列表 + detail + default-workspace。
-class DrawerDetailAdapter implements HttpClientAdapter {
-  DrawerDetailAdapter({this.failDetail = false});
-
-  final bool failDetail;
-  int detailCalls = 0;
-
-  ResponseBody _response(dynamic body) => ResponseBody.fromString(
-    jsonEncode(body),
-    200,
-    headers: {
-      Headers.contentTypeHeader: [Headers.jsonContentType],
-    },
-  );
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    final path = options.uri.path;
-    if (path.contains('organizations/mine')) {
-      return _response(_mineOf([_orgA, _orgB]));
-    }
-    if (path.endsWith('/organizations/$_orgB')) {
-      detailCalls++;
-      if (failDetail) {
-        return _response({
-          'code': 500,
-          'msg': 'synthetic detail failure',
-          'payload': null,
-        });
-      }
-      return _response(
-        _ok({
-          'id': int.parse(_orgB),
-          'name': '组织$_orgB',
-          'member_role': 'member',
-        }),
-      );
-    }
-    if (path.endsWith('/organizations/$_orgB/default-workspace')) {
-      return _response(
-        _ok({
-          'organization_id': int.parse(_orgB),
-          'default_workspace_id': 9002,
-        }),
-      );
-    }
-    return _response(_ok(null));
-  }
-
-  @override
-  void close({bool force = false}) {}
-}
-
-/// mine 返回业务错误（HTTP 200 + code≠0）：不触发重试拦截器的退避 Timer，
-/// 用例结束时无挂起定时器。
-class _FailAdapter implements HttpClientAdapter {
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async => ResponseBody.fromString(
-    jsonEncode({'code': 500, 'msg': 'synthetic mine failure', 'payload': null}),
-    200,
-    headers: {
-      Headers.contentTypeHeader: [Headers.jsonContentType],
-    },
-  );
-
-  @override
-  void close({bool force = false}) {}
 }

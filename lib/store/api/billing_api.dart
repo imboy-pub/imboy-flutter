@@ -219,7 +219,7 @@ class BillingApi extends HttpClient {
   Future<BillingSubscription?> fetchSubscription() async {
     IMBoyHttpResponse resp = await get(
       API.billingSubscription,
-      queryParameters: {'tenant_id': 0},
+      queryParameters: {'billing_group_id': 0},
     );
     if (!resp.ok || resp.payload is! Map) {
       return null;

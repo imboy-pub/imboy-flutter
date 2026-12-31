@@ -28,6 +28,22 @@ class OutboundMessage {
       data = {...data!, 'e2ee': publicMetadata};
       message = jsonEncode(data);
     }
+    // Personal C2C image admission uses the confirmed URI. The upload
+    // digest stays in local storage and is still required for file messages.
+    final payload = data?['payload'];
+    if (data != null &&
+        data['type']?.toString().toUpperCase() == 'C2C' &&
+        data['msg_type'] == 'image' &&
+        (data['action'] ?? '') == '' &&
+        metadata == null &&
+        data['conversation_kind'] == null &&
+        data['conversation_id'] == null &&
+        payload is Map<String, dynamic> &&
+        !payload.containsKey('attachment_descriptor') &&
+        payload.containsKey('file_hash256')) {
+      payload.remove('file_hash256');
+      message = jsonEncode(data);
+    }
     return OutboundMessage._(message, data);
   }
 

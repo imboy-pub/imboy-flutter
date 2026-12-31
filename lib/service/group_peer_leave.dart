@@ -83,7 +83,8 @@ abstract final class GroupPeerLeave {
       if (order < 0) throw StateError('Peer leave recipient tenure behind');
     }
     if (!await _advance(txn, uid, peer, revoked)) return false;
-    if (!mapEquals(snapshot, await _member(txn, peer))) {
+    final current = await _member(txn, peer);
+    if (current != null && !mapEquals(snapshot, current)) {
       throw StateError('Peer changed during leave verification');
     }
     final group = await txn.rawQuery(
@@ -98,20 +99,76 @@ abstract final class GroupPeerLeave {
     if (local == null) {
       await GroupJournalTenureStore.record(txn, uid, gid, recipient);
     }
-    if (snapshot == null) return false;
+    if (current == null) return false;
+    await _delete(txn, peer, current, minimum: 1);
+    return true;
+  }
+
+  /// Compare the same local membership across the HTTP request. A concurrent
+  /// notice may already have removed it, or a rejoin may have replaced it.
+  static Future<({List<String> removed, bool stale})?> removeConfirmed({
+    required String gid,
+    required List<String> members,
+    required bool Function() isCurrent,
+    Future<bool> Function()? confirm,
+  }) async {
+    if (!isCurrent()) return null;
+    final db = await SqliteService.to.db;
+    if (db == null || !isCurrent()) return null;
+    final targets = members.toSet();
+    final before = <String, Map<String, Object?>?>{};
+    if (confirm != null) {
+      for (final id in targets) {
+        before[id] = await _member(db, [gid, id]);
+      }
+      if (!isCurrent() || !await confirm() || !isCurrent()) return null;
+    }
+    final outcome = await GroupJournalTenureStore.serialize(() {
+      return db.transaction((txn) async {
+        if (!isCurrent()) return (removed: <String>[], stale: true);
+        var stale = false;
+        final changes = <String>[];
+        for (final id in targets) {
+          final peer = [gid, id];
+          final row = await _member(txn, peer);
+          if (row == null) continue;
+          if (confirm != null && !mapEquals(before[id], row)) {
+            stale = true;
+            continue;
+          }
+          await _delete(txn, peer, row, minimum: confirm == null ? 0 : 1);
+          changes.add(id);
+        }
+        if (!isCurrent()) throw StateError('Group removal account changed');
+        return (removed: changes, stale: stale);
+      });
+    });
+    if (outcome.removed.isNotEmpty) SqliteService.to.clearQueryCache('group');
+    return isCurrent() ? outcome : null;
+  }
+
+  static Future<void> _delete(
+    Transaction txn,
+    List<String> peer,
+    Map<String, Object?> row, {
+    required int minimum,
+  }) async {
     if (await txn.delete('group_member', where: _peer, whereArgs: peer) != 1) {
       throw StateError('Peer leave deletion failed');
     }
-    if (group.isNotEmpty && snapshot['status'] == 1) {
-      if (await txn.rawUpdate(
-            'UPDATE "group" SET member_count = MAX(1, COALESCE(member_count, 1) - 1) WHERE id = ?',
-            [gid],
-          ) !=
-          1) {
+    // Historical rows with no status are active. Missing groups stay absent.
+    if (row['status'] == 1 || row['status'] == null) {
+      final updated = await txn.rawUpdate(
+        'UPDATE "group" SET member_count = MAX(?, COALESCE(member_count, 1) - 1) WHERE id = ?',
+        [minimum, peer.first],
+      );
+      if (updated != 1 &&
+          (await txn.rawQuery('SELECT 1 FROM "group" WHERE id = ?', [
+            peer.first,
+          ])).isNotEmpty) {
         throw StateError('Peer leave group update failed');
       }
     }
-    return true;
   }
 
   static Future<void> _ensureTable(Transaction txn) async {

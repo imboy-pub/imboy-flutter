@@ -215,41 +215,39 @@ void main() {
       reason: '新创建的频道必须出现在 channels/managed',
     );
 
-    // 服务端权限边界：creator 未订阅时订阅者列表返回 403
-    // （只有订阅者才能查看订阅者列表）。先让创作者订阅自己的免费频道，
-    // 再回读订阅者列表与管理员列表。
-    final beforeSubscribers = await client.get(
-      '/api/v1/channel/$channelId/subscribers',
-      queryParameters: {'limit': 20},
-    );
-    expect(
-      beforeSubscribers['code'],
-      isNot(0),
-      reason: '未订阅的 creator 访问订阅者列表应被权限拒绝',
-    );
+    // channel_ds:create_channel_tx 同事务写入创建者订阅及管理员身份。
+    final uid = client.currentUid;
+    expect(uid, isNotNull);
+    expect(uid, isNotEmpty);
+    Future<List<dynamic>> creatorSubscriptions() async {
+      final response = await client.get(
+        '/api/v1/channel/$channelId/subscribers',
+        queryParameters: {'limit': 20},
+      );
+      ApiAssert.success(response, context: '频道订阅者列表');
+      final rows = _payload(response)['list'] as List<dynamic>;
+      expect(
+        rows.where((row) => '${row['user_id']}' == uid),
+        hasLength(1),
+        reason: '频道创建者应恰有一条有效订阅',
+      );
+      return rows;
+    }
 
+    final before = await creatorSubscriptions();
     final subscribed = await client.post(
       '/api/v1/channel/$channelId/subscribe',
       data: <String, dynamic>{},
     );
     ApiAssert.success(subscribed, context: 'creator 订阅自己的免费频道');
 
-    final subscribers = await client.get(
-      '/api/v1/channel/$channelId/subscribers',
-      queryParameters: {'limit': 20},
-    );
-    ApiAssert.success(subscribers, context: '频道订阅者列表');
-    final subList = _payload(subscribers)['list'] as List?;
-    expect(
-      subList != null && subList.isNotEmpty,
-      isTrue,
-      reason: '订阅后订阅者列表至少包含 creator 自己',
-    );
+    final subList = await creatorSubscriptions();
+    expect(subList.length, before.length, reason: '重复订阅不应新增订阅者');
 
     final admins = await client.get('/api/v1/channel/$channelId/admins');
     ApiAssert.success(admins, context: '频道管理员列表');
     _log(
-      'managed 命中新频道；订阅后 subscribers=${subList?.length} 条；'
+      'managed 命中新频道；订阅后 subscribers=${subList.length} 条；'
       'admins=${(_payload(admins)['list'] as List?)?.length ?? 0} 条',
     );
   });

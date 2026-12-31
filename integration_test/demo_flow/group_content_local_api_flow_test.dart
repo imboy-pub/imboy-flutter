@@ -1,7 +1,7 @@
-// DF-14 群相册 → 群文件 → 媒体内容 本地后端 API 闭环 flow 测试（纯 Dart，无设备）。
+// DF-14 群相册 → 群文件 → 媒体内容 本地后端 API 闭环 flow 测试（Flutter 主机，无设备）。
 //
 // 复刻生产客户端链路：
-//   1. 群文件上传（multipart → 后端中转 Garage S3）→ 列表回读 →
+//   1. 群文件上传（直传 Garage S3 → 确认 → 绑定）→ 列表回读 →
 //      GET /api/v1/attachment/view_url 签发 → 下载内容比对；
 //   2. 群相册创建 → 相册列表回读 → 照片上传（代码生成 1x1 PNG，非真实照片）→
 //      照片列表回读。
@@ -9,21 +9,22 @@
 // 运行（本地后端 + Garage 对象存储需在线）：
 //   API_BASE_URL=http://127.0.0.1:9800 TEST_PHONE=... TEST_PASSWORD=... \
 //   IMBOY_SOLIDIFIED_KEY=... TEST_ALLOW_API_WRITES=true \
-//   dart test integration_test/demo_flow/group_content_local_api_flow_test.dart \
+//   flutter test integration_test/demo_flow/group_content_local_api_flow_test.dart \
 //     --concurrency=1
 //
 // 安全约束：
 // - 只允许本地/开发后端；生产 URL 拒绝（复用 ApiTestClient 门禁）。
 // - 上传内容为代码生成文本/最小 PNG，无 PII、无真实照片。
 // - 测试数据命名带 DEMO-FLOW-20260817 前缀；不删除文件/相册。
-// - 对象存储不可用导致的上传失败按 markTestSkipped 受控记录（阻塞证据
-//   在 flow 文档），业务断言失败仍然 fail。
-
 @TestOn('vm')
 library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:imboy/component/http/http_response.dart';
+import 'package:imboy/store/api/attachment_direct_api.dart';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:dio/dio.dart';
@@ -60,51 +61,36 @@ Map<String, dynamic>? _findByName(
   return null;
 }
 
-/// 判定上传失败是否源于对象存储不可用（阻塞）而非业务回归（失败）。
-bool _isObjectStorageFailure(Map<String, dynamic> resp) {
-  final msg = '${resp['msg']}'.toLowerCase();
-  return msg.contains('garage') ||
-      msg.contains('s3') ||
-      msg.contains('object') ||
-      msg.contains('storage') ||
-      msg.contains('upload') ||
-      msg.contains('上传') ||
-      msg.contains('econnrefused') ||
-      msg.contains('unreachable');
-}
-
-/// 与 ApiTestClient._defaultHeaders 相同的签名算法（复用其登录会话）。
-Map<String, String> _signHeaders(String deviceId) {
-  final cos = Platform.isIOS
-      ? 'ios'
-      : Platform.isAndroid
-      ? 'android'
-      : Platform.isMacOS
-      ? 'macos'
-      : 'linux';
-  final pkg = Platform.isAndroid
-      ? 'imboy.chat'
-      : Platform.isMacOS
-      ? 'pub.imboy.macos'
-      : Platform.isIOS
-      ? 'pub.imboy.2'
-      : 'pub.imboy.app';
-  const vsn = '0.8.0';
-  final raw = '$deviceId|$vsn|$cos|$pkg';
-  final key = utf8.encode(Platform.environment['IMBOY_SOLIDIFIED_KEY']!.trim());
-  final signature = base64.encode(
-    crypto.Hmac(crypto.sha512, key).convert(utf8.encode(raw)).bytes,
+Future<String> _uploadGroupObject(
+  ApiTestClient client,
+  String gid,
+  String name,
+  String mime,
+  List<int> bytes,
+) async {
+  final result = await DirectAttachmentApi.uploadSource(
+    DirectUploadSource.bytes(Uint8List.fromList(bytes)),
+    fileName: name,
+    mime: mime,
+    scope: 'group',
+    scopeRef: gid,
+    sessionFn: (path, {body}) async {
+      final response = path.endsWith('/status')
+          ? await client.get(path, queryParameters: body)
+          : await client.post(path, data: body);
+      if (response['code'] != 0) {
+        return IMBoyHttpResponse.failure(
+          errCode: response['code'] as int?,
+          errMsg: 'Group direct upload failed at $path',
+          payload: response['payload'],
+        );
+      }
+      return IMBoyHttpResponse.success(response['payload']);
+    },
   );
-  return {
-    'cos': cos,
-    'vsn': vsn,
-    'pkg': pkg,
-    'did': deviceId,
-    'tz_offset': '${DateTime.now().timeZoneOffset.inMilliseconds}',
-    'method': 'sha512',
-    'sk': '1',
-    'sign': signature,
-  };
+  expect(result.state, DirectAttachmentApi.stateConfirmed);
+  expect(result.objectKey, isNotEmpty);
+  return result.objectKey;
 }
 
 /// 1x1 白色 PNG（代码生成，非真实照片）。
@@ -120,7 +106,11 @@ void main() {
 
   setUpAll(() async {
     client = ApiTestClient(baseUrl: ApiTestConfig.apiBaseUrl);
-    if (!ApiTestConfig.isConfigured) return;
+    if (!ApiTestConfig.isConfigured ||
+        !ApiTestConfig.allowBusinessWrites ||
+        ApiTestConfig.targetsProductionOrUnknown) {
+      fail('需要隔离测试账号、开发后端及 TEST_ALLOW_API_WRITES=true');
+    }
     final resp = await client.login(
       account: ApiTestConfig.testPhone,
       password: ApiTestConfig.testPassword,
@@ -195,57 +185,25 @@ void main() {
     final bytes = utf8.encode(content);
     _log('上传文件 $fileName bytes=${bytes.length}');
 
-    final dio = Dio(
-      BaseOptions(
-        connectTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(seconds: 60),
-        validateStatus: (status) => status != null,
-      ),
+    final objectKey = await _uploadGroupObject(
+      client,
+      gid,
+      fileName,
+      'text/plain',
+      bytes,
     );
-    final headers = _signHeaders('e2e-dart-test-001');
-    headers['authorization'] = 'Bearer ${client.accessToken}';
-    dynamic resp;
-    Map<String, dynamic> body;
-    try {
-      resp = await dio.post<dynamic>(
-        '${ApiTestConfig.apiBaseUrl}/api/v1/group/file/upload',
-        data: FormData.fromMap({
-          'gid': gid,
-          'file_name': fileName,
-          'file': MultipartFile.fromBytes(bytes, filename: fileName),
-        }),
-        options: Options(headers: headers),
-      );
-      body = resp.data is Map<String, dynamic>
-          ? resp.data as Map<String, dynamic>
-          : resp.data is String
-          ? (jsonDecode(resp.data as String) as Map<String, dynamic>)
-          : <String, dynamic>{'code': resp.statusCode, 'msg': 'non_json'};
-      _log(
-        '上传响应 http=${resp.statusCode} code=${body['code']} '
-        'msg=${body['msg']}',
-      );
-    } on DioException catch (e) {
-      // 后端中转 Garage 挂起：连接/接收超时归入对象存储阻塞（受控记录），
-      // 不算业务断言失败。
-      _log('上传请求异常: ${e.type} ${e.message}');
-      markTestSkipped('对象存储链路不可用：上传请求超时（${e.type}）');
-      return;
-    }
-    if (body['code'] != 0) {
-      expect(
-        _isObjectStorageFailure(body),
-        isTrue,
-        reason: '上传失败且非对象存储类错误（业务回归）: $body',
-      );
-      markTestSkipped(
-        '对象存储不可用，上传被阻塞: code=${body['code']} '
-        'msg=${body['msg']}',
-      );
-      return;
-    }
-    final payload = body['payload'];
-    _log('上传成功 payload=${payload is Map ? payload.keys.toList() : payload}');
+    final bound = await client.post(
+      '/api/v1/group/file/bind',
+      data: {
+        'gid': gid,
+        'file_name': fileName,
+        'file_type': 'text/plain',
+        'object_key': objectKey,
+        'file_size': bytes.length,
+        'file_md5': '',
+      },
+    );
+    ApiAssert.success(bound, context: '群文件绑定');
 
     final listResp = await client.get(
       '/api/v1/group/file/list',
@@ -258,38 +216,21 @@ void main() {
       'title',
     ], fileName);
     expect(file, isNotNull, reason: '文件列表回读必须包含新上传文件');
-    // group_file 表无 object_key 列（file_url 为 Garage 私桶裸 URL）；
-    // BUG#137 修复后上传时补写 attachment 记录，其 path = "<file_id>/<file_name>"，
-    // 按该格式构造 object_key 走 view_url presign 签发。
-    var objectKey = '${file?['object_key'] ?? ''}';
-    if (objectKey.isEmpty || objectKey.startsWith('http')) {
-      final fid = '${file?['file_id'] ?? file?['id'] ?? ''}';
-      final fname =
-          '${file?['file_name'] ?? file?['name'] ?? file?['title'] ?? ''}';
-      if (fid.isNotEmpty && fname.isNotEmpty) objectKey = '$fid/$fname';
-    }
-    _log(
-      '列表回读命中 file_id=${file?['file_id'] ?? file?['id']} '
-      'object_key=${objectKey.isEmpty ? '<无>' : objectKey}',
+    final view = await client.get(
+      '/api/v1/attachment/view_url',
+      queryParameters: {'object_key': objectKey},
     );
-
-    if (objectKey.isNotEmpty && !objectKey.startsWith('http')) {
-      final view = await client.get(
-        '/api/v1/attachment/view_url',
-        queryParameters: {'object_key': objectKey},
-      );
-      ApiAssert.success(view, context: 'view_url 签发');
-      final url = (view['payload'] as Map)['url'] as String?;
-      expect(url, isNotNull, reason: 'view_url 响应缺少 url');
-      final download = await Dio().get<List<int>>(
-        url!,
+    ApiAssert.success(view, context: 'view_url 签发');
+    final url = (view['payload'] as Map)['url'] as String;
+    final dio = Dio(BaseOptions(followRedirects: false));
+    try {
+      final download = await dio.get<List<int>>(
+        url,
         options: Options(responseType: ResponseType.bytes),
       );
-      expect(download.statusCode, 200, reason: '签发 URL 下载失败');
-      expect(utf8.decode(download.data!), content, reason: '下载内容与上传不一致');
-      _log('view_url 授权访问通过，内容回读一致 bytes=${download.data!.length}');
-    } else {
-      _log('文件记录无 object_key（url=$objectKey），跳过 view_url 授权访问段');
+      expect(download.data, orderedEquals(bytes));
+    } finally {
+      dio.close();
     }
   }, timeout: const Timeout(Duration(minutes: 3)));
 
@@ -321,54 +262,26 @@ void main() {
     _log('相册列表回读命中 album_id=$albumId');
 
     final photoName = '$_prefix-PHOTO-$_runTs.png';
-    final dio = Dio(
-      BaseOptions(
-        connectTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(seconds: 60),
-        validateStatus: (status) => status != null,
-      ),
+    final key = await _uploadGroupObject(
+      client,
+      gid,
+      photoName,
+      'image/png',
+      _tinyPng,
     );
-    final headers = _signHeaders('e2e-dart-test-001');
-    headers['authorization'] = 'Bearer ${client.accessToken}';
-    dynamic resp;
-    Map<String, dynamic> body;
-    try {
-      resp = await dio.post<dynamic>(
-        '${ApiTestConfig.apiBaseUrl}/api/v1/group_album/photo/upload',
-        data: FormData.fromMap({
-          'gid': gid,
-          'album_id': albumId,
-          'photo_name': photoName,
-          'photo': MultipartFile.fromBytes(_tinyPng, filename: photoName),
-        }),
-        options: Options(headers: headers),
-      );
-      body = resp.data is Map<String, dynamic>
-          ? resp.data as Map<String, dynamic>
-          : resp.data is String
-          ? (jsonDecode(resp.data as String) as Map<String, dynamic>)
-          : <String, dynamic>{'code': resp.statusCode, 'msg': 'non_json'};
-      _log(
-        '照片上传响应 http=${resp.statusCode} code=${body['code']} '
-        'msg=${body['msg']}',
-      );
-    } on DioException catch (e) {
-      _log('照片上传请求异常: ${e.type} ${e.message}');
-      markTestSkipped('对象存储链路不可用：照片上传请求超时（${e.type}）');
-      return;
-    }
-    if (body['code'] != 0) {
-      expect(
-        _isObjectStorageFailure(body),
-        isTrue,
-        reason: '照片上传失败且非对象存储类错误（业务回归）: $body',
-      );
-      markTestSkipped(
-        '对象存储不可用，照片上传被阻塞: code=${body['code']} '
-        'msg=${body['msg']}',
-      );
-      return;
-    }
+    final bound = await client.post(
+      '/api/v1/group_album/photo/bind',
+      data: {
+        'gid': gid,
+        'album_id': albumId,
+        'photo_name': photoName,
+        'photo_size': _tinyPng.length,
+        'mime_type': 'image/png',
+        'sha256': crypto.sha256.convert(_tinyPng).toString(),
+        'object_key': key,
+      },
+    );
+    ApiAssert.success(bound, context: '群相册照片绑定');
 
     final photos = await client.get(
       '/api/v1/group_album/photo/list',

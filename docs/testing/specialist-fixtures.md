@@ -145,7 +145,7 @@ SQLite 指令执行中的精确位置。
   SHA-256 写入 `IMBOY_GOLDEN_ENVIRONMENT` 的 `fonts`；文本哈希不能偏离源码登记。
   预检核验所有文件存在和字节，包括原 Dart loader 容错跳过的图标字体，缺失即 ENV_MISSING。
   其他机器不能用任意外部路径或不相关字体代替；迁移登记需要审查 loader 与基线环境，
-  不自动复制或分发系统字体。专项 SDK 必须符合源码 `kFlutterVersionPin`（当前 3.47.7）及
+  不自动复制或分发系统字体。专项 SDK 必须符合源码 `kFlutterVersionPin`（当前 3.50.0）及
   清单的 framework/engine revision。基线仍只允许仓内已批准文件，预检成功不是像素通过。
 - RTC group：两台不同 Android、不同合成 UID、同一 TEST_GROUP_ID，要求真实远端 tracks。
   RTC negative matrix 使用真实 WS 和已有 mock 媒体，不额外要求真实 SFU。两者均需已核验的

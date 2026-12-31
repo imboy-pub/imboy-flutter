@@ -1,5 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:imboy/page/group/group_detail/group_detail_provider.dart';
+import 'package:imboy/store/model/people_model.dart';
 import 'package:imboy/config/const.dart';
+import 'package:imboy/page/group/group_detail/remove_member_provider.dart';
+import 'package:imboy/service/group_peer_leave.dart';
+import 'package:imboy/store/api/group_member_api.dart';
 import 'package:imboy/page/group/group_list/group_list_service.dart';
 import 'package:imboy/service/event_bus.dart';
 import 'package:imboy/service/events/common_events.dart';
@@ -31,6 +37,20 @@ class _ThrowingErrorDb implements Database {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('injected driver error');
+}
+
+class _LeaveApi extends GroupMemberApi {
+  _LeaveApi(this.beforeReply);
+  final Future<void> Function() beforeReply;
+
+  @override
+  Future<Map<String, dynamic>?> leave({
+    required String gid,
+    required List<String> memberUserIds,
+  }) async {
+    await beforeReply();
+    return {'gid': gid};
+  }
 }
 
 void main() {
@@ -152,5 +172,218 @@ void main() {
       whereArgs: ['9007199254741003', '9007199254740993'],
     );
     expect(members, isEmpty);
+  });
+
+  group('remove member reply ordering', () {
+    const uid = '9007199254740995';
+    const gid = '9007199254741003';
+    const peer = '9007199254740993';
+    setUp(() async {
+      await db.insert('group', {
+        'id': gid,
+        'owner_uid': uid,
+        'member_count': 5,
+      });
+      await db.insert('group_member', {
+        'id': 17,
+        'group_id': gid,
+        'user_id': peer,
+        'role': 1,
+        'status': 1,
+      });
+    });
+
+    Future<void> notice() async {
+      await GroupPeerLeave.apply(
+        uid: uid,
+        gid: gid,
+        actor: peer,
+        epoch: '1',
+        version: '2',
+        isCurrent: () => true,
+        verify: () async => '1',
+      );
+    }
+
+    Future<void> check(int count, int members) async {
+      expect((await db.query('group')).single['member_count'], count);
+      expect(await db.query('group_member'), hasLength(members));
+    }
+
+    for (final first in [true, false]) {
+      test('WAL first = $first, repeated notice counts once', () async {
+        final api = _LeaveApi(() async {
+          if (first) await notice();
+        });
+        expect(
+          await RemoveMemberService(api: api).leaveGroup(gid, [peer]),
+          isTrue,
+        );
+        await notice();
+        await notice();
+        await check(4, 0);
+      });
+    }
+
+    test(
+      'HTTP completion during WAL verification preserves the watermark',
+      () async {
+        final service = RemoveMemberService(api: _LeaveApi(() async {}));
+        expect(
+          await GroupPeerLeave.apply(
+            uid: uid,
+            gid: gid,
+            actor: peer,
+            epoch: '1',
+            version: '2',
+            isCurrent: () => true,
+            verify: () async {
+              expect(await service.leaveGroup(gid, [peer]), isTrue);
+              return '1';
+            },
+          ),
+          isFalse,
+        );
+        await check(4, 0);
+        expect(
+          (await db.query('local_group_journal_peer_leave')).single['version'],
+          '2',
+        );
+      },
+    );
+
+    test('a new membership is not popped as a successful removal', () async {
+      final api = _LeaveApi(() async {
+        await notice();
+        await db.insert('group_member', {
+          'id': 18,
+          'group_id': gid,
+          'user_id': peer,
+          'role': 1,
+          'status': 1,
+        });
+        await db.update('group', {'member_count': 5});
+      });
+      expect(
+        await RemoveMemberService(api: api).leaveGroup(gid, [peer]),
+        isFalse,
+      );
+      await check(5, 1);
+      expect((await db.query('group_member')).single['id'], 18);
+    });
+
+    test(
+      'a partial rejoin refreshes selection after committing other rows',
+      () async {
+        await db.insert('group_member', {
+          'id': 19,
+          'group_id': gid,
+          'user_id': '11',
+          'role': 1,
+          'status': 1,
+        });
+        final api = _LeaveApi(() async {
+          await db.update(
+            'group_member',
+            {'id': 20},
+            where: 'user_id = ?',
+            whereArgs: [peer],
+          );
+        });
+        var refreshed = false;
+        final ok = await RemoveMemberService(api: api).leaveGroup(
+          gid,
+          [peer, '11'],
+          onStale: () async {
+            await check(4, 1);
+            expect((await db.query('group_member')).single['id'], 20);
+            refreshed = true;
+          },
+        );
+        expect(ok, isFalse);
+        expect(refreshed, isTrue);
+      },
+    );
+
+    test('an account switch invalidates the HTTP reply', () async {
+      final api = _LeaveApi(() async {
+        await StorageService.to.setString(Keys.currentUid, '101');
+      });
+      expect(
+        await RemoveMemberService(api: api).leaveGroup(gid, [peer]),
+        isFalse,
+      );
+      await check(5, 1);
+    });
+
+    test('a mixed batch counts only remaining active rows', () async {
+      for (final id in [11, 12]) {
+        await db.insert('group_member', {
+          'id': id,
+          'group_id': gid,
+          'user_id': '$id',
+          'role': 1,
+          'status': id == 11 ? 1 : 0,
+        });
+      }
+      final service = RemoveMemberService(api: _LeaveApi(notice));
+      expect(
+        await service.leaveGroup(gid, [peer, '11', '11', '12', '13']),
+        isTrue,
+      );
+      await check(3, 0);
+    });
+
+    test('stale count never drops below the remaining moderator', () async {
+      await db.update('group', {'member_count': 1});
+      final service = RemoveMemberService(api: _LeaveApi(() async {}));
+      expect(await service.leaveGroup(gid, [peer]), isTrue);
+      await notice();
+      await check(1, 0);
+    });
+
+    test('ignored count update rolls back the deletion', () async {
+      await db.execute(
+        'CREATE TRIGGER skip_count BEFORE UPDATE ON "group" BEGIN SELECT RAISE(IGNORE); END',
+      );
+      final service = RemoveMemberService(api: _LeaveApi(() async {}));
+      await expectLater(service.leaveGroup(gid, [peer]), throwsStateError);
+      await check(5, 1);
+    });
+
+    test(
+      'a kick outside the 18-avatar preview refreshes the total once',
+      () async {
+        await db.update('group', {'member_count': 30});
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final detail = container.read(groupDetailProvider.notifier);
+        detail.setMemberCount(30);
+        detail.setMemberList(
+          List.generate(18, (i) => PeopleModel(id: '$i', account: '')),
+        );
+        final kick = AppEventBus.on<GroupMemberUpdateEvent>().firstWhere(
+          (event) => event.groupId == gid && event.changeType == 'kick',
+        );
+        final service = RemoveMemberService(api: _LeaveApi(() async {}));
+        expect(await service.leaveGroup(gid, [peer]), isTrue);
+        final event = await kick;
+        final count = (await db.query('group')).single['member_count'] as int;
+        detail.removeMember(event.userId);
+        detail.syncMemberCount(count);
+        detail.removeMember(peer);
+        final state = container.read(groupDetailProvider);
+        expect(state.memberList, hasLength(18));
+        expect(state.memberCount, 29);
+      },
+    );
+
+    test('legacy notice after reply does not decrement twice', () async {
+      final service = RemoveMemberService(api: _LeaveApi(() async {}));
+      expect(await service.leaveGroup(gid, [peer]), isTrue);
+      await check(4, 0);
+      await GroupListService().memberLeave(groupId: gid, userId: peer);
+      await check(4, 0);
+    });
   });
 }

@@ -45,7 +45,7 @@ final class RemoveMemberNotifierProvider
 }
 
 String _$removeMemberNotifierHash() =>
-    r'33e4884332917b686684ca6604bdd54ee7e7a5d7';
+    r'cf27d27a7c614a88ea6cc438eebece616dd3a7ca';
 
 /// 移除群成员 Notifier
 

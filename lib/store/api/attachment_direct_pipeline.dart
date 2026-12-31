@@ -5,6 +5,7 @@ Future<String> _uploadDirect(
   String fileName,
   String mime, {
   required bool process,
+  required bool imageMessage,
   required String scope,
   String? scopeRef,
   String? anchorMsgId,
@@ -73,9 +74,21 @@ Future<String> _uploadDirect(
     final validationError = AttachmentApi.validateUpload(bytes.length, mime);
     if (validationError != null) throw StateError(validationError);
     final id = clientUploadId ?? newClientUploadId();
-    final groupMessage =
-        scope == 'group' && anchorMsgId != null && anchorMsgId.isNotEmpty;
-    final purpose = groupMessage ? 'message' : 'attachment';
+    final hasAnchor = anchorMsgId != null && anchorMsgId.isNotEmpty;
+    final groupMessage = scope == 'group' && hasAnchor;
+    // C2C image admission requires message purpose without a group anchor.
+    final personalImage =
+        imageMessage &&
+        scope == 'c2c' &&
+        hasAnchor &&
+        seal == null &&
+        const {
+          'image/png',
+          'image/jpeg',
+          'image/webp',
+          'image/gif',
+        }.contains(mime);
+    final purpose = groupMessage || personalImage ? 'message' : 'attachment';
     final anchor = groupMessage ? anchorMsgId : null;
     final cipher = seal == null ? null : AttachmentDescriptor.supportedCipher;
     String state = '';
@@ -134,7 +147,18 @@ Future<String> _uploadDirect(
       seal.descriptor = sealed.descriptor;
     }
     final body = sealed?.ciphertext ?? bytes;
-    final hash = sealed?.ciphertextSha256Hex ?? sha256.convert(body).toString();
+    final snapshot =
+        sealed == null &&
+            putFn == null &&
+            supportsAndroidAttachmentDigest(body.length)
+        ? await DirectUploadSource.hashedSnapshot(body)
+        : null;
+    final hash =
+        snapshot?.hash ??
+        sealed?.ciphertextSha256Hex ??
+        await attachmentDigest(body);
+    localTask.throwIfCancelled();
+    requireSession?.call();
     seal?.uploadedFileHash256 = hash;
     if (resume?.skipPut != true) {
       await checkpoint?.call(
@@ -153,7 +177,9 @@ Future<String> _uploadDirect(
     Directory? directory;
     DirectUploadSource source;
     DirectSourcePutFn? transport = sourcePutFn;
-    if (kIsWeb || sourcePutFn != null) {
+    if (snapshot != null) {
+      source = snapshot.source;
+    } else if (kIsWeb || sourcePutFn != null) {
       source = DirectUploadSource.bytes(
         body,
         beforeDispatch: kIsWeb ? requireSession : null,
@@ -231,7 +257,9 @@ Future<String> _uploadDirect(
           UploadCheckpoint.putDone(ciphertextSha256: hash),
         );
       }
-      await checkpoint?.call(const UploadCheckpoint.confirmed());
+      await checkpoint?.call(
+        UploadCheckpoint.confirmed(ciphertextSha256: hash),
+      );
       return key;
     } finally {
       await progress?.dispose();

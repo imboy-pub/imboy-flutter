@@ -4,7 +4,7 @@
 //
 // 运行：
 //   API_BASE_URL=http://127.0.0.1:9800 \
-//   TEST_PHONE=13900001002 TEST_PASSWORD=admin888 \
+//   TEST_PHONE=<qa-account> TEST_PASSWORD=<qa-password> \
 //   dart test test/api/channel_order_api_test.dart --concurrency=1
 //
 // 端点取自 lib/store/api/channel_order_api.dart：
@@ -14,11 +14,17 @@
 @TestOn('vm')
 library;
 
+import 'dart:io';
+
 import 'package:test/test.dart';
 
 import 'api_test_client.dart';
 
 void main() {
+  final fixtureOrderNo = Platform.environment['TEST_CHANNEL_ORDER_NO'];
+  final fixtureAmount = double.tryParse(
+    Platform.environment['TEST_CHANNEL_ORDER_AMOUNT'] ?? '',
+  );
   late ApiTestClient client;
   bool loggedIn = false;
 
@@ -69,19 +75,16 @@ void main() {
         queryParameters: {'page': 1, 'size': 20},
       );
       if (resp['code'] != 0) return markTestSkipped('orders/my 非成功');
-      final order = _firstOrder(resp['payload']);
+      final order = _findOrder(resp['payload'], fixtureOrderNo);
       if (order == null) return markTestSkipped('无订单数据');
-      if (order.containsKey('amount')) {
-        // 契约提示：ChannelOrderModel.amount 解析为 double，非 int(分)
-        expect(order['amount'], isA<num>(), reason: '订单金额应为数值');
-      }
-      if (order.containsKey('order_no')) {
-        expect(
-          '${order['order_no']}'.isNotEmpty,
-          isTrue,
-          reason: 'order_no 不应为空',
-        );
-      }
+      final amount = double.tryParse('${order['amount']}');
+      expect(amount, isNotNull, reason: '订单金额应能解析为元');
+      expect(amount!.isFinite && amount >= 0, isTrue);
+      if (fixtureAmount != null) expect(amount, fixtureAmount);
+      expect(
+        order['order_no'],
+        isA<String>().having((orderNo) => orderNo.isNotEmpty, '非空订单号', isTrue),
+      );
     });
   });
 
@@ -96,7 +99,7 @@ void main() {
         queryParameters: {'page': 1, 'size': 20},
       );
       final order = listResp['code'] == 0
-          ? _firstOrder(listResp['payload'])
+          ? _findOrder(listResp['payload'], fixtureOrderNo)
           : null;
       final orderNo = order?['order_no']?.toString();
       if (orderNo == null || orderNo.isEmpty) {
@@ -108,6 +111,11 @@ void main() {
       }
       final resp = await client.get('/api/v1/channel/order/$orderNo');
       ApiAssert.success(resp, context: '订单详情');
+      final detail = resp['payload'] as Map<String, dynamic>;
+      expect(detail['order_no'], orderNo);
+      if (fixtureAmount != null) {
+        expect(double.tryParse('${detail['amount']}'), fixtureAmount);
+      }
     });
   });
 
@@ -137,8 +145,8 @@ void main() {
   });
 }
 
-/// 从分页信封中取第一条订单 Map；兼容 payload 为 List 或含 list/items/data 的 Map。
-Map<String, dynamic>? _firstOrder(dynamic payload) {
+/// 有明确夹具时只选中其订单。
+Map<String, dynamic>? _findOrder(dynamic payload, String? orderNo) {
   List<dynamic>? list;
   if (payload is List) {
     list = payload;
@@ -151,6 +159,8 @@ Map<String, dynamic>? _firstOrder(dynamic payload) {
     }
   }
   if (list == null || list.isEmpty) return null;
-  final first = list.first;
-  return first is Map ? Map<String, dynamic>.from(first) : null;
+  for (final item in list.whereType<Map<String, dynamic>>()) {
+    if (orderNo == null || item['order_no'] == orderNo) return item;
+  }
+  return null;
 }

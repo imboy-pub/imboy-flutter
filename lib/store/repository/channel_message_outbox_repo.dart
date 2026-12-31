@@ -22,6 +22,7 @@ class ChannelMessageOutboxRepo {
   /// 保存或更新待同步消息。message_id 是主键，重复入队不会产生重复记录。
   Future<void> enqueue(
     ChannelMessageModel message, {
+    bool publication = false,
     String? error,
     Transaction? txn,
   }) async {
@@ -30,7 +31,10 @@ class ChannelMessageOutboxRepo {
     final values = <String, Object?>{
       'message_id': message.id,
       'channel_id': message.channelId,
-      'payload': jsonEncode(message.toJson()),
+      'payload': jsonEncode({
+        ...message.toJson(),
+        if (publication) '_publication': true,
+      }),
       'attempts': 0,
       'next_attempt_at': now,
       'last_error': error,
@@ -41,7 +45,17 @@ class ChannelMessageOutboxRepo {
       await txn.insert(
         tableName,
         values,
-        conflictAlgorithm: ConflictAlgorithm.replace,
+        conflictAlgorithm: publication
+            ? ConflictAlgorithm.ignore
+            : ConflictAlgorithm.replace,
+      );
+    } else if (publication) {
+      final db = await _db.db;
+      if (db == null) throw StateError('channel database unavailable');
+      await db.insert(
+        tableName,
+        values,
+        conflictAlgorithm: ConflictAlgorithm.ignore,
       );
     } else {
       await _db.insert(tableName, values);
@@ -85,6 +99,27 @@ class ChannelMessageOutboxRepo {
           ),
         )
         .toList();
+  }
+
+  /// 在写事务内重新读取，防止等待网络时同一条队列记录已被替换。
+  Future<({ChannelMessageModel message, bool publication})?> current(
+    String messageId,
+    Transaction txn,
+  ) async {
+    if (!_enabled) return null;
+    final rows = await txn.query(
+      tableName,
+      columns: ['payload'],
+      where: 'message_id = ?',
+      whereArgs: [messageId],
+    );
+    if (rows.isEmpty) return null;
+    final data =
+        jsonDecode(rows.single['payload'] as String) as Map<String, dynamic>;
+    return (
+      message: ChannelMessageModel.fromJson(data),
+      publication: data['_publication'] == true,
+    );
   }
 
   /// 本地消息成功落库后移除对应 outbox 记录。

@@ -8,16 +8,8 @@
 /// [MessageStatus]（边界映射在调用点 chat_page 完成），本文件从而成为纯 Dart
 /// 领域策略,归属 domain/policy。
 ///
-/// **LongPressCapabilities** 携带长按菜单能力矩阵:
-///   - isSentByMe             = (authorId == currentUid)
-///   - canRetry               = isSentByMe && status == error
-///   - canRevoke              = isSentByMe  (derived getter)
-///   - canDeleteForEveryone   = isSentByMe  (derived getter)
-///
-/// ⚠️ 语义边界（勿与 [Message.canRevoke] 混淆）:
-///   此处 `canRevoke = isSentByMe` 是**长按菜单"撤回"入口的可见性门控**
-///   （粗粒度,仅判断是否本人发送）。撤回操作的**真实可行性**（本人 ∧
-///   类型允许 ∧ ≤2min ∧ 已发送、已投递或已读）由领域实体判定。
+/// 仅本人已确认发送的消息可显示撤回和全员删除。消息类型和时限
+/// 在执行时由领域实体检查，保留已发送消息的超期提示。
 library;
 
 import 'package:imboy/modules/messaging/domain/message_status.dart';
@@ -29,6 +21,8 @@ class LongPressCapabilities {
   const LongPressCapabilities({
     required this.isSentByMe,
     required this.canRetry,
+    required this.canRevoke,
+    required this.canDeleteForEveryone,
   });
 
   /// 消息是否由当前用户发出。
@@ -37,11 +31,9 @@ class LongPressCapabilities {
   /// 是否可重试(仅自己发送的 error 状态消息)。
   final bool canRetry;
 
-  /// 是否可撤回(= isSentByMe,菜单入口门控,非领域撤回不变量)。
-  bool get canRevoke => isSentByMe;
+  final bool canRevoke;
 
-  /// 是否可全员删除(= isSentByMe)。
-  bool get canDeleteForEveryone => isSentByMe;
+  final bool canDeleteForEveryone;
 }
 
 /// 计算消息长按操作能力矩阵。
@@ -52,11 +44,28 @@ class LongPressCapabilities {
 LongPressCapabilities resolveLongPressCapabilities({
   required String messageAuthorId,
   required String currentUid,
-  required MessageStatus messageStatus,
+  required MessageStatus? messageStatus,
+  bool supportsEveryoneDelete = true,
+  bool outcomeUnknown = false,
 }) {
   final isSentByMe = messageAuthorId == currentUid;
+  final confirmed =
+      isSentByMe &&
+      currentUid.isNotEmpty &&
+      !outcomeUnknown &&
+      const {
+        MessageStatus.sent,
+        MessageStatus.delivered,
+        MessageStatus.seen,
+      }.contains(messageStatus);
   return LongPressCapabilities(
     isSentByMe: isSentByMe,
-    canRetry: isSentByMe && messageStatus == MessageStatus.error,
+    canRevoke: confirmed,
+    canDeleteForEveryone: confirmed && supportsEveryoneDelete,
+    canRetry:
+        isSentByMe &&
+        currentUid.isNotEmpty &&
+        !outcomeUnknown &&
+        messageStatus == MessageStatus.error,
   );
 }

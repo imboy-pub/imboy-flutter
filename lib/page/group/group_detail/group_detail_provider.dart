@@ -78,6 +78,7 @@ class GroupDetailNotifier extends _$GroupDetailNotifier {
 
   /// 添加成员
   void addMember(PeopleModel member) {
+    if (state.memberList.any((m) => m.id == member.id)) return;
     final newList = List<PeopleModel>.from(state.memberList);
     newList.insert(0, member);
     state = state.copyWith(
@@ -90,10 +91,17 @@ class GroupDetailNotifier extends _$GroupDetailNotifier {
   void removeMember(String userId) {
     final newList = state.memberList.where((m) => m.id != userId).toList();
     final removedCount = state.memberList.length - newList.length;
+    if (removedCount == 0) return;
+    final remaining = state.memberCount - removedCount;
     state = state.copyWith(
       memberList: newList,
-      memberCount: state.memberCount - removedCount,
+      memberCount: remaining > 0 ? remaining : 0,
     );
+  }
+
+  /// The avatar preview only contains the first 18 members.
+  void syncMemberCount(int? count) {
+    if (count != null && count > 0) setMemberCount(count);
   }
 
   /// 更新标题

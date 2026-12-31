@@ -138,8 +138,14 @@ class OwnedFixtureTest(unittest.TestCase):
     def test_interruption_reaps_real_child(self):
         with tempfile.TemporaryDirectory() as directory:
             pid_file = Path(directory) / 'pid'
-            source = (f'import os,time,pathlib; pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid())); '
-                      'time.sleep(30)')
+            # Publish the PID only after the child has closed the complete file.
+            source = (
+                'import os, pathlib, time; '
+                f'pid = pathlib.Path({str(pid_file)!r}); '
+                'tmp = pid.with_suffix(".tmp"); '
+                'tmp.write_text(str(os.getpid())); '
+                'tmp.replace(pid); time.sleep(30)'
+            )
             def observer(_):
                 if pid_file.exists():
                     raise KeyboardInterrupt()

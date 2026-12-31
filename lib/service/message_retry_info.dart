@@ -8,6 +8,10 @@ class MessageRetryInfo {
   final int sessionGeneration;
   final String ownerUid;
   int retryCount;
+  bool initialDispatch = false;
+  int _dispatchSequence = 0;
+  bool _unsentAtDisconnect = false;
+  bool _readyAfterReconnect = false;
 
   /// 上次重试的单调毫秒（AppClock 单调轴，R20-A；非墙钟时间戳，
   /// 测试 `-= interval` 模拟流逝仍有效）。持久化 deadline 请用

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:imboy/config/const.dart';
 import 'package:imboy/config/env.dart';
+import 'package:imboy/component/upload/attachment_digest.dart';
 import 'package:imboy/config/init.dart' show currentEnv;
 import 'package:imboy/component/upload/resumable_attachment_uploader.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
@@ -128,7 +129,8 @@ class UploadCheckpoint {
        );
   const UploadCheckpoint.putDone({String? ciphertextSha256})
     : this(UploadCheckpointStage.putDone, ciphertextSha256: ciphertextSha256);
-  const UploadCheckpoint.confirmed() : this(UploadCheckpointStage.confirmed);
+  const UploadCheckpoint.confirmed({String? ciphertextSha256})
+    : this(UploadCheckpointStage.confirmed, ciphertextSha256: ciphertextSha256);
 }
 
 /// W5-01：恢复上传的既有检查点状态（来自任务行 + 安全存储材料）。
@@ -204,6 +206,8 @@ class AttachmentSealRequest {
     }
   }
 }
+
+typedef _VideoPart = ({Uint8List bytes, String name});
 
 class AttachmentApi {
   static Future<T> _withUploadOwner<T>(
@@ -391,6 +395,9 @@ class AttachmentApi {
         scope: scope,
         scopeRef: scopeRef,
         anchorMsgId: anchorMsgId,
+        imageMessage:
+            messageIntent?['direct_image_message'] == true &&
+            messageIntent?['attachment_kind'] == 'image',
         clientUploadId: clientUploadId,
         seal: seal,
         resume: resume,
@@ -622,10 +629,15 @@ class AttachmentApi {
       );
     }
     await checkpoint?.call(
-      const UploadCheckpoint(UploadCheckpointStage.confirmed),
+      UploadCheckpoint.confirmed(ciphertextSha256: fileHash256),
     );
 
     return objectKey;
+  }
+
+  static String _extensionOr(String path, String fallback) {
+    final dot = path.lastIndexOf('.');
+    return dot < 0 ? fallback : path.substring(dot + 1);
   }
 
   /// presign 兼容版上传（drop-in 替换旧 [uploadFile]，签名一致）。
@@ -654,9 +666,7 @@ class AttachmentApi {
       final Uint8List bytes = await File(path).readAsBytes();
       check();
       final String mime = resolveUploadMime(path, bytes);
-      final String ext = path.contains('.')
-          ? path.substring(path.lastIndexOf('.') + 1)
-          : 'bin';
+      final String ext = _extensionOr(path, 'bin');
       final String fileName = name.isEmpty
           ? '${Xid().toString()}.$ext'
           : '$name.$ext';
@@ -706,9 +716,7 @@ class AttachmentApi {
     AttachmentSealRequest? seal,
   }) => _withUploadOwner((task, check) async {
     try {
-      String ext = path.contains('.')
-          ? path.substring(path.lastIndexOf('.') + 1)
-          : 'png';
+      String ext = _extensionOr(path, 'png');
       if (ext.isEmpty) ext = 'png';
       final String fileName = '${Xid().toString()}.$ext';
       final String mime = resolveUploadMime(fileName, file);
@@ -775,6 +783,14 @@ class AttachmentApi {
     void Function()? requireSession,
     Future<void> Function(UploadCheckpoint event)? onUploadCheckpoint,
   }) async {
+    String? confirmedDigest;
+    Future<void> observe(UploadCheckpoint event) async {
+      if (event.stage == UploadCheckpointStage.confirmed) {
+        confirmedDigest = event.ciphertextSha256;
+      }
+      await onUploadCheckpoint?.call(event);
+    }
+
     final String objectKey = await uploadViaPresign(
       bytes,
       fileName,
@@ -792,13 +808,22 @@ class AttachmentApi {
       cancelToken: cancelToken,
       browserMaterialStore: browserMaterialStore,
       requireSession: requireSession,
-      onUploadCheckpoint: onUploadCheckpoint,
+      // Injected transports skip the durable uploader and use its inner hook.
+      checkpoint: presignFn != null || putFn != null || confirmFn != null
+          ? observe
+          : null,
+      onUploadCheckpoint: observe,
     );
+    // Recovery may return an already confirmed task without emitting events.
+    final digest =
+        confirmedDigest ??
+        seal?.uploadedFileHash256 ??
+        await attachmentDigest(bytes);
+    requireSession?.call();
     return <String, dynamic>{
       'object_key': objectKey,
       'size': bytes.length,
-      'file_hash256':
-          seal?.uploadedFileHash256 ?? sha256.convert(bytes).toString(),
+      'file_hash256': digest,
     };
   }
 
@@ -824,12 +849,10 @@ class AttachmentApi {
     check();
     final String title = await entity.titleAsync;
     check();
-    final String ext = title.contains('.')
-        ? title.substring(title.lastIndexOf('.') + 1)
-        : 'jpg';
+    final String ext = _extensionOr(title, 'jpg');
     final String name = '${Xid().toString()}.$ext';
 
-    final String objectKey = await uploadViaPresign(
+    final meta = await uploadBytesViaPresignMeta(
       bytes,
       name,
       mime,
@@ -841,10 +864,7 @@ class AttachmentApi {
       seal: seal,
     );
     return <String, dynamic>{
-      'object_key': objectKey,
-      'size': bytes.length,
-      'file_hash256':
-          seal?.uploadedFileHash256 ?? sha256.convert(bytes).toString(),
+      ...meta,
       'width': entity.width,
       'height': entity.height,
     };
@@ -905,58 +925,16 @@ class AttachmentApi {
           height = (entity.height / entity.width * width).toInt();
         }
 
-        // 1. 缩略图 → presign
-        final File thumbnailFile = await VideoCompress.getFileThumbnail(
+        final (preview, videoPart, info) = await _prepareVideoMedia(
           path,
-          quality: 68,
-          position: -1,
+          temporaryFiles,
+          check,
+          readOriginalMetadata: true,
         );
-        temporaryFiles.add(thumbnailFile);
-        check();
-        final Uint8List thumbBytes = await thumbnailFile.readAsBytes();
-        check();
-        final String thumbName = '${Xid().toString()}.jpg';
-
-        // 2. 压缩视频 → presign
-        //
-        // 压缩是优化而非必需：部分机型（实测华为 MRD-AL00 / MTK 编码器）转码必失败
-        // （TranscodeEngine: Failed to stop the muxer），此前直接抛异常导致
-        // **视频消息完全发不出去且无任何提示**。失败一律退回原视频，
-        // 大小超限由下游 uploadViaPresign 的 maxUploadBytes 校验兜底。
-        // deleteOrigin 必须为 false，否则降级时原文件已被删掉。
-        MediaInfo? info;
-        try {
-          info = await VideoCompress.compressVideo(
-            path,
-            quality: VideoQuality.Res640x480Quality,
-            deleteOrigin: false,
-          );
-        } on Object catch (e) {
-          debugPrint('uploadVideoViaPresign: 视频压缩失败，退回原视频上传: $e');
-        }
-        if (info == null) {
-          // 降级路径的元数据必须探测原视频拿，不能用 entity 推算：
-          // 实测 entity.duration 在相机合成的 asset 上是**毫秒**（与 photo_manager
-          // 文档的"秒"不符），据此换算会把 3 秒视频显示成 50:00。
-          // getMediaInfo 只读元数据不转码，压缩失败的机型上同样可用。
-          try {
-            info = await VideoCompress.getMediaInfo(path);
-          } on Object catch (e) {
-            debugPrint('uploadVideoViaPresign: 读取原视频元数据失败: $e');
-          }
-        }
-        final File videoFile = info?.file ?? input;
-        if (videoFile.path != path) temporaryFiles.add(videoFile);
-        check();
-        final Uint8List videoBytes = await videoFile.readAsBytes();
-        check();
-        final String videoName = '${Xid().toString()}.mp4';
         check();
         await _prepareVideoPair(
-          thumbBytes: thumbBytes,
-          thumbName: thumbName,
-          videoBytes: videoBytes,
-          videoName: videoName,
+          preview: preview,
+          video: videoPart,
           scope: scope,
           scopeRef: scopeRef,
           anchorMsgId: anchorMsgId,
@@ -966,8 +944,8 @@ class AttachmentApi {
         );
         check();
         final thumbMeta = await uploadBytesViaPresignMeta(
-          thumbBytes,
-          thumbName,
+          preview.bytes,
+          preview.name,
           'image/jpeg',
           process: false,
           scope: scope,
@@ -982,8 +960,8 @@ class AttachmentApi {
 
         check();
         final String videoObjKey = await uploadViaPresign(
-          videoBytes,
-          videoName,
+          videoPart.bytes,
+          videoPart.name,
           'video/mp4',
           scope: scope,
           scopeRef: scopeRef,
@@ -995,7 +973,7 @@ class AttachmentApi {
         final EntityImage thumb = EntityImage(
           fileHash256:
               IMBoyHttpResponse.payloadStr(thumbMeta, 'file_hash256') ?? '',
-          name: thumbName,
+          name: preview.name,
           uri: IMBoyHttpResponse.payloadStr(thumbMeta, 'object_key') ?? '',
           size: IMBoyHttpResponse.payloadInt(thumbMeta, 'size') ?? 0,
           width: width,
@@ -1005,12 +983,12 @@ class AttachmentApi {
           // 与服务端 attachment.file_hash256 同值：封装时是密文哈希
           fileHash256:
               videoSeal?.uploadedFileHash256 ??
-              sha256.convert(videoBytes).toString(),
-          name: videoName,
+              sha256.convert(videoPart.bytes).toString(),
+          name: videoPart.name,
           uri: videoObjKey,
           // info 现在来自压缩结果或原视频探测，两者的 duration 都是毫秒。
           // 探测也失败时宁可留空，也不拿 entity.duration 换算——单位不可靠。
-          size: info?.filesize ?? videoBytes.length,
+          size: info?.filesize ?? videoPart.bytes.length,
           duration: info?.duration,
           author: info?.author,
           width: info?.width ?? entity.width,
@@ -1027,6 +1005,65 @@ class AttachmentApi {
         }
       }
     });
+  }
+
+  static Future<(_VideoPart, _VideoPart, MediaInfo?)> _prepareVideoMedia(
+    String path,
+    List<File> temporaryFiles,
+    void Function() check, {
+    required bool readOriginalMetadata,
+  }) async {
+    // 生成缩略图和上传所用的文件名。
+    final File thumbnailFile = await VideoCompress.getFileThumbnail(
+      path,
+      quality: 68,
+      position: -1,
+    );
+    temporaryFiles.add(thumbnailFile);
+    check();
+    final Uint8List thumbBytes = await thumbnailFile.readAsBytes();
+    check();
+    final String thumbName = '${Xid().toString()}.jpg';
+
+    // 2. 压缩视频 → presign
+    //
+    // 压缩是优化而非必需：部分机型（实测华为 MRD-AL00 / MTK 编码器）转码必失败
+    // （TranscodeEngine: Failed to stop the muxer），此前直接抛异常导致
+    // **视频消息完全发不出去且无任何提示**。失败一律退回原视频，
+    // 大小超限由下游 uploadViaPresign 的 maxUploadBytes 校验兜底。
+    // deleteOrigin 必须为 false，否则降级时原文件已被删掉。
+    MediaInfo? info;
+    try {
+      info = await VideoCompress.compressVideo(
+        path,
+        quality: VideoQuality.Res640x480Quality,
+        deleteOrigin: false,
+      );
+    } on Object catch (e) {
+      debugPrint('uploadVideoViaPresign: 视频压缩失败，退回原视频上传: $e');
+    }
+    if (info == null && readOriginalMetadata) {
+      // 降级路径的元数据必须探测原视频拿，不能用 entity 推算：
+      // 实测 entity.duration 在相机合成的 asset 上是**毫秒**（与 photo_manager
+      // 文档的"秒"不符），据此换算会把 3 秒视频显示成 50:00。
+      // getMediaInfo 只读元数据不转码，压缩失败的机型上同样可用。
+      try {
+        info = await VideoCompress.getMediaInfo(path);
+      } on Object catch (e) {
+        debugPrint('uploadVideoViaPresign: 读取原视频元数据失败: $e');
+      }
+    }
+    final File videoFile = info?.file ?? File(path);
+    if (videoFile.path != path) temporaryFiles.add(videoFile);
+    check();
+    final Uint8List videoBytes = await videoFile.readAsBytes();
+    check();
+    final String videoName = '${Xid().toString()}.mp4';
+    return (
+      (bytes: thumbBytes, name: thumbName),
+      (bytes: videoBytes, name: videoName),
+      info,
+    );
   }
 
   static Future<File> _ownedVideoInput(
@@ -1050,10 +1087,8 @@ class AttachmentApi {
   }
 
   static Future<void> _prepareVideoPair({
-    required Uint8List thumbBytes,
-    required String thumbName,
-    required Uint8List videoBytes,
-    required String videoName,
+    required _VideoPart preview,
+    required _VideoPart video,
     required String scope,
     String? scopeRef,
     String? anchorMsgId,
@@ -1067,37 +1102,27 @@ class AttachmentApi {
       return;
     }
     final uid = UserRepoLocal.to.currentUid;
-    await ResumableAttachmentUploader(
-      sealRequest: thumbSeal,
-      encrypt: thumbSeal != null,
-      process: false,
-    ).uploadProduction(
-      userId: uid,
-      bytes: thumbBytes,
-      fileName: thumbName,
-      mime: 'image/jpeg',
-      scope: scope,
-      scopeRef: scopeRef,
-      anchorMsgId: anchorMsgId,
-      messageIntent: messageIntent,
-      recoveryOrigin: recoveryOrigin?.encode(),
-      prepareOnly: true,
-    );
-    await ResumableAttachmentUploader(
-      sealRequest: videoSeal,
-      encrypt: videoSeal != null,
-    ).uploadProduction(
-      userId: uid,
-      bytes: videoBytes,
-      fileName: videoName,
-      mime: 'video/mp4',
-      scope: scope,
-      scopeRef: scopeRef,
-      anchorMsgId: anchorMsgId,
-      messageIntent: messageIntent,
-      recoveryOrigin: recoveryOrigin?.encode(),
-      prepareOnly: true,
-    );
+    for (final (part, seal, mime, process) in [
+      (preview, thumbSeal, 'image/jpeg', false),
+      (video, videoSeal, 'video/mp4', true),
+    ]) {
+      await ResumableAttachmentUploader(
+        sealRequest: seal,
+        encrypt: seal != null,
+        process: process,
+      ).uploadProduction(
+        userId: uid,
+        bytes: part.bytes,
+        fileName: part.name,
+        mime: mime,
+        scope: scope,
+        scopeRef: scopeRef,
+        anchorMsgId: anchorMsgId,
+        messageIntent: messageIntent,
+        recoveryOrigin: recoveryOrigin?.encode(),
+        prepareOnly: true,
+      );
+    }
   }
 
   /// File 版视频上传（压缩+缩略图+上传三件套），供已持有 File 与元数据
@@ -1152,47 +1177,22 @@ class AttachmentApi {
           );
           final String path = input.path;
 
-          // 1. 缩略图 → presign
-          final File thumbnailFile = await VideoCompress.getFileThumbnail(
+          final (preview, videoPart, info) = await _prepareVideoMedia(
             path,
-            quality: 68,
-            position: -1,
+            temporaryFiles,
+            check,
+            readOriginalMetadata: false,
           );
-          temporaryFiles.add(thumbnailFile);
-          check();
-          final Uint8List thumbBytes = await thumbnailFile.readAsBytes();
-          check();
-          final String thumbName = '${Xid().toString()}.jpg';
-
-          // 2. 压缩视频 → presign（同上：压缩失败退回原视频，不放弃整次上传）
-          MediaInfo? info;
-          try {
-            info = await VideoCompress.compressVideo(
-              path,
-              quality: VideoQuality.Res640x480Quality,
-              deleteOrigin: false,
-            );
-          } on Object catch (e) {
-            debugPrint('[attachment_api] 视频压缩失败，退回原视频上传: $e');
-          }
-          final File videoFile = info?.file ?? File(path);
-          if (videoFile.path != path) temporaryFiles.add(videoFile);
-          check();
-          final Uint8List videoBytes = await videoFile.readAsBytes();
-          check();
-          final String videoName = '${Xid().toString()}.mp4';
           final origin = recoveryOrigin?.forVideo(
-            videoName,
+            videoPart.name,
             width,
             height,
             durationMs,
           );
           check();
           await _prepareVideoPair(
-            thumbBytes: thumbBytes,
-            thumbName: thumbName,
-            videoBytes: videoBytes,
-            videoName: videoName,
+            preview: preview,
+            video: videoPart,
             scope: scope,
             scopeRef: scopeRef,
             anchorMsgId: anchorMsgId,
@@ -1203,8 +1203,8 @@ class AttachmentApi {
           );
           check();
           final thumbMeta = await uploadBytesViaPresignMeta(
-            thumbBytes,
-            thumbName,
+            preview.bytes,
+            preview.name,
             'image/jpeg',
             process: false,
             scope: scope,
@@ -1220,8 +1220,8 @@ class AttachmentApi {
 
           check();
           final String videoObjKey = await uploadViaPresign(
-            videoBytes,
-            videoName,
+            videoPart.bytes,
+            videoPart.name,
             'video/mp4',
             scope: scope,
             scopeRef: scopeRef,
@@ -1241,7 +1241,7 @@ class AttachmentApi {
             final EntityImage thumb = EntityImage(
               fileHash256:
                   IMBoyHttpResponse.payloadStr(thumbMeta, 'file_hash256') ?? '',
-              name: thumbName,
+              name: preview.name,
               uri: IMBoyHttpResponse.payloadStr(thumbMeta, 'object_key') ?? '',
               size: IMBoyHttpResponse.payloadInt(thumbMeta, 'size') ?? 0,
               width: thumbW,
@@ -1251,12 +1251,12 @@ class AttachmentApi {
               // 与服务端 attachment.file_hash256 同值：封装时是密文哈希
               fileHash256:
                   videoSeal.uploadedFileHash256 ??
-                  sha256.convert(videoBytes).toString(),
-              name: videoName,
+                  sha256.convert(videoPart.bytes).toString(),
+              name: videoPart.name,
               uri: videoObjKey,
               // duration：压缩结果与调用方 stopwatch 计时都是毫秒；探测缺失时
               // 退调用方值，宁可近似也不留空。
-              size: info?.filesize ?? videoBytes.length,
+              size: info?.filesize ?? videoPart.bytes.length,
               duration: info?.duration ?? durationMs.toDouble(),
               author: info?.author,
               width: info?.width ?? videoWidth,
@@ -1268,7 +1268,7 @@ class AttachmentApi {
             'video_uri': videoObjKey,
             'thumb_uri':
                 IMBoyHttpResponse.payloadStr(thumbMeta, 'object_key') ?? '',
-            'size': info?.filesize ?? videoBytes.length,
+            'size': info?.filesize ?? videoPart.bytes.length,
             'duration': durationMs,
             'width': width,
             'height': height,

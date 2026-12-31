@@ -28,12 +28,14 @@ class GroupInfoCard extends StatefulWidget {
   const GroupInfoCard({
     super.key,
     required this.group,
+    this.memberCount,
     required this.onTap,
     this.canEdit = true,
     this.avatarLoader,
   });
 
   final GroupModel group;
+  final int? memberCount;
   final VoidCallback onTap;
 
   /// 编辑入口角色门：仅 owner/vice 可进群资料编辑（G-06）。默认 true
@@ -106,7 +108,7 @@ class _GroupInfoCardState extends State<GroupInfoCard> {
                   ),
                   const SizedBox(height: AppSpacing.tiny),
                   Text(
-                    '${group.memberCount} ${t.group.groupMembers}',
+                    '${widget.memberCount ?? group.memberCount} ${t.group.groupMembers}',
                     style: context.textStyle(
                       FontSizeType.footnote,
                       color: AppColors.iosGray,

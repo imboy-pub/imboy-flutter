@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:imboy/component/http/http_request_policy.dart';
 import 'package:imboy/component/http/channel_id_response_decoder.dart';
 
 import 'package:imboy/config/const.dart';
@@ -9,18 +10,17 @@ import 'package:imboy/store/model/contact_model.dart';
 import 'package:imboy/store/repository/contact_repo_sqlite.dart';
 
 class ContactApi extends HttpClient {
-  Future<List<dynamic>> listFriend() async {
+  Future<List<dynamic>> listFriend({void Function()? requireCurrent}) async {
     IMBoyHttpResponse resp = await get(
       API.friendList,
       options: Options(
+        extra: {httpRequestGuard: ?requireCurrent},
         responseDecoder: channelIdResponseDecoder(ChannelResponseShape.contact),
       ),
     );
-    // 失败必须抛出（fail-open 改造）：HttpClient 从不抛异常，静默 return []
-    // 会把网络失败压成「没有好友」。唯一调用方
-    // contact_provider._syncFriendFromServer 有 catch 并留日志。
+    // Keep transport failures distinct from an empty list.
     resp.throwIfFailed();
-    // [DIAG #19] API 层：响应形状与 friend 数组长度
+    requireCurrent?.call();
     final payload = resp.payload;
     final friendRaw = (payload is Map) ? payload['friend'] : null;
     if (friendRaw is! List) {

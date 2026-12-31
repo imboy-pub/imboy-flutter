@@ -90,6 +90,7 @@ class _LoopbackWsServer {
   final peers = <WebSocket>[];
   final Completer<void> gate = Completer<void>();
   bool holdHandshake = false;
+  bool rejectHandshake = false;
   HttpServer? _server;
 
   Future<int> bind() async {
@@ -97,6 +98,11 @@ class _LoopbackWsServer {
     _server = server;
     server.listen((request) async {
       requests.add(request);
+      if (rejectHandshake) {
+        request.response.statusCode = HttpStatus.serviceUnavailable;
+        await request.response.close();
+        return;
+      }
       if (holdHandshake) {
         await gate.future;
       }
@@ -177,6 +183,44 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_secureStorage, null);
     await StorageService.to.remove(Keys.currentUid);
+  });
+
+  test('主动发送握手失败不得推迟已有重连定时器', () async {
+    final server = _LoopbackWsServer()..rejectHandshake = true;
+    final port = await server.bind();
+    final environment = currentEnv;
+    final previousEnv = envMap[environment];
+    envMap[environment] = _IdempotencyEnv(port);
+    final clock = FakeAsync();
+    try {
+      for (final source in ['initial', 'sendMessage']) {
+        var finished = false;
+        clock.run(
+          (_) => HttpOverrides.runWithHttpOverrides(
+            () => service.openSocket(from: source).then((_) => finished = true),
+            _LoopbackHttpOverrides(port),
+          ),
+        );
+        await _pumpUntil(clock, () => finished);
+        expect(service.status, SocketStatus.disconnected);
+        expect(service.getConnectionStats()['connection_attempts'], 1);
+      }
+      expect(server.requests, hasLength(2));
+      server.rejectHandshake = false;
+      clock.elapse(const Duration(seconds: 1));
+      await _pumpUntil(clock, () => service.status == SocketStatus.connected);
+      expect(server.requests, hasLength(3));
+      expect(service.getConnectionStats()['connection_attempts'], 0);
+    } finally {
+      clock.run((_) => unawaited(service.closeSocket(permanent: true)));
+      clock.elapse(const Duration(minutes: 1));
+      await server.dispose();
+      if (previousEnv == null) {
+        envMap.remove(environment);
+      } else {
+        envMap[environment] = previousEnv;
+      }
+    }
   });
 
   test('concurrent reconnect requests during an in-flight handshake merge into '

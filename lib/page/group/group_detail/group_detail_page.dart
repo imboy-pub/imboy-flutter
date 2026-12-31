@@ -9,6 +9,7 @@ import 'package:imboy/component/ui/ios_settings_ui.dart';
 import 'package:imboy/component/helper/func.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/group/group_role_rules.dart';
+import 'package:imboy/service/account_preferences.dart';
 import 'package:imboy/service/event_bus.dart';
 import 'package:imboy/service/events/common_events.dart';
 import 'package:imboy/service/group_notice_config.dart';
@@ -20,7 +21,6 @@ import 'package:imboy/store/model/group_model.dart';
 import 'package:imboy/store/model/people_model.dart';
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
-import 'package:synchronized/synchronized.dart';
 
 import 'package:imboy/page/group/group_detail/widgets/group_app_grid.dart';
 import 'package:imboy/page/group/group_detail/widgets/group_app_items.dart';
@@ -74,8 +74,9 @@ class GroupDetailPage extends ConsumerStatefulWidget {
 
 class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
   bool backDoRefresh = false;
-  final Lock _lock = Lock();
+  int _countRevision = 0;
   StreamSubscription<dynamic>? ssMsgExt;
+  StreamSubscription<GroupMemberUpdateEvent>? _removals;
   StreamSubscription<dynamic>? _localeSubscription;
   bool _noticeDisabled = false;
   bool _groupE2ee = false;
@@ -103,6 +104,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
   @override
   void dispose() {
     ssMsgExt?.cancel();
+    _removals?.cancel();
     _localeSubscription?.cancel();
     super.dispose();
   }
@@ -133,11 +135,13 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
   Future<void> initData() async {
     final notifier = ref.read(groupDetailProvider.notifier);
     final service = GroupDetailService();
+    final account = AccountPreferences.capture(isActive: () => mounted);
     notifier.setLoading(true);
     bool connected = false;
     List<PeopleModel> memberList = [];
     try {
       var connectivityResult = await Connectivity().checkConnectivity();
+      if (!mounted) return;
       connected = !connectivityResult.contains(ConnectivityResult.none);
 
       notifier.setTitle(widget.title);
@@ -148,10 +152,12 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
         sync: false,
         limit: 18,
       );
+      if (!mounted) return;
       int role = await service.role(
         gid: widget.groupId,
         userId: UserRepoLocal.to.currentUid,
       );
+      if (!mounted) return;
       bool isAdmin = isGroupAdmin(role);
       notifier.setRoleInfo(role, isAdmin);
       notifier.setMemberList(_withActionSlots(memberList, isAdmin: isAdmin));
@@ -160,12 +166,15 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
       _liftMemberCount(memberList.length);
 
       GroupMemberModel? m = await service.getMyGroupMemberInfo(widget.groupId);
+      if (!mounted) return;
       if (m != null) notifier.setMyGroupAlias(m.alias);
       _groupE2ee = await GroupSessionService.to.isGroupE2EE(widget.groupId);
     } finally {
-      notifier.setLoading(false);
+      if (mounted) notifier.setLoading(false);
     }
 
+    if (!mounted) return;
+    final requestedAt = _countRevision;
     service.detail(gid: widget.groupId, sync: connected).then((g) async {
       // 撤权旅程会在详情页挂载期间踢出/卸载本页；异步续体必须先过 mounted 闸，
       // 否则 ref 在卸载后读取即抛（MC22-live 实测）。
@@ -175,19 +184,21 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
         // 只有 memberCount==0 才拒绝：群必有成员，0 只可能是存量字段没维护住，
         // 拿它覆盖会让头部显示「0 群成员」而下面明明渲染着 2 个人。
         // 聊天页 groupTitle 早有同款 `> 0` 守卫，这里口径对齐。
-        if (g.memberCount > 0) {
+        if (requestedAt == _countRevision && g.memberCount > 0) {
           ref.read(groupDetailProvider.notifier).setMemberCount(g.memberCount);
         }
         notifier.setTitle(g.title);
         // 补全群信息，供 GroupInfoCard 展示头像/简介
         notifier.setGroup(g);
-        if (connected && widget.memberCount != g.memberCount) {
+        if (requestedAt == _countRevision &&
+            connected &&
+            widget.memberCount != g.memberCount) {
           memberList = await service.listGroupMember(
             gid: widget.groupId,
             sync: true,
             limit: 1000,
           );
-          if (!mounted) return;
+          if (!mounted || requestedAt != _countRevision) return;
           if (memberList.length > 18) memberList = memberList.sublist(0, 18);
           notifier.setMemberList(
             _withActionSlots(
@@ -202,23 +213,41 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
       }
     });
 
-    ssMsgExt ??= AppEventBus.on<ChatExtendEvent>().listen((obj) async {
-      if (obj.type == 'join_group' &&
+    ssMsgExt ??= AppEventBus.on<ChatExtendEvent>().listen((obj) {
+      if (account.isCurrent &&
+          obj.type == 'join_group' &&
           obj.payload['groupId'] == widget.groupId &&
           ((obj.payload['isFirst'] as bool?) ?? false)) {
-        await _lock.synchronized(() async {
-          notifier.addMember(obj.payload['people'] as PeopleModel);
-          backDoRefresh = true;
-          if (mounted) setState(() {});
-        });
-      } else if (obj.type == 'leave_group' &&
-          obj.payload['groupId'] == widget.groupId) {
-        await _lock.synchronized(() async {
-          final uid = obj.payload['userId'];
-          notifier.removeMember(uid?.toString() ?? '0');
-          backDoRefresh = true;
-          if (mounted) setState(() {});
-        });
+        notifier.addMember(obj.payload['people'] as PeopleModel);
+        _refreshCount(account);
+      }
+    });
+    _removals ??= AppEventBus.on<GroupMemberUpdateEvent>().listen((event) {
+      if (!account.isCurrent ||
+          event.groupId != widget.groupId ||
+          (event.changeType != 'kick' && event.changeType != 'leave')) {
+        return;
+      }
+      notifier.removeMember(event.userId);
+      _refreshCount(account);
+    });
+  }
+
+  // Join and leave events share one refresh. Coalesce a batch of kicks and
+  // discard any in-flight read superseded by a more recent membership change.
+  void _refreshCount(AccountPreferences account) {
+    backDoRefresh = true;
+    final revision = ++_countRevision;
+    Timer.run(() async {
+      if (!account.isCurrent || revision != _countRevision) return;
+      try {
+        final group = await GroupDetailService().find(widget.groupId);
+        if (!account.isCurrent || revision != _countRevision) return;
+        ref
+            .read(groupDetailProvider.notifier)
+            .syncMemberCount(group?.memberCount);
+      } on Object catch (error) {
+        iPrint('Group member count refresh failed: ${error.runtimeType}');
       }
     });
   }
@@ -317,6 +346,7 @@ class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
               children: [
                 // 1. 群信息卡片
                 GroupInfoCard(
+                  memberCount: state.memberCount,
                   group:
                       state.group ??
                       GroupModel(

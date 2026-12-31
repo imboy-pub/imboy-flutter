@@ -4,6 +4,36 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/service/protocol/outbound_message.dart';
 
 void main() {
+  test('only plain personal C2C image omits the local upload digest', () {
+    final payload = {'uri': 'image', 'size': 120, 'file_hash256': 'digest'};
+    final image = <String, dynamic>{
+      'type': 'C2C',
+      'msg_type': 'image',
+      'action': '',
+      'e2ee': null,
+      'payload': payload,
+    };
+    final parsed = OutboundMessage.parse(jsonEncode(image));
+    expect(parsed.data!['payload'], {'uri': 'image', 'size': 120});
+    expect(jsonDecode(parsed.wire), parsed.data);
+    for (final changes in <Map<String, dynamic>>[
+      {'type': 'C2G'},
+      {'msg_type': 'file'},
+      {'action': 'message_edit'},
+      {'conversation_kind': 'org'},
+      {'conversation_id': 'org'},
+      {
+        'e2ee': {'meta_version': 3},
+      },
+      {
+        'payload': {...payload, 'attachment_descriptor': <String, dynamic>{}},
+      },
+    ]) {
+      final wire = jsonEncode({...image, ...changes});
+      expect(OutboundMessage.parse(wire).wire, wire);
+    }
+  });
+
   test('v3 retry omits the locally retained plaintext payload', () {
     final local = {'quote_text': 'private response'};
     expect(OutboundMessage.retryPayload(local, {'meta_version': 3}), '');

@@ -23,6 +23,48 @@ class MsgApi extends HttpClient {
       ) !=
       null;
 
+  /// Journal ACK can precede the C2C file or image projection. Only an
+  /// exact, still-unknown result warrants another lookup. Never resend here.
+  Future<bool> confirmServerAck({
+    required String chatType,
+    required String? msgType,
+    required String peerId,
+    required String messageId,
+    required bool Function() current,
+  }) async {
+    if (chatType != 'c2c' || (msgType != 'file' && msgType != 'image')) {
+      return isCommitted(
+        chatType: chatType,
+        peerId: peerId,
+        messageId: messageId,
+      );
+    }
+    final elapsed = Stopwatch()..start();
+    bool active() => elapsed.elapsed < const Duration(seconds: 3) && current();
+
+    void check() {
+      if (!active()) {
+        throw StateError('Session changed during attachment receipt');
+      }
+    }
+
+    // Probe near the end of a normal projection cycle, then allow one
+    // bounded lookup for late visibility before the background retry scan.
+    for (final delay in const [0, 120, 300, 400, 550]) {
+      if (delay > 0) await Future<void>.delayed(Duration(milliseconds: delay));
+      if (!active()) return false;
+      final result = await _messageResult(
+        chatType: 'c2c',
+        peerId: peerId,
+        messageId: messageId,
+        requireCurrent: check,
+      );
+      if (!active()) return false;
+      if (result?['state'] != 'unknown') return result?['state'] == 'committed';
+    }
+    return false;
+  }
+
   /// The caller must still verify that a local reservation never began I/O.
   /// An unusable response is distinct from an exact response of `unknown`.
   Future<String?> legacyAttachmentDispatchResult({

@@ -857,6 +857,8 @@ class _Translations$chat$ja_JP extends Translations$chat$zh_CN {
 	@override String voiceDurationSeconds({required Object seconds}) => '${seconds}秒';
 	@override String get bundleInvalidOrEmpty => '無効または空のチャット履歴';
 	@override String bundleForwardedBy({required Object name}) => '${name} が転送';
+	@override String get retrySubmitted => '再送信をリクエストしました。確認を待っています。';
+	@override String get retryAwaitingConfirmation => '送信結果を確認できていません。再送信しないでください。';
 	@override String get chatStatusOutcomeUnknown => '今回の送信は拒否されました。送信結果は未確認です';
 	@override String get e2eeMsgBeforeDevice => 'このメッセージはこのデバイスの参加前に送信されたため、このデバイスでは表示できません';
 	@override String get e2eeMsgBeforeDeviceTapHint => 'このメッセージはこのデバイスを含めずに暗号化されています（例: 機種変更前の履歴）。ここでは復号できません。このデバイスで送受信する新しいメッセージには影響しません';
@@ -4914,6 +4916,8 @@ extension on TranslationsJaJp {
 			'chat.voiceDurationSeconds' => ({required Object seconds}) => '${seconds}秒',
 			'chat.bundleInvalidOrEmpty' => '無効または空のチャット履歴',
 			'chat.bundleForwardedBy' => ({required Object name}) => '${name} が転送',
+			'chat.retrySubmitted' => '再送信をリクエストしました。確認を待っています。',
+			'chat.retryAwaitingConfirmation' => '送信結果を確認できていません。再送信しないでください。',
 			'chat.chatStatusOutcomeUnknown' => '今回の送信は拒否されました。送信結果は未確認です',
 			'chat.e2eeMsgBeforeDevice' => 'このメッセージはこのデバイスの参加前に送信されたため、このデバイスでは表示できません',
 			'chat.e2eeMsgBeforeDeviceTapHint' => 'このメッセージはこのデバイスを含めずに暗号化されています（例: 機種変更前の履歴）。ここでは復号できません。このデバイスで送受信する新しいメッセージには影響しません',
@@ -5204,10 +5208,10 @@ extension on TranslationsJaJp {
 			'common.timeJustNow' => 'たった今',
 			'common.timeMinutesAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ja'))(n, other: '${n}分前', ), 
 			'common.tipConnectDesc' => 'ネットワークなし',
-			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
-			'common.tipDeleteContact' => ({required Object param}) => '連絡先「${param}」を削除し、同時にその連絡先とのチャット履歴を削除します',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
+			'common.tipDeleteContact' => ({required Object param}) => '連絡先「${param}」を削除し、同時にその連絡先とのチャット履歴を削除します',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'デバイスの${param1}%ストレージ容量を占めています(${param2})',
 			'common.tipDraft' => '下書き',
 			'common.tipFailed' => '操作に失敗しました！',
@@ -5718,10 +5722,10 @@ extension on TranslationsJaJp {
 			'common.imageLoadFailed' => '読み込みに失敗しました',
 			'common.loadFailedWithError' => ({required Object error}) => '読み込みに失敗しました: ${error}',
 			'common.webAudioNotSupported' => 'Web版では音声メッセージの再生に対応していません',
-			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'キーの作成に失敗しました: ${error}',
-			'common.redPacket' => 'お年玉',
 			_ => null,
 		} ?? switch (path) {
+			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'キーの作成に失敗しました: ${error}',
+			'common.redPacket' => 'お年玉',
 			'common.transfer' => '送金',
 			'common.withdraw' => '出金',
 			'common.redPacketSend' => 'お年玉を送る',
@@ -6232,10 +6236,10 @@ extension on TranslationsJaJp {
 			'error.networkTroubleshootingStep3' => '3. まだネットワークに接続できない場合、スマートフォンが接続しているWi-Fiがインターネットにアクセスできるかどうかを確認するか、ネットワーク事業者にお問い合わせください。',
 			'error.suggestCheckNetwork' => 'ネットワーク設定を確認することをお勧めします。',
 			'error.e2eeErrTimeout' => '暗号化がタイムアウトしました。ネットワーク接続を確認して再度お試しください',
-			'error.e2eeErrNetwork' => 'ネットワークエラーのため暗号化に失敗しました。メッセージは送信されませんでした',
-			'error.e2eeErrPolicyNotReady' => 'エンドツーエンド暗号化のポリシーがまだ準備できていません。後でもう一度お試しください',
 			_ => null,
 		} ?? switch (path) {
+			'error.e2eeErrNetwork' => 'ネットワークエラーのため暗号化に失敗しました。メッセージは送信されませんでした',
+			'error.e2eeErrPolicyNotReady' => 'エンドツーエンド暗号化のポリシーがまだ準備できていません。後でもう一度お試しください',
 			'error.liveRoomTitleRequired' => 'タイトルを入力してください',
 			'group.enterSameGroup' => '近くの友達と同じグループチャットに入る',
 			'group.enterTheGroup' => 'このグループに入る',
@@ -6746,10 +6750,10 @@ extension on TranslationsJaJp {
 			'organization.invitations.createInvitation' => '招待を作成',
 			'organization.invitations.empty' => '招待がありません',
 			'organization.invitations.emptyRecord' => '招待の記録がありません',
-			'organization.invitations.orgLine' => ({required Object orgId}) => '企業 ${orgId}',
-			'organization.invitations.invitationLine' => ({required Object invitationId}) => '招待 ${invitationId}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.orgLine' => ({required Object orgId}) => '企業 ${orgId}',
+			'organization.invitations.invitationLine' => ({required Object invitationId}) => '招待 ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '対象 ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => '招待をタップするとそのまま受諾できます（トークン不要）；\n受諾後のメンバーシップはサーバーが正となります。',
 			'organization.invitations.revokeAction' => '取り消し',
@@ -7260,10 +7264,10 @@ extension on TranslationsJaJp {
 			'talkRecord.exportRegenerate' => '再生成',
 			'talkRecord.exportRemaining' => ({required Object minutes}) => '残り約${minutes}分',
 			'talkRecord.exportTitle' => 'テキストを書き出す',
-			'talkRecord.fieldTitleLabel' => 'タイトル',
-			'talkRecord.fieldTitlePlaceholder' => '任意。後で探しやすくなります',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.fieldTitleLabel' => 'タイトル',
+			'talkRecord.fieldTitlePlaceholder' => '任意。後で探しやすくなります',
 			'talkRecord.filterAll' => 'すべて',
 			'talkRecord.filterOwned' => '自分が作成',
 			'talkRecord.filterShared' => '共有されています',

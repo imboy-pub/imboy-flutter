@@ -11,8 +11,8 @@ from typing import Any
 from auto_test_lib import acceptance, acceptance_contract
 
 _CONTEXT = {'run_id', 'attempt_id', 'fixture_generation', 'device_id', 'platform',
-            'backend_sha', 'owner_uid', 'tenant_id'}
-_SUB = {'id', 'tenant_id', 'plan_id', 'owner_uid', 'status', 'current_period_start',
+            'backend_sha', 'owner_uid', 'billing_group_id'}
+_SUB = {'id', 'billing_group_id', 'plan_id', 'owner_uid', 'status', 'current_period_start',
         'current_period_end', 'auto_renew', 'created_at', 'updated_at'}
 _INV = {'id', 'invoice_no', 'subscription_id', 'amount', 'currency', 'status',
         'payment_no', 'period_start', 'period_end', 'paid_at', 'created_at', 'updated_at'}
@@ -33,7 +33,7 @@ def _context_valid(context: Any) -> bool:
             and re.fullmatch(r'[0-9a-f]{40}', context['backend_sha']) is not None
             and context['backend_sha'] != '0' * 40
             and _identifier(context['owner_uid'])
-            and _identifier(context['tenant_id'], zero=True))
+            and _identifier(context['billing_group_id'], zero=True))
 
 
 def _timestamp(value: Any) -> bool:
@@ -47,8 +47,8 @@ def _timestamp(value: Any) -> bool:
 
 
 def _row_values(row: dict, subscription: bool) -> bool:
-    ids = ('id', 'tenant_id', 'plan_id', 'owner_uid') if subscription else ('id', 'subscription_id')
-    if any(not _identifier(row[k], zero=k == 'tenant_id') for k in ids):
+    ids = ('id', 'billing_group_id', 'plan_id', 'owner_uid') if subscription else ('id', 'subscription_id')
+    if any(not _identifier(row[k], zero=k == 'billing_group_id') for k in ids):
         return False
     dates = ('current_period_start', 'current_period_end') if subscription else ('period_start', 'period_end')
     if not _timestamp(row['created_at']):
@@ -85,7 +85,7 @@ def _rows(rows: Any, subscription: bool) -> tuple:
 def _snapshot(expected: dict, snapshot: Any) -> tuple:
     keys = {'schema_version', 'context', 'subscriptions', 'invoices'}
     if (not isinstance(snapshot, dict) or set(snapshot) != keys
-            or type(snapshot['schema_version']) is not int or snapshot['schema_version'] != 1):
+            or type(snapshot['schema_version']) is not int or snapshot['schema_version'] != 2):
         return {}, ['BILLING_SNAPSHOT_SCHEMA_INVALID']
     if snapshot['context'] != expected:
         return {}, ['BILLING_SNAPSHOT_CONTEXT_MISMATCH']
@@ -94,7 +94,7 @@ def _snapshot(expected: dict, snapshot: Any) -> tuple:
     errors = sub_errors + inv_errors
     if errors:
         return {}, errors
-    if any(s['owner_uid'] != expected['owner_uid'] or s['tenant_id'] != expected['tenant_id']
+    if any(s['owner_uid'] != expected['owner_uid'] or s['billing_group_id'] != expected['billing_group_id']
            for s in subs.values()):
         errors.append('BILLING_SUBSCRIPTION_SCOPE_INVALID')
     if any(i['subscription_id'] not in subs for i in invoices.values()):

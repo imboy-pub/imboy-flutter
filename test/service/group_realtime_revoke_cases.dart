@@ -179,6 +179,66 @@ void _registerRealtimeRevokeCases(
     );
   });
 
+  for (final alreadyRead in [false, true]) {
+    test('C2C 实时撤回仅扣对应未读，重复撤回不影响下一条，首条已读=$alreadyRead', () async {
+      await writer().execute(backfillMsgC2cDDL);
+      await writer().execute(messageFtsCreateTableSql(MessageRepo.c2cTable));
+      final repo = MessageRepo(tableName: MessageRepo.c2cTable);
+      Future<void> receive(String id, int offset) async {
+        expect(
+          await MessageService.to.persistInboundMessage({
+            ..._row(
+              id: id,
+              sequence: _originalSeq + offset,
+              createdAt: _createdAt + offset,
+              acceptedAt: _acceptedAt + offset,
+            ),
+            'id': id,
+            'type': 'C2C',
+            'to': backfillCurrentUid,
+          }),
+          isTrue,
+        );
+      }
+
+      Future<Map<String, Object?>> conversation() async =>
+          (await reader().query('conversation')).single;
+      await receive(_original, 0);
+      await receive(_action, 1);
+      expect((await conversation())['unread_num'], 2);
+      final first = (await repo.find(_original))!;
+      if (alreadyRead) {
+        await writer().update('conversation', {
+          'unread_num': 1,
+          'payload': jsonEncode({'last_read_auto_id': first.autoId}),
+        });
+      }
+      for (var attempt = 0; attempt < 2; attempt++) {
+        await MessageActions.convertMessageToRevoked(
+          originalMsg: first,
+          repo: repo,
+          revokeUserId: backfillPeerUid,
+        );
+        final current = await conversation();
+        expect(current['last_msg_id'].toString(), _action);
+        expect(current['unread_num'], 1);
+      }
+      await MessageActions.convertMessageToRevoked(
+        originalMsg: (await repo.find(_action))!,
+        repo: repo,
+        revokeUserId: backfillPeerUid,
+      );
+      final last = await conversation();
+      expect(last['unread_num'], 0);
+      if (alreadyRead) {
+        expect(
+          jsonDecode(last['payload'] as String)['last_read_auto_id'],
+          first.autoId,
+        );
+      }
+    });
+  }
+
   test('重复撤回重新读取事务内状态并保留已提交终态', () async {
     expect(
       await MessageService.to.persistInboundMessage({

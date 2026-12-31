@@ -341,7 +341,7 @@ class _MessageActionMenuState extends State<MessageActionMenu> {
                     },
                   ),
                 // 撤回按钮（发送者专有）
-                if (!widget.e2eeFailed && widget.onRevoke != null)
+                if (_confirmedOutgoing && widget.onRevoke != null)
                   _buildActionButton(
                     context: context,
                     icon: CupertinoIcons.square_stack,
@@ -375,7 +375,7 @@ class _MessageActionMenuState extends State<MessageActionMenu> {
                   },
                   isDestructive: true,
                 ),
-                // 接收者：仅可删除自己看到的消息
+                // 接收者只允许本地删除。
                 _buildActionButton(
                   context: context,
                   icon: CupertinoIcons.delete,
@@ -597,46 +597,56 @@ class _MessageActionMenuState extends State<MessageActionMenu> {
     widget.onClose?.call();
   }
 
+  bool get _confirmedOutgoing =>
+      widget.isSentByMe &&
+      !widget.e2eeFailed &&
+      const {
+        MessageStatus.sent,
+        MessageStatus.delivered,
+        MessageStatus.seen,
+      }.contains(widget.message.status);
+
   /// 显示删除确认对话框
   void _showDeleteConfirmation(BuildContext context) {
     final t = context.t;
-    if (widget.isSentByMe) {
-      // 发送者：可选择删除所有人或仅自己
+    final deleteForEveryone = widget.onDeleteForEveryone;
+    if (_confirmedOutgoing && deleteForEveryone != null) {
       showCupertinoDialog<void>(
         context: context,
         builder: (BuildContext context) {
           return CupertinoAlertDialog(
             title: Text(t.common.buttonDelete),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  leading: const Icon(CupertinoIcons.person),
-                  title: Text(t.common.deleteForMe),
-                  subtitle: Text(t.common.chatDeleteOnlyLocal),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    widget.onDelete();
-                    widget.onClose?.call();
-                  },
-                ),
-                const Divider(),
-                ListTile(
-                  leading: Icon(CupertinoIcons.group, color: AppColors.iosRed),
-                  title: Text(t.common.deleteForEveryone),
-                  subtitle: Text(t.common.chatDeleteAll),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    // 删除所有人的消息
-                    if (widget.onDeleteForEveryone != null) {
-                      widget.onDeleteForEveryone!();
-                    } else {
-                      widget.onDelete(); // 后备方案
-                    }
-                    widget.onClose?.call();
-                  },
-                ),
-              ],
+            content: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: const Icon(CupertinoIcons.person),
+                    title: Text(t.common.deleteForMe),
+                    subtitle: Text(t.common.chatDeleteOnlyLocal),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      widget.onDelete();
+                      widget.onClose?.call();
+                    },
+                  ),
+                  const Divider(),
+                  ListTile(
+                    leading: Icon(
+                      CupertinoIcons.group,
+                      color: AppColors.iosRed,
+                    ),
+                    title: Text(t.common.deleteForEveryone),
+                    subtitle: Text(t.common.chatDeleteAll),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      deleteForEveryone();
+                      widget.onClose?.call();
+                    },
+                  ),
+                ],
+              ),
             ),
             actions: [
               CupertinoButton(
@@ -651,7 +661,7 @@ class _MessageActionMenuState extends State<MessageActionMenu> {
         },
       );
     } else {
-      // 接收者：仅可删除自己看到的
+      // 未确认发送或无全员删除能力时，只允许明确的本地删除。
       showCupertinoDialog<void>(
         context: context,
         builder: (BuildContext context) {
@@ -674,7 +684,7 @@ class _MessageActionMenuState extends State<MessageActionMenu> {
                   widget.onClose?.call();
                 },
                 child: Text(
-                  t.common.buttonDelete,
+                  t.common.deleteForMe,
                   style: TextStyle(
                     color: AppColors.getIosRed(Theme.of(context).brightness),
                   ),

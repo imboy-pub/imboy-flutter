@@ -6,7 +6,9 @@ import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
+import java.security.MessageDigest
 
 class MainActivity : FlutterActivity() {
 
@@ -45,6 +47,18 @@ class MainActivity : FlutterActivity() {
 
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
+    val messenger = flutterEngine.dartExecutor.binaryMessenger
+    MethodChannel(
+      messenger, "imboy/attachment_digest", StandardMethodCodec.INSTANCE,
+      messenger.makeBackgroundTaskQueue()
+    ).setMethodCallHandler { call, result ->
+      val bytes = call.arguments as? ByteArray
+      when {
+        call.method != "sha256" -> result.notImplemented()
+        bytes == null -> result.error("invalid_input", "Expected bytes", null)
+        else -> result.success(MessageDigest.getInstance("SHA-256").digest(bytes))
+      }
+    }
     talkRecordForeground = TalkRecordForegroundBridge(this, flutterEngine.dartExecutor.binaryMessenger)
     MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "imboy/secure")
       .setMethodCallHandler { call, result ->

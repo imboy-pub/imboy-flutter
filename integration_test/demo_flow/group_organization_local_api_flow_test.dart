@@ -3,13 +3,10 @@
 // 覆盖：
 //   1. 群分类创建（DEMO-FLOW-20260817 前缀）→ category/list 回读；
 //   2. 群标签添加并绑定测试群 → tag/list 回读；
-//   3. 群二维码内容 URL 构造（复刻 lib/page/qrcode/qrcode_url.dart 的
-//      buildGroupQrcodeUrl：md5(exp_solidifiedKey)）→ GET /api/v1/group/qrcode
-//      服务端 tk 校验与入群分支（测试账号已入群，幂等）；
-//   4. 无效 tk 的负向安全验证（302 重定向，不误入群）。
-//
-// 扫码入群完整闭环（第二设备扫真实二维码）无第二设备，保持阻塞（flow 文档记录）。
-//
+//   3. 获取服务端群邀请并回读当前成员身份。
+//   4. 无效邀请返回业务码 403。
+// 本用例只覆盖 API，双机扫码另验。
+
 // 运行：
 //   API_BASE_URL=http://127.0.0.1:9800 TEST_PHONE=... TEST_PASSWORD=... \
 //   IMBOY_SOLIDIFIED_KEY=... TEST_ALLOW_API_WRITES=true \
@@ -19,10 +16,8 @@
 @TestOn('vm')
 library;
 
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart' as crypto;
 import 'package:test/test.dart';
 
 import '../../test/unit_test/api/api_test_client.dart';
@@ -40,8 +35,6 @@ List<Map<String, dynamic>> _asList(dynamic payload, String key) {
       .map((e) => Map<String, dynamic>.from(e))
       .toList();
 }
-
-String _md5(String s) => crypto.md5.convert(utf8.encode(s)).toString();
 
 void main() {
   late ApiTestClient client;
@@ -139,40 +132,33 @@ void main() {
     _log('分类列表回读命中（列表共 ${categories.length} 个分类）');
   });
 
-  test('群二维码：URL 构造 + 服务端 tk 校验与入群分支（幂等）', () async {
-    // 复刻 lib/page/qrcode/qrcode_url.dart 的 buildGroupQrcodeUrl。
-    final key = Platform.environment['IMBOY_SOLIDIFIED_KEY']?.trim() ?? '';
-    expect(key, isNotEmpty, reason: '缺少 IMBOY_SOLIDIFIED_KEY（二维码 tk 签名）');
-    final expMs = DateTime.now().millisecondsSinceEpoch + 7 * 86400 * 1000;
-    final tk = _md5('${expMs}_$key');
-    final url = '/api/v1/group/qrcode?id=$gid&exp=$expMs&tk=$tk&s=app_qrcode';
-    _log('二维码内容 URL 已构造 exp=${expMs ~/ 1000}s tk=${tk.substring(0, 6)}...');
-
-    // 已登录（测试账号为群成员）访问读码 URL：tk 校验通过 → join_group 幂等。
-    final resp = await client.get(url);
-    _log(
-      '读码端点响应 code=${resp['code']} msg=${resp['msg']} '
-      'payload=${resp['payload']}',
+  test('群二维码：服务端签发、已有成员回读及无效邀请拒绝', () async {
+    final issued = await client.post(
+      '/api/v1/group/qrcode_token',
+      data: {'gid': gid},
     );
-    expect(resp['code'], isA<int>(), reason: '读码端点应返回业务响应');
-    // 已在群内的成员扫码：成功（code=0）或「已在群」类业务响应均证明
-    // tk 校验与入群分支服务端可达；断言非 302 丢弃（client 已解析 JSON）。
-    expect(
-      resp['msg'],
-      isNot(contains('non_json')),
-      reason: '不应是 302 重定向页（tk 有效时）',
+    ApiAssert.success(issued, context: '群邀请签发');
+    final invite = issued['payload'] as Map;
+    expect(invite['gid'].toString(), gid);
+    expect(invite['token'], isNotEmpty);
+    expect(invite['exp'], isPositive);
+    Future<Map<String, dynamic>> readInvite(String token) => client.get(
+      '/api/v1/group/qrcode',
+      queryParameters: {
+        'id': gid,
+        'exp': invite['exp'],
+        'tk': token,
+        's': 'app_qrcode',
+      },
     );
-
-    // 负向：无效 tk 不应入群（302 → 非 JSON 响应即重定向）。
-    final bad = await client.get(
-      '/api/v1/group/qrcode?id=$gid&exp=$expMs&tk=badtoken&s=app_qrcode',
-    );
-    _log('无效 tk 响应 code=${bad['code']} msg=${bad['msg']}');
-    expect(
-      bad['msg'],
-      contains('non_json'),
-      reason: '无效 tk 应被 302 重定向拒绝（响应体为空/HTML）',
-    );
+    final resp = await readInvite(invite['token'] as String);
+    ApiAssert.success(resp, context: '已有成员回读');
+    final card = resp['payload'] as Map;
+    expect(card['type'], 'group');
+    expect(card['id'].toString(), gid);
+    expect(card['group_member'], isA<Map<dynamic, dynamic>>());
+    final bad = await readInvite('badtoken');
+    expect(bad['code'], 403);
   });
 
   test('群标签闭环：添加并绑定测试群 → 列表回读', () async {

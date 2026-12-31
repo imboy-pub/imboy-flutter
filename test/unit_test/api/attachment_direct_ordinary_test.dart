@@ -9,10 +9,14 @@ import 'package:imboy/service/storage.dart';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/service/e2ee/attachment_descriptor.dart';
 import 'package:imboy/store/api/attachment_api.dart';
+import 'package:imboy/store/api/attachment_direct_api.dart'
+    show DirectUploadSource;
 
 class _DirectTemporaryPaths extends PathProviderPlatform {
   _DirectTemporaryPaths(this.root);
@@ -49,11 +53,89 @@ void main() {
     await temporary.delete(recursive: true);
   });
   test(
+    'metadata uses the confirmed digest even if the source is reused',
+    () async {
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      final expected = crypto.sha256.convert(bytes).toString();
+      final meta = await AttachmentApi.uploadBytesViaPresignMeta(
+        bytes,
+        'a.bin',
+        'application/octet-stream',
+        process: false,
+        presignFn: (_, _) async => IMBoyHttpResponse.success({
+          'put_url': 'https://example.invalid/put',
+          'object_key': 'u1/a.bin',
+        }),
+        putFn: (_, _, _, _) async {},
+        confirmFn: (body) async {
+          expect(body['file_hash256'], expected);
+          bytes[0] = 9;
+          return IMBoyHttpResponse.success(<String, dynamic>{});
+        },
+      );
+      expect(meta['file_hash256'], expected);
+    },
+  );
+
+  test(
+    'hashed snapshot stays identical across source mutation and retries',
+    () async {
+      final data = Uint8List.fromList([1, 2, 3]);
+      final expected = crypto.sha256.convert(data).toString();
+      final snapshot = await DirectUploadSource.hashedSnapshot(data);
+      data.last = 99;
+      expect(snapshot.hash, expected);
+      for (var i = 0; i < 2; i++) {
+        final chunk = await snapshot.source.openRead().single;
+        expect(chunk, [1, 2, 3]);
+        expect(() => chunk.last = 4, throwsUnsupportedError);
+      }
+    },
+  );
+
+  test(
+    'Android ordinary upload declares immutable bytes without a scratch file',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      PathProviderPlatform.instance = _NoNativeAttachmentPaths();
+      final bytes = Uint8List(256 * 1024)..last = 42;
+      final expected = crypto.sha256.convert(bytes).toString();
+      final stop = StateError('test stops before grant');
+      var registrations = 0;
+      await expectLater(
+        AttachmentApi.uploadViaPresign(
+          bytes,
+          'source.bin',
+          'application/octet-stream',
+          process: false,
+          persistTask: false,
+          directSessionFn: (path, {body}) async {
+            if (path.endsWith('/register')) {
+              if (++registrations == 2) bytes.last = 99;
+              return IMBoyHttpResponse.success({
+                'object_key': 'u1/immutable',
+                'state': 'RESERVED',
+              });
+            }
+            expect(path, endsWith('/declare'));
+            expect(body?['sha256'], expected);
+            throw stop;
+          },
+        ),
+        throwsA(same(stop)),
+      );
+      expect(registrations, 2);
+    },
+  );
+
+  test(
     'source pipeline uses no native path and retains direct checkpoints',
     () async {
       PathProviderPlatform.instance = _NoNativeAttachmentPaths();
       final bytes = Uint8List.fromList([1, 2, 3]);
       final stages = <UploadCheckpointStage>[];
+      String? confirmedDigest;
       final actions = <String>[];
       final key = await AttachmentApi.uploadViaPresign(
         bytes,
@@ -104,17 +186,61 @@ void main() {
                 bytes,
               );
             },
-        checkpoint: (event) async => stages.add(event.stage),
+        checkpoint: (event) async {
+          stages.add(event.stage);
+          if (event.stage == UploadCheckpointStage.confirmed) {
+            confirmedDigest = event.ciphertextSha256;
+          }
+        },
       );
       expect(key, 'u1/source');
       expect(actions, ['register', 'register', 'declare', 'grant', 'finalize']);
       expect(stages.last, UploadCheckpointStage.confirmed);
+      expect(confirmedDigest, crypto.sha256.convert(bytes).toString());
       expect(
         stages.where((stage) => stage == UploadCheckpointStage.putDone).length,
         1,
       );
     },
   );
+
+  for (final (mime, anchor, marked, purpose) in [
+    ('image/png', 'xid', true, 'message'),
+    ('image/png', 'xid', false, 'attachment'),
+    ('image/jpg', 'xid', true, 'message'),
+    ('image/png', null, true, 'attachment'),
+    ('application/octet-stream', 'xid', true, 'attachment'),
+  ]) {
+    test(
+      'C2C $mime with anchor $anchor registers $purpose without group anchor',
+      () async {
+        final stop = StateError('registration observed');
+        Map<String, dynamic>? registration;
+        await expectLater(
+          AttachmentApi.uploadViaPresign(
+            Uint8List.fromList([1, 2, 3]),
+            'a.png',
+            mime,
+            scope: 'c2c',
+            scopeRef: 'c',
+            anchorMsgId: anchor,
+            messageIntent: {
+              'attachment_kind': 'image',
+              if (marked) 'direct_image_message': true,
+            },
+            persistTask: false,
+            directSessionFn: (path, {body}) async {
+              registration = body;
+              throw stop;
+            },
+          ),
+          throwsA(same(stop)),
+        );
+        expect(registration!['purpose'], purpose);
+        expect(registration!.containsKey('anchor_msg_id'), isFalse);
+      },
+    );
+  }
 
   test('群消息密文 direct 登记并冻结密文与锚点', () async {
     final bytes = Uint8List.fromList([1, 2, 3, 4]);

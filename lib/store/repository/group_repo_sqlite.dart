@@ -568,6 +568,7 @@ class GroupRepo implements GroupRepository {
     Map<String, dynamic> payload, {
     required String scope,
     required void Function() checkSession,
+    int? expectedMemberCount,
     Transaction? transaction,
   }) async {
     final raw = payload['group_edit_revision'];
@@ -584,6 +585,15 @@ class GroupRepo implements GroupRepository {
       final stale =
           previous != null && (revision == null || revision < previous);
       final fields = Map<String, dynamic>.of(payload);
+      // A leave or join can commit while the detail request is in flight.
+      // Compare inside the same transaction that persists the HTTP snapshot.
+      if (expectedMemberCount != null && fields.containsKey(memberCount)) {
+        final current = await findById(gid, txn: txn);
+        if (current == null) return null;
+        if (current.memberCount != expectedMemberCount) {
+          fields.remove(memberCount);
+        }
+      }
       if (stale) {
         if (await findById(gid, txn: txn) == null) return null;
         fields.removeWhere((key, _) => _editableProfile.contains(key));

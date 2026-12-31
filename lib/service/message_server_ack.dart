@@ -201,13 +201,14 @@ extension MessageServiceServerAck on MessageService {
     if (requiresProof) {
       bool verified;
       try {
-        verified = await MsgApi()
-            .isCommitted(
-              chatType: chatType.toLowerCase(),
-              peerId: peerId,
-              messageId: msgId,
-            )
-            .timeout(const Duration(seconds: 3));
+        final proof = MsgApi().confirmServerAck(
+          chatType: chatType.toLowerCase(),
+          msgType: candidate.msgType,
+          peerId: peerId,
+          messageId: msgId,
+          current: current,
+        );
+        verified = await proof.timeout(const Duration(seconds: 3));
       } on Object {
         verified = false;
       }
@@ -282,6 +283,15 @@ extension MessageServiceServerAck on MessageService {
     final display = await msg.toTypeMessage();
     await beforeAckUiPublishForTest?.call();
     if (!current()) return;
+    // A read or delivery receipt can land while the display is being built.
+    final stillSent = await db.query(
+      repo.tableName,
+      columns: [MessageRepo.status],
+      where: 'auto_id = ? AND id = ? AND from_id = ? AND status = ?',
+      whereArgs: [msg.autoId, msgId, ownerUid, IMBoyMessageStatus.sent],
+      limit: 1,
+    );
+    if (!current() || stillSent.isEmpty) return;
     AppEventBus.fireData([display], 'messages');
     await _conversationNotifier.updateConversationByMsgId(msgId, {
       ConversationRepo.lastMsgStatus: IMBoyMessageStatus.sent,

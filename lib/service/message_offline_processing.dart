@@ -101,6 +101,7 @@ Future<bool> _writeOfflineBatch(
         final ids = await MessageRepo(tableName: MessageRepo.getTableName(type))
             .batchInsertOfflineMessages(
               ordinaryMessages,
+              trustedC2cOffline: type == 'C2C',
               requireGroupOfflineCurrent: guardedGroupPage
                   ? requireCurrent
                   : null,

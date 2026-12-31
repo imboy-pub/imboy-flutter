@@ -83,6 +83,26 @@ class ChannelMessageRepo {
     iPrint('ChannelMessageRepo: 保存消息 ${message.id}');
   }
 
+  /// 发布响应只补缺失的消息。先到的推送可能已包含后续编辑，不能覆盖。
+  Future<void> savePublication(
+    ChannelMessageModel message,
+    Transaction txn,
+  ) async {
+    final rows = await txn.query(
+      tableName,
+      columns: ['CAST(channel_id AS TEXT) AS channel_id'],
+      where: '$id = ?',
+      whereArgs: [message.id],
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      await saveMessage(message, txn: txn);
+    } else if (rows.single[channelId].toString() !=
+        message.channelId.toString()) {
+      throw StateError('Channel publication belongs to a different channel');
+    }
+  }
+
   /// 更新消息ID（用于服务器返回ACK时将临时负数ID替换为真实ID）
   Future<bool> updateMessageId(String oldId, String newId) async {
     final count = await _db.update(

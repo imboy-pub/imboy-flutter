@@ -17,6 +17,34 @@ void main() {
     await AppFeatureRegistry.clear();
   });
 
+  test(
+    'equivalent flags preserve revision, changed flags and scopes notify',
+    () async {
+      Future<bool> refresh(Map<String, dynamic> flags) =>
+          AppFeatureRegistry.refresh(fetch: () async => flags);
+
+      final initial = AppFeatureRegistry.revision.value;
+      expect(await refresh({'core': true, FeatureKeys.channel: false}), isTrue);
+      final first = AppFeatureRegistry.revision.value;
+      expect(first, initial + 1);
+      expect(await refresh({FeatureKeys.channel: 'off', 'core': 1}), isTrue);
+      expect(AppFeatureRegistry.revision.value, first);
+
+      expect(await refresh({'core': true, FeatureKeys.channel: true}), isTrue);
+      expect(AppFeatureRegistry.revision.value, first + 1);
+      expect(await refresh({'core': true}), isTrue);
+      expect(AppFeatureRegistry.revision.value, first + 2);
+
+      AppFeatureRegistry.bindScope(
+        endpoint: 'http://localhost:29921',
+        uid: 'B',
+      );
+      expect(AppFeatureRegistry.revision.value, first + 3);
+      expect(await refresh({'core': true}), isTrue);
+      expect(AppFeatureRegistry.revision.value, first + 4);
+    },
+  );
+
   test('partial snapshot is accepted but not complete recovery', () async {
     expect(
       await AppFeatureRegistry.refresh(

@@ -75,7 +75,6 @@ class _Harness extends StatelessWidget {
       targetMessageKey: GlobalKey(),
       burnTicker: const Stream<int>.empty(),
       performanceMonitor: ChatPerformanceMonitor(),
-      readDelayTimers: {},
       readCommitted: {},
       onMessageStatusTap: (_, _) {},
       onVisibleRead: (_) async {},

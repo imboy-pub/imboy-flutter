@@ -76,7 +76,7 @@ class AccountLocalDataService {
     Future<void> Function(String uid, String environment)? closeDatabase,
     Future<void> Function(String uid, String environment)? deleteDatabase,
     Future<Map<String, String>> Function()? readSecure,
-    Future<void> Function(String key)? deleteSecure,
+    this._deleteSecure,
     void Function()? clearSessionMemory,
     Future<void> Function()? validateNotifications,
     Future<void> Function(AccountLocalTaskOwner owner)? clearNotifications,
@@ -108,8 +108,6 @@ class AccountLocalDataService {
              environment: environment,
            )),
        _readSecure = readSecure ?? StorageSecureService.to.readAll,
-       _deleteSecure =
-           deleteSecure ?? E2eeSecretInventory.production().deleteKey,
        _clearSessionMemory = clearSessionMemory ?? _dropSessionMemory,
        _validateNotifications =
            validateNotifications ??
@@ -130,7 +128,7 @@ class AccountLocalDataService {
   final Future<void> Function(String uid, String environment) _closeDatabase;
   final Future<void> Function(String uid, String environment) _deleteDatabase;
   final Future<Map<String, String>> Function() _readSecure;
-  final Future<void> Function(String key) _deleteSecure;
+  final Future<void> Function(String key)? _deleteSecure;
   final void Function() _clearSessionMemory;
   final Future<void> Function() _validateNotifications;
   final Future<void> Function(AccountLocalTaskOwner owner) _clearNotifications;
@@ -239,8 +237,12 @@ class AccountLocalDataService {
     }
 
     final keys = secure.keys.where(ownsSecret).toList();
+    // Startup takes inventory before selecting an environment. Defer the
+    // default callback and bind it to the validated removal target.
+    late final deleteKey =
+        _deleteSecure ?? E2eeSecretInventory.production(owner: owner).deleteKey;
     for (final key in keys) {
-      await _deleteSecure(key);
+      await deleteKey(key);
     }
     if ((await _readSecure()).keys.any(ownsSecret)) {
       throw StateError('Some account secrets could not be removed');

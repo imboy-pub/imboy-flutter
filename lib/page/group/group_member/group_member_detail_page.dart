@@ -624,23 +624,26 @@ class _GroupMemberDetailPageState extends ConsumerState<GroupMemberDetailPage> {
     if (confirmed != true || !mounted) return;
 
     AppLoading.show();
+    bool ok;
+    var failed = false;
     try {
-      final ok = await RemoveMemberService().leaveGroup(widget.groupId, [
+      ok = await RemoveMemberService().leaveGroup(widget.groupId, [
         member.userId.toString(),
       ]);
-      if (!mounted) return;
+    } on Object catch (error) {
+      iPrint('[GroupMemberDetail] 踢出成员失败: ${error.runtimeType}');
+      failed = true;
+      ok = false;
+    } finally {
       AppLoading.dismiss();
-
-      if (ok) {
-        _anyChange = true;
-        AppLoading.showSuccess(t.common.kickMemberSuccess);
-        if (mounted) context.pop(true);
-      }
-      // 失败提示已由 GroupMemberApi.leave 透传服务端 msg，无需兜底文案。
-    } on Exception catch (e) {
-      iPrint('[GroupMemberDetail] 踢出成员失败: $e');
-      AppLoading.dismiss();
-      if (mounted) AppLoading.showError(t.common.kickMemberFailed);
     }
+    if (!mounted) return;
+    if (!ok) {
+      if (failed) AppLoading.showError(t.common.kickMemberFailed);
+      return;
+    }
+    _anyChange = true;
+    AppLoading.showSuccess(t.common.kickMemberSuccess);
+    context.pop(true);
   }
 }

@@ -11,7 +11,7 @@ import 'package:imboy/page/workspace_shell/workspace_drawer_menu.dart';
 
 import '../../../ux_matrix/ux_harness.dart';
 import '../../../uiux/support/golden_font_loader.dart';
-import 'workspace_drawer_menu_test.dart';
+import 'workspace_drawer_fixture.dart';
 
 class _NonlinearTextScaler extends TextScaler {
   const _NonlinearTextScaler();

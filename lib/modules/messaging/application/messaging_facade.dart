@@ -44,6 +44,13 @@ class MessagingFacade {
     endAt: endAt,
   );
 
+  /// Acceptance only. The separate S2C notice applies the deletion.
+  Future<bool> sendDeleteForEveryone(
+    String messageId,
+    String type,
+    String peerId,
+  ) => _adapter.sendDeleteForEveryone(messageId, type, peerId);
+
   Future<bool> sendRevokeMessage(String messageId, String messageType) =>
       _adapter.sendRevokeMessage(messageId, messageType);
 

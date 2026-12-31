@@ -1,5 +1,16 @@
 import 'package:imboy/store/model/model_parse_utils.dart';
 
+/// A direct replay may carry an account receipt outside the sender's payload.
+bool isReadPersonalReplay(Map<String, dynamic> data, String currentUid) {
+  final sender = parseModelString(data['from']);
+  return currentUid.isNotEmpty &&
+      sender.isNotEmpty &&
+      sender != currentUid &&
+      data['type'] == 'C2C' &&
+      parseModelString(data['to']) == currentUid &&
+      data['c2c_read'] == true;
+}
+
 /// Resolve conversation peer ID for different message types.
 ///
 /// For C2C, always returns the counterparty UID:

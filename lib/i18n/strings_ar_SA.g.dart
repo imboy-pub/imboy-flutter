@@ -857,6 +857,8 @@ class _Translations$chat$ar_SA extends Translations$chat$zh_CN {
 	@override String voiceDurationSeconds({required Object seconds}) => '${seconds} ث';
 	@override String get bundleInvalidOrEmpty => 'سجل محادثة غير صالح أو فارغ';
 	@override String bundleForwardedBy({required Object name}) => 'أُعيد توجيهه بواسطة ${name}';
+	@override String get retrySubmitted => 'تم طلب إعادة الإرسال. بانتظار التأكيد.';
+	@override String get retryAwaitingConfirmation => 'لم يتم تأكيد الإرسال بعد. يُرجى عدم إعادة الإرسال.';
 	@override String get chatStatusOutcomeUnknown => 'رُفضت هذه المحاولة؛ نتيجة التسليم غير مؤكدة';
 	@override String get e2eeMsgBeforeDevice => 'أُرسلت هذه الرسالة قبل انضمام هذا الجهاز، فلا يمكن عرضها عليه';
 	@override String get e2eeMsgBeforeDeviceTapHint => 'شُفّرت هذه الرسالة دون تضمين هذا الجهاز (مثل سجلٍ قبل تغيير الجهاز) فلا يمكن فك تشفيرها هنا؛ ولا يؤثر ذلك على الرسائل الجديدة المُرسلة والمستقبَلة على هذا الجهاز';
@@ -4926,6 +4928,8 @@ extension on TranslationsArSa {
 			'chat.voiceDurationSeconds' => ({required Object seconds}) => '${seconds} ث',
 			'chat.bundleInvalidOrEmpty' => 'سجل محادثة غير صالح أو فارغ',
 			'chat.bundleForwardedBy' => ({required Object name}) => 'أُعيد توجيهه بواسطة ${name}',
+			'chat.retrySubmitted' => 'تم طلب إعادة الإرسال. بانتظار التأكيد.',
+			'chat.retryAwaitingConfirmation' => 'لم يتم تأكيد الإرسال بعد. يُرجى عدم إعادة الإرسال.',
 			'chat.chatStatusOutcomeUnknown' => 'رُفضت هذه المحاولة؛ نتيجة التسليم غير مؤكدة',
 			'chat.e2eeMsgBeforeDevice' => 'أُرسلت هذه الرسالة قبل انضمام هذا الجهاز، فلا يمكن عرضها عليه',
 			'chat.e2eeMsgBeforeDeviceTapHint' => 'شُفّرت هذه الرسالة دون تضمين هذا الجهاز (مثل سجلٍ قبل تغيير الجهاز) فلا يمكن فك تشفيرها هنا؛ ولا يؤثر ذلك على الرسائل الجديدة المُرسلة والمستقبَلة على هذا الجهاز',
@@ -5216,10 +5220,10 @@ extension on TranslationsArSa {
 			'common.timeJustNow' => 'الآن',
 			'common.timeMinutesAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ar'))(n, one: 'منذ دقيقة واحدة', two: 'منذ دقيقتين', few: 'منذ ${n} دقائق', many: 'منذ ${n} دقيقةً', other: 'منذ ${n} دقيقة', ), 
 			'common.tipConnectDesc' => 'لا يوجد اتصال بالشبكة',
-			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
-			'common.tipDeleteContact' => ({required Object param}) => 'حذف جهة الاتصال "${param}"، وحذف سجل الدردشة مع جهة الاتصال هذه في نفس الوقت',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
+			'common.tipDeleteContact' => ({required Object param}) => 'حذف جهة الاتصال "${param}"، وحذف سجل الدردشة مع جهة الاتصال هذه في نفس الوقت',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'تحتل ${param1}% من مساحة تخزين الجهاز (${param2})',
 			'common.tipDraft' => 'مسودة',
 			'common.tipFailed' => 'فشلت العملية!',
@@ -5730,10 +5734,10 @@ extension on TranslationsArSa {
 			'common.imageLoadFailed' => 'تعذّر التحميل',
 			'common.loadFailedWithError' => ({required Object error}) => 'تعذّر التحميل: ${error}',
 			'common.webAudioNotSupported' => 'لا يدعم الويب تشغيل الرسائل الصوتية',
-			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'تعذّر إنشاء المفتاح: ${error}',
-			'common.redPacket' => 'مغلف أحمر',
 			_ => null,
 		} ?? switch (path) {
+			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'تعذّر إنشاء المفتاح: ${error}',
+			'common.redPacket' => 'مغلف أحمر',
 			'common.transfer' => 'تحويل',
 			'common.withdraw' => 'سحب',
 			'common.redPacketSend' => 'إرسال مغلف',
@@ -6244,10 +6248,10 @@ extension on TranslationsArSa {
 			'error.networkTroubleshootingStep3' => '3. إذا كنت لا تزال غير قادر على الاتصال بالشبكة، يرجى التحقق مما إذا كان Wi-Fi المتصل بالهاتف متصلاً بالإنترنت أو استشارة مشغل الشبكة.',
 			'error.suggestCheckNetwork' => 'يُقترح التحقق من إعدادات الشبكة.',
 			'error.e2eeErrTimeout' => 'انتهت مهلة التشفير، تحقق من الشبكة وأعد المحاولة',
-			'error.e2eeErrNetwork' => 'خطأ شبكة، فشل التشفير، لم تُرسل الرسالة',
-			'error.e2eeErrPolicyNotReady' => 'سياسة التشفير من الطرف إلى الطرف ليست جاهزة بعد، حاول مرة أخرى لاحقاً',
 			_ => null,
 		} ?? switch (path) {
+			'error.e2eeErrNetwork' => 'خطأ شبكة، فشل التشفير، لم تُرسل الرسالة',
+			'error.e2eeErrPolicyNotReady' => 'سياسة التشفير من الطرف إلى الطرف ليست جاهزة بعد، حاول مرة أخرى لاحقاً',
 			'error.liveRoomTitleRequired' => 'أدخل العنوان',
 			'group.enterSameGroup' => 'انضم إلى نفس المجموعة مع الأصدقاء من حولك',
 			'group.enterTheGroup' => 'الانضمام إلى هذه المجموعة',
@@ -6758,10 +6762,10 @@ extension on TranslationsArSa {
 			'organization.invitations.createInvitation' => 'إنشاء دعوة',
 			'organization.invitations.empty' => 'لا توجد دعوات',
 			'organization.invitations.emptyRecord' => 'لا توجد سجلات دعوات',
-			'organization.invitations.orgLine' => ({required Object orgId}) => 'المنظمة ${orgId}',
-			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'الدعوة ${invitationId}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.orgLine' => ({required Object orgId}) => 'المنظمة ${orgId}',
+			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'الدعوة ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'الهدف ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => 'انقر على الدعوة لقبولها مباشرة — لا حاجة إلى رمز؛\nوبعد القبول يكون القرار في العضوية للخادم.',
 			'organization.invitations.revokeAction' => 'إلغاء',
@@ -7272,10 +7276,10 @@ extension on TranslationsArSa {
 			'talkRecord.exportRegenerate' => 'إعادة التوليد',
 			'talkRecord.exportRemaining' => ({required Object minutes}) => 'متبقٍ نحو ${minutes} دقيقة',
 			'talkRecord.exportTitle' => 'تصدير النص',
-			'talkRecord.fieldTitleLabel' => 'العنوان',
-			'talkRecord.fieldTitlePlaceholder' => 'اختياري، لتسهيل الوصول لاحقًا',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.fieldTitleLabel' => 'العنوان',
+			'talkRecord.fieldTitlePlaceholder' => 'اختياري، لتسهيل الوصول لاحقًا',
 			'talkRecord.filterAll' => 'الكل',
 			'talkRecord.filterOwned' => 'أنشأتها',
 			'talkRecord.filterShared' => 'مُشاركة معي',

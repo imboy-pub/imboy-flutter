@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:go_router/go_router.dart';
+import 'package:imboy/config/local_oa_fixture.dart';
 import 'package:imboy/app_core/routing/organization_invite_link.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -315,10 +316,15 @@ class WebViewPage extends StatefulWidget {
 class WebViewPageState extends State<WebViewPage> {
   /// H5 桥（openChat 导航 / getLocation 取位动作由本 State 提供 context）。
   /// getAuthCode 的并发单飞（busy）由桥实例内部保证（每桥 = 每容器）。
+  late final bool _localOa = widget.oaAuthCodeHandler != null &&
+      widget.url == LocalOaFixture.url && LocalOaFixture.enabled;
+  bool _allowsBridge(String url) =>
+      _localOa ? url == LocalOaFixture.url : isJsBridgeHost(url);
+
   late final ImboyJsBridge _bridge = ImboyJsBridge(
-    onOpenChat: _openNativeChat,
+    onOpenChat: _localOa ? (_) async => false : _openNativeChat,
     onGetAuthCode: widget.oaAuthCodeHandler,
-    onGetLocation: _getLocation,
+    onGetLocation: _localOa ? null : _getLocation,
   );
 
   /// controller/title 归 State 持有：上层 rebuild 会向路由页传入新的
@@ -448,6 +454,9 @@ class WebViewPageState extends State<WebViewPage> {
                 });
               },
               onNavigationRequest: (NavigationRequest request) {
+                if (_localOa && !LocalOaFixture.allowsNavigation(request.url)) {
+                  return NavigationDecision.prevent;
+                }
                 final invite = organizationInviteLocation(request.url);
                 if (request.isMainFrame && invite != null) {
                   final router = GoRouter.maybeOf(context);
@@ -468,10 +477,8 @@ class WebViewPageState extends State<WebViewPage> {
             ),
           );
 
-    // JS 通道只挂给自家 H5：通道名 imboyJSBridge 是公开可知的，任意第三方
-    // 页面都能往里发消息。方法白名单见 ImboyJsBridge 类注释；第三方站点
-    // 不在本通道挂载域内（isJsBridgeHost 只放行 imboy.pub 后缀）。
-    if (isJsBridgeHost(widget.url)) {
+    // 正式入口沿用域名规则，隔离 QA 页仅允许固定回环地址调用桥。
+    if (_allowsBridge(widget.url)) {
       _controller!.addJavaScriptChannel(
         'imboyJSBridge', // 与h5 端的一致 不然收不到消息
         onMessageReceived: (JavaScriptMessage message) {
@@ -516,7 +523,7 @@ class WebViewPageState extends State<WebViewPage> {
       _progress = 0;
     });
     try {
-      if (clearCache && isJsBridgeHost(url)) await controller.clearCache();
+      if (clearCache && _allowsBridge(url)) await controller.clearCache();
       if (!mounted || generation != _loadGeneration) return;
       await controller.loadRequest(Uri.parse(url));
     } catch (_) {
@@ -553,10 +560,7 @@ class WebViewPageState extends State<WebViewPage> {
 
   /// 桥消息入口：分发并异步回推。
   ///
-  /// 通道按初始 URL 挂载，且 WebView 内跨导航常驻——imboy.pub 页面把
-  /// 用户带到第三方站点后，对方页面仍能向通道发消息。这里按当前页 URL
-  /// 复核域名，非 imboy.pub 一律静默丢弃（fail-closed）；取 URL 或回推
-  /// 失败（导航中、已销毁）同样安全丢弃。
+  /// 通道跨导航常驻。收发时都要按当前页复核，QA 回调页无桥权限。
   ///
   /// 慢方法（getAuthCode 含网络请求，秒级）在途期间页面可能已离开
   /// imboy.pub：回执投递前**再次**复核当前页 URL，fail-closed 丢弃，
@@ -564,11 +568,11 @@ class WebViewPageState extends State<WebViewPage> {
   Future<void> _handleBridgeMessage(String raw) async {
     try {
       final String? current = await _controller?.currentUrl();
-      if (current == null || !isJsBridgeHost(current)) return;
+      if (current == null || !_allowsBridge(current)) return;
       final String? reply = await _bridge.handle(raw);
       if (reply == null) return;
       final String? atReply = await _controller?.currentUrl();
-      if (atReply == null || !isJsBridgeHost(atReply)) return;
+      if (atReply == null || !_allowsBridge(atReply)) return;
       await _controller?.runJavaScript(reply);
     } catch (_) {}
   }
@@ -692,7 +696,7 @@ class WebViewPageState extends State<WebViewPage> {
   void dispose() {
     _loadGeneration++;
     // 通道现在是按域名条件注册的，移除也必须同条件，否则移除未注册的通道
-    if (isJsBridgeHost(widget.url)) {
+    if (_allowsBridge(widget.url)) {
       _controller!.removeJavaScriptChannel('imboyJSBridge');
     }
     // dispose 不能 await：捕获异步错误，避免污染 zone。

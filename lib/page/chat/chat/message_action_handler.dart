@@ -163,12 +163,44 @@ class MessageActionHandler {
     if (pop && current() && nav.mounted) nav.pop();
   }
 
-  /// 删除消息（所有人）- 使用 message_revoke action
+  /// 全员删除只提交请求，原件由服务端的持久删除通知更新。
   Future<void> deleteMessageForEveryone(
     BuildContext context,
     Message msg,
   ) async {
-    await revokeMessage(msg);
+    if (!context.mounted) return;
+    if (msg.status == MessageStatus.error) {
+      AppLoading.showError(t.common.sendFailed);
+      return;
+    }
+    final session = authSessionReader.current;
+    if (!authSessionReader.isCurrent(session) ||
+        session.uid != msg.authorId ||
+        !const {
+          MessageStatus.sent,
+          MessageStatus.delivered,
+          MessageStatus.seen,
+        }.contains(msg.status)) {
+      AppLoading.showError(t.common.deleteFailedPleaseTryAgain);
+      return;
+    }
+    try {
+      final accepted = await MessagingFacade.instance.sendDeleteForEveryone(
+        msg.id,
+        _chatType,
+        peerId,
+      );
+      if (!accepted &&
+          context.mounted &&
+          authSessionReader.isCurrent(session)) {
+        AppLoading.showError(t.common.deleteFailedPleaseTryAgain);
+      }
+    } on Object catch (error) {
+      iPrint('[deleteForEveryone] ${error.runtimeType}');
+      if (context.mounted && authSessionReader.isCurrent(session)) {
+        AppLoading.showError(t.common.operationFailedAgainLater);
+      }
+    }
   }
 
   /// 复制消息文本
@@ -226,11 +258,22 @@ class MessageActionHandler {
 
   /// 撤回消息
   Future<void> revokeMessage(Message msg) async {
-    // S1: 前端 2 分钟窗口短路。超期消息不必走一轮网络，给即时 UX 反馈。
+    // 菜单打开后状态可能变化。未确认送出的消息没有可撤回的时间窗。
+    if (msg.status == MessageStatus.error) {
+      AppLoading.showError(t.common.sendFailed);
+      return;
+    }
     final createdAtMs = msg.createdAt?.millisecondsSinceEpoch ?? 0;
+    if (createdAtMs <= 0 ||
+        (msg.status != MessageStatus.sent &&
+            msg.status != MessageStatus.delivered &&
+            msg.status != MessageStatus.seen)) {
+      AppLoading.showError(t.common.revokeFailed);
+      return;
+    }
     if (!canRevokeMessage(
       createdAtMs: createdAtMs,
-      nowMs: DateTime.now().millisecondsSinceEpoch,
+      nowMs: DateTimeHelper.millisecond(),
     )) {
       AppLoading.showError(t.common.revokeExpired);
       return;

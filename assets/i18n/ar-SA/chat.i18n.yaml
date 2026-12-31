@@ -278,6 +278,8 @@ fileWithNameSize(name,size): "$name ($size)"
 voiceDurationSeconds(seconds): "$seconds ث"
 bundleInvalidOrEmpty: سجل محادثة غير صالح أو فارغ
 bundleForwardedBy(name): "أُعيد توجيهه بواسطة $name"
+retrySubmitted: تم طلب إعادة الإرسال. بانتظار التأكيد.
+retryAwaitingConfirmation: لم يتم تأكيد الإرسال بعد. يُرجى عدم إعادة الإرسال.
 chatStatusOutcomeUnknown: رُفضت هذه المحاولة؛ نتيجة التسليم غير مؤكدة
 
 # ---- DSN-06 gap fill (machine-candidate 2026-11-16) ----

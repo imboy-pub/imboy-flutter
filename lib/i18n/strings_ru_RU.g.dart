@@ -857,6 +857,8 @@ class _Translations$chat$ru_RU extends Translations$chat$zh_CN {
 	@override String voiceDurationSeconds({required Object seconds}) => '${seconds} с';
 	@override String get bundleInvalidOrEmpty => 'Неверная или пустая история чата';
 	@override String bundleForwardedBy({required Object name}) => 'Переслано: ${name}';
+	@override String get retrySubmitted => 'Запрошена повторная отправка. Ожидаем подтверждения.';
+	@override String get retryAwaitingConfirmation => 'Отправка пока не подтверждена. Не отправляйте сообщение повторно.';
 	@override String get chatStatusOutcomeUnknown => 'Попытка отклонена; результат доставки не подтверждён';
 	@override String get e2eeMsgBeforeDevice => 'Сообщение отправлено до подключения этого устройства и не может быть показано на нём';
 	@override String get e2eeMsgBeforeDeviceTapHint => 'Сообщение зашифровано без этого устройства (например, история до смены устройства) и не может быть расшифровано здесь; на новые сообщения этого устройства это не влияет';
@@ -4923,6 +4925,8 @@ extension on TranslationsRuRu {
 			'chat.voiceDurationSeconds' => ({required Object seconds}) => '${seconds} с',
 			'chat.bundleInvalidOrEmpty' => 'Неверная или пустая история чата',
 			'chat.bundleForwardedBy' => ({required Object name}) => 'Переслано: ${name}',
+			'chat.retrySubmitted' => 'Запрошена повторная отправка. Ожидаем подтверждения.',
+			'chat.retryAwaitingConfirmation' => 'Отправка пока не подтверждена. Не отправляйте сообщение повторно.',
 			'chat.chatStatusOutcomeUnknown' => 'Попытка отклонена; результат доставки не подтверждён',
 			'chat.e2eeMsgBeforeDevice' => 'Сообщение отправлено до подключения этого устройства и не может быть показано на нём',
 			'chat.e2eeMsgBeforeDeviceTapHint' => 'Сообщение зашифровано без этого устройства (например, история до смены устройства) и не может быть расшифровано здесь; на новые сообщения этого устройства это не влияет',
@@ -5213,10 +5217,10 @@ extension on TranslationsRuRu {
 			'common.timeJustNow' => 'Только что',
 			'common.timeMinutesAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} минуту назад', few: '${n} минуты назад', many: '${n} минут назад', other: '${n} минуты назад', ), 
 			'common.tipConnectDesc' => 'Нет сети',
-			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
-			'common.tipDeleteContact' => ({required Object param}) => 'Удалить контакт "${param}" и удалить историю чата с этим контактом',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
+			'common.tipDeleteContact' => ({required Object param}) => 'Удалить контакт "${param}" и удалить историю чата с этим контактом',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'Занимает ${param1}% памяти устройства (${param2})',
 			'common.tipDraft' => 'Черновик',
 			'common.tipFailed' => 'Операция не удалась!',
@@ -5727,10 +5731,10 @@ extension on TranslationsRuRu {
 			'common.imageLoadFailed' => 'Не удалось загрузить',
 			'common.loadFailedWithError' => ({required Object error}) => 'Ошибка загрузки: ${error}',
 			'common.webAudioNotSupported' => 'Воспроизведение голосовых сообщений в Web не поддерживается',
-			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'Не удалось создать ключ: ${error}',
-			'common.redPacket' => 'Красный конверт',
 			_ => null,
 		} ?? switch (path) {
+			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'Не удалось создать ключ: ${error}',
+			'common.redPacket' => 'Красный конверт',
 			'common.transfer' => 'Перевод',
 			'common.withdraw' => 'Вывод средств',
 			'common.redPacketSend' => 'Отправить конверт',
@@ -6241,10 +6245,10 @@ extension on TranslationsRuRu {
 			'error.networkTroubleshootingStep3' => '3. Проверьте интернет или обратитесь к оператору',
 			'error.suggestCheckNetwork' => 'Рекомендуется проверить настройки сети.',
 			'error.e2eeErrTimeout' => 'Превышено время шифрования, проверьте сеть и попробуйте ещё раз',
-			'error.e2eeErrNetwork' => 'Сетевая ошибка, шифрование не выполнено, сообщение не отправлено',
-			'error.e2eeErrPolicyNotReady' => 'Политика сквозного шифрования ещё не готова, повторите попытку позже',
 			_ => null,
 		} ?? switch (path) {
+			'error.e2eeErrNetwork' => 'Сетевая ошибка, шифрование не выполнено, сообщение не отправлено',
+			'error.e2eeErrPolicyNotReady' => 'Политика сквозного шифрования ещё не готова, повторите попытку позже',
 			'error.liveRoomTitleRequired' => 'Введите название',
 			'group.enterSameGroup' => 'Войти в одну группу с друзьями рядом',
 			'group.enterTheGroup' => 'Войти в эту группу',
@@ -6755,10 +6759,10 @@ extension on TranslationsRuRu {
 			'organization.invitations.createInvitation' => 'Создать приглашение',
 			'organization.invitations.empty' => 'Нет приглашений',
 			'organization.invitations.emptyRecord' => 'Записей о приглашениях нет',
-			'organization.invitations.orgLine' => ({required Object orgId}) => 'Организация ${orgId}',
-			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Приглашение ${invitationId}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.orgLine' => ({required Object orgId}) => 'Организация ${orgId}',
+			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Приглашение ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Цель ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => 'Нажмите на приглашение, чтобы принять его напрямую — токен не нужен;\nпосле принятия членство определяет сервер.',
 			'organization.invitations.revokeAction' => 'Отозвать',
@@ -7269,10 +7273,10 @@ extension on TranslationsRuRu {
 			'talkRecord.exportRegenerate' => 'Сгенерировать заново',
 			'talkRecord.exportRemaining' => ({required Object minutes}) => 'Осталось около ${minutes} мин',
 			'talkRecord.exportTitle' => 'Экспорт текста',
-			'talkRecord.fieldTitleLabel' => 'Заголовок',
-			'talkRecord.fieldTitlePlaceholder' => 'Необязательно, поможет найти позже',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.fieldTitleLabel' => 'Заголовок',
+			'talkRecord.fieldTitlePlaceholder' => 'Необязательно, поможет найти позже',
 			'talkRecord.filterAll' => 'Все',
 			'talkRecord.filterOwned' => 'Мои',
 			'talkRecord.filterShared' => 'Доступные мне',

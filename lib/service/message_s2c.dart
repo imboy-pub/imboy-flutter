@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:imboy/store/api/contact_api.dart';
+
 import 'package:imboy/component/http/channel_id_response_decoder.dart';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -614,20 +616,33 @@ class MessageS2CService {
           await _handleUserCancel(data, payloadMap);
           break;
         case 'apply_friend':
-          // 添加朋友申请
-          await _container
-              .read(newFriendProvider.notifier)
-              .receivedAddFriend(data);
-          break;
         case 'apply_friend_confirm':
-          await _handleApplyFriendConfirm(data, payloadMap);
+          final incoming = actionLower == 'apply_friend';
+          if (await _reconcileCompactFriend(
+            data,
+            payloadMap,
+            readOwner,
+            incoming: incoming,
+          )) {
+            break;
+          }
+          if (incoming) {
+            await _container
+                .read(newFriendProvider.notifier)
+                .receivedAddFriend(data);
+          } else {
+            await _handleApplyFriendConfirm(data, payloadMap);
+          }
           break;
         case 'in_denylist':
-          // 对方将我加入黑名单后： 消息已发出，但被对方拒收了。
-          await _handleInDenylist(data, payloadMap);
-          break;
         case 'not_a_friend':
-          await _handleNotAFriend(data, payloadMap);
+          final reject = actionLower == 'in_denylist'
+              ? MessageActions.handleDenylistError
+              : MessageActions.handleNotAFriendError;
+          await reject(
+            msgId: parseModelNullableString(data['id']),
+            chatType: data['type']?.toString() ?? 'C2C',
+          );
           break;
         case 'logged_another_device':
           // Other-device presence is informational. Explicit kick events below
@@ -1825,6 +1840,74 @@ class MessageS2CService {
     );
   }
 
+  static Future<void> _syncCompactFriend(
+    AccountPreferences owner,
+    String peer,
+  ) async {
+    final uid = owner.owner.uid;
+    void check() => _requireReadOwner(owner, uid);
+    check();
+    final rows = await ContactApi().listFriend(requireCurrent: check);
+    check();
+    final matches = rows.whereType<Map<String, dynamic>>().where(
+      (row) => channelDecimalId(row['id']) == peer && row['is_friend'] == 1,
+    );
+    if (matches.length != 1) throw StateError('Friendship not confirmed');
+    final saved = await ContactRepo().save(matches.single, account: uid);
+    check();
+    if (saved?.peerId != peer || saved?.isFriend != 1) {
+      throw StateError('Friendship not persisted');
+    }
+  }
+
+  // Offline requests can arrive after the friendship has already synced.
+  // Preserve synced contacts and do not reopen their pending requests.
+  static Future<bool> _reconcileCompactFriend(
+    Map<String, dynamic> frame,
+    Map<String, dynamic> payload,
+    AccountPreferences? owner, {
+    required bool incoming,
+  }) async {
+    if (payload['from'] is Map && (incoming || payload['to'] is Map)) {
+      return false;
+    }
+    final legacy =
+        payload.isEmpty ||
+        (incoming && payload['msg'] is String) ||
+        (!incoming && payload['is_from'] == 1);
+    final peer = channelDecimalId(frame['from']);
+    final recipient = channelDecimalId(frame['to']);
+    if (owner == null ||
+        peer == null ||
+        recipient != owner.owner.uid ||
+        peer == recipient ||
+        payload.containsKey('from') ||
+        payload.containsKey('to') ||
+        ((!legacy || payload.containsKey('source')) &&
+            payload['source'] is! String)) {
+      throw const FormatException('Invalid compact friend notice');
+    }
+    _requireReadOwner(owner, recipient);
+    final contact = await ContactRepo().findByUid(
+      peer,
+      account: owner.owner.uid,
+      autoFetch: false,
+    );
+    _requireReadOwner(owner, recipient);
+    if (contact?.isFriend != 1) {
+      // A pending request is absent from the list of accepted friends.
+      // Reconcile existing contacts before replacing any stored profile.
+      if (legacy && (incoming || contact == null)) return false;
+      await _syncCompactFriend(owner, peer);
+      _requireReadOwner(owner, recipient);
+    }
+    await _container
+        .read(newFriendProvider.notifier)
+        .receivedConfirmFriend(frame, incomingRequest: incoming);
+    _requireReadOwner(owner, recipient);
+    return true;
+  }
+
   /// 处理好友申请确认
   ///
   /// Action: apply_friend_confirm
@@ -1842,37 +1925,7 @@ class MessageS2CService {
         'Friend confirmation does not belong to current session',
       );
     }
-    /*
-       {
-          "id": "afc_jp24wa_pjyv83",
-          "type": "S2C",
-          "from": "pjyv83",
-          "to": "jp24wa",
-          "payload": {
-              "from": {
-                  "source": "people_nearby",
-                  "msg": "我是 leeyi109",
-                  "remark": "leeyi10000",
-                  "avatar": "http://a.imboy.pub/avatar/jp24wa.jpg?s=dev&a=2d098a62371bef21&v=175730",
-                  "nickname": "leeyi109",
-                  "role": "all",
-                  "donotlookhim": false,
-                  "donotlethimlook": false
-              },
-              "to": {
-                  "remark": "leeyi109",
-                  "avatar": "http://a.imboy.pub/avatar/0_pjyv83.jpg?s=dev&a=6273f2e63037bbaa&v=660682",
-                  "nickname": "leeyi10000",
-                  "role": "all",
-                  "donotlookhim": false,
-                  "donotlethimlook": false
-              },
-              "msg_type": "apply_friend_confirm"
-          },
-          "server_ts": "1681980840528"
-      }
-  */
-
+    // 旧版确认帧中，to 是对端资料，from 是当前用户给对端设置的备注和来源。
     final fromInfo = payload['from'] is Map
         ? payload['from'] as Map
         : const <String, dynamic>{};
@@ -1989,41 +2042,6 @@ class MessageS2CService {
     if (context != null && context.mounted) {
       context.go(AppRoutes.signIn);
     }
-  }
-
-  ///
-  /// Action: not_a_friend
-  /// 触发时机：尝试向非好友用户发送消息
-  /// 处理逻辑：使用公共辅助类处理非好友错误
-  static Future<void> _handleNotAFriend(
-    Map<String, dynamic> data,
-    Map<String, dynamic> payload,
-  ) async {
-    final msgId = parseModelNullableString(data['id']);
-    // 会话类型 (C2C/C2G)
-    final chatType = data['type']?.toString() ?? 'C2C';
-
-    // 使用公共辅助类处理非好友错误（消除代码重复）
-    await MessageActions.handleNotAFriendError(
-      msgId: msgId,
-      chatType: chatType,
-    );
-  }
-
-  ///
-  /// Action: in_denylist
-  /// 触发时机：对方将您加入黑名单
-  /// 处理逻辑：使用公共辅助类处理黑名单错误
-  static Future<void> _handleInDenylist(
-    Map<String, dynamic> data,
-    Map<String, dynamic> payload,
-  ) async {
-    final msgId = parseModelNullableString(data['id']);
-    // 会话类型 (C2C/C2G)
-    final chatType = data['type']?.toString() ?? 'C2C';
-
-    // 使用公共辅助类处理黑名单错误（消除代码重复）
-    await MessageActions.handleDenylistError(msgId: msgId, chatType: chatType);
   }
 
   /// 处理用户注销

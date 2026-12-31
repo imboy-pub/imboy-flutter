@@ -2287,6 +2287,12 @@ class Translations$chat$zh_CN {
 	/// zh-CN: '由 $name 转发'
 	String bundleForwardedBy({required Object name}) => '由 ${name} 转发';
 
+	/// zh-CN: '已提交重试，正在等待确认。'
+	String get retrySubmitted => '已提交重试，正在等待确认。';
+
+	/// zh-CN: '发送结果尚未确认，请勿重复发送。'
+	String get retryAwaitingConfirmation => '发送结果尚未确认，请勿重复发送。';
+
 	/// zh-CN: '本次被拒，发送结果待确认'
 	String get chatStatusOutcomeUnknown => '本次被拒，发送结果待确认';
 }
@@ -12038,6 +12044,8 @@ extension on Translations {
 			'chat.voiceDurationSeconds' => ({required Object seconds}) => '${seconds}″',
 			'chat.bundleInvalidOrEmpty' => '聊天记录无效或为空',
 			'chat.bundleForwardedBy' => ({required Object name}) => '由 ${name} 转发',
+			'chat.retrySubmitted' => '已提交重试，正在等待确认。',
+			'chat.retryAwaitingConfirmation' => '发送结果尚未确认，请勿重复发送。',
 			'chat.chatStatusOutcomeUnknown' => '本次被拒，发送结果待确认',
 			'common.about' => '关于',
 			'common.aboutApp' => '关于应用',
@@ -12325,10 +12333,10 @@ extension on Translations {
 			'common.slideUpCancelSending' => '手指上滑，取消发送',
 			'common.storagePermissionNotObtained' => '未获取存储权限',
 			'common.submittedAt' => '提交于',
-			'common.sureDeleteData' => '确认删除吗？删除后不可恢复。',
-			'common.sureDeleteGroupChatRecord' => '确定删除群的聊天记录吗？',
 			_ => null,
 		} ?? switch (path) {
+			'common.sureDeleteData' => '确认删除吗？删除后不可恢复。',
+			'common.sureDeleteGroupChatRecord' => '确定删除群的聊天记录吗？',
 			'common.switchEnvironment' => '切换环境',
 			'common.timeDaysAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}天前', ), 
 			'common.timeHoursAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}小时前', ), 
@@ -12839,10 +12847,10 @@ extension on Translations {
 			'common.e2eeBackupErrCloudUploadFailed' => '云端备份失败，请重试',
 			'common.e2eeBackupSetupTitle' => '保护你的加密历史',
 			'common.e2eeBackupSetupBody' => '设置恢复口令并上传云端备份后，换机或重装才能找回加密聊天历史；没有备份，历史消息在新设备上将无法解密。',
-			'common.e2eeBackupSetupPwdHint' => '自选恢复口令，或点击下方生成随机恢复密钥',
-			'common.e2eeBackupSetupWeakHint' => '口令偏短，建议 12 位以上，或点击下方「生成恢复密钥」改用随机密钥',
 			_ => null,
 		} ?? switch (path) {
+			'common.e2eeBackupSetupPwdHint' => '自选恢复口令，或点击下方生成随机恢复密钥',
+			'common.e2eeBackupSetupWeakHint' => '口令偏短，建议 12 位以上，或点击下方「生成恢复密钥」改用随机密钥',
 			'common.e2eeBackupSetupSubmit' => '完成并上传云端备份',
 			'common.e2eeBackupSetupLater' => '稍后再说（下次启动仍会提醒）',
 			'common.e2eeBackupSetupBlockedToast' => '请先完成密钥备份设置',
@@ -13353,10 +13361,10 @@ extension on Translations {
 			'error.networkTroubleshootingStep1' => '1.打开手机设置并把Wi-Fi开关保持开启状态。',
 			'error.networkTroubleshootingStep2' => '2.打开手机设置-通用-蜂窝移动网络，并把蜂窝移动数据开关保持开启状态。',
 			'error.networkTroubleshootingStep3' => '3.如果仍无法连接网络，请检查手机接入的Wi-Fi是否已接入互联网或者咨询网络运营商。',
-			'error.suggestCheckNetwork' => '建议检查网络设置。',
-			'error.e2eeErrTimeout' => '加密超时，请检查网络连接后重试',
 			_ => null,
 		} ?? switch (path) {
+			'error.suggestCheckNetwork' => '建议检查网络设置。',
+			'error.e2eeErrTimeout' => '加密超时，请检查网络连接后重试',
 			'error.e2eeErrNetwork' => '网络错误，加密失败，消息未发送',
 			'error.e2eeErrPolicyNotReady' => '端到端加密策略尚未就绪，请稍后重试',
 			'error.liveRoomTitleRequired' => '标题不能为空',
@@ -13867,10 +13875,10 @@ extension on Translations {
 			'organization.invitations.myInvitations' => '我的邀请',
 			'organization.invitations.manageInvitations' => '邀请管理',
 			'organization.invitations.createInvitation' => '创建邀请',
-			'organization.invitations.empty' => '暂无邀请',
-			'organization.invitations.emptyRecord' => '暂无邀请记录',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.empty' => '暂无邀请',
+			'organization.invitations.emptyRecord' => '暂无邀请记录',
 			'organization.invitations.orgLine' => ({required Object orgId}) => '企业 ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => '邀请 ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '目标 ${targetUserId} · ${subtitle}',
@@ -14381,10 +14389,10 @@ extension on Translations {
 			'talkRecord.shareEmptyTitle' => '尚未授权任何人',
 			'talkRecord.shareEmptyBody' => '该记录默认仅自己可见；明确授权后，对方才能查看与回听。',
 			'talkRecord.shareMyPermissionTitle' => '我的权限',
-			'talkRecord.shareMyPermissionNone' => '你当前没有这条记录的授权信息；分享由创建者管理。',
-			'talkRecord.shareMyPermissionReadonly' => '你可以查看与回听本记录；分享权限由创建者管理。',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.shareMyPermissionNone' => '你当前没有这条记录的授权信息；分享由创建者管理。',
+			'talkRecord.shareMyPermissionReadonly' => '你可以查看与回听本记录；分享权限由创建者管理。',
 			'talkRecord.shareVisibilityOfRecord' => ({required Object visibility}) => '当前记录可见范围：${visibility}',
 			'talkRecord.shareEditorCannotManageAcl' => '编辑者不能管理分享权限或删除记录；如需调整，请联系创建者。',
 			'talkRecord.shareSaveFeedback' => '权限已保存',

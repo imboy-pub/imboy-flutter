@@ -55,6 +55,7 @@ import 'package:imboy/service/events/common_events.dart'
 import 'package:imboy/store/repository/message_repo_sqlite.dart';
 import 'package:imboy/store/model/message_model.dart';
 import 'package:imboy/store/model/user_collect_model.dart';
+import 'package:imboy/service/message_retry.dart';
 import 'package:imboy/service/message_type_constants.dart';
 
 import 'package:flutter_chat_core/flutter_chat_core.dart';
@@ -116,6 +117,9 @@ class ChatAttachmentHandler {
     this.onUploadAnchor,
     this.showProgress = true,
   });
+
+  static DateTime _messageTime() =>
+      DateTimeHelper.millisecondToDateTime(DateTimeHelper.millisecond());
 
   /// 对方 ID
   final String peerId;
@@ -681,10 +685,7 @@ class ChatAttachmentHandler {
       final message = FileMessage(
         id: messageId,
         authorId: _currentUser.id,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          DateTimeHelper.millisecond(),
-          isUtc: true,
-        ),
+        createdAt: _messageTime(),
         mimeType: mime,
         name: fileName,
         size: fileSize,
@@ -951,10 +952,7 @@ class ChatAttachmentHandler {
   }) => _runOwned((check) async {
     final message = ImageMessage(
       authorId: _currentUser.id,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(
-        DateTimeHelper.millisecond(),
-        isUtc: true,
-      ),
+      createdAt: _messageTime(),
       id: messageId ?? Xid().toString(),
       text: await entity.titleAsync,
       height: entity.height * 1.0,
@@ -1006,10 +1004,7 @@ class ChatAttachmentHandler {
       final video = resp['video'] as EntityVideo;
       return VideoMessage(
         authorId: _currentUser.id,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          DateTimeHelper.millisecond(),
-          isUtc: true,
-        ),
+        createdAt: _messageTime(),
         id: messageId ?? Xid().toString(),
         source: video.uri,
         text: video.name,
@@ -1040,10 +1035,7 @@ class ChatAttachmentHandler {
     final String name = videoUri.split('/').last;
     return VideoMessage(
       authorId: _currentUser.id,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(
-        DateTimeHelper.millisecond(),
-        isUtc: true,
-      ),
+      createdAt: _messageTime(),
       id: messageId ?? Xid().toString(),
       source: videoUri,
       text: name,
@@ -1196,10 +1188,7 @@ class ChatAttachmentHandler {
 
       final message = ImageMessage(
         authorId: _currentUser.id,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          DateTimeHelper.millisecond(),
-          isUtc: true,
-        ),
+        createdAt: _messageTime(),
         id: messageId,
         text: name,
         height: height * 1.0,
@@ -1390,10 +1379,7 @@ class ChatAttachmentHandler {
       );
       final message = AudioMessage(
         authorId: _currentUser.id,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          DateTimeHelper.millisecond(),
-          isUtc: true,
-        ),
+        createdAt: _messageTime(),
         id: messageId,
         source: meta['object_key'] as String,
         text: '',
@@ -1444,10 +1430,7 @@ class ChatAttachmentHandler {
           // imgUrl 现为 object_key（presign），Garage 不支持 &width 缩放，直接存
           final message = CustomMessage(
             authorId: _currentUser.id,
-            createdAt: DateTime.fromMillisecondsSinceEpoch(
-              DateTimeHelper.millisecond(),
-              isUtc: true,
-            ),
+            createdAt: _messageTime(),
             id: messageId,
             // ⚠️ 经纬度本身在 payload 里：加密会话下随 payload 加密，
             // 非加密会话下明文——与地图快照是否封装无关。
@@ -1737,10 +1720,7 @@ class ChatAttachmentHandler {
   ) async {
     final message = CustomMessage(
       authorId: _currentUser.id,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(
-        DateTimeHelper.millisecond(),
-        isUtc: true,
-      ),
+      createdAt: _messageTime(),
       id: Xid().toString(),
       metadata: _withBurnMetadata({
         'msg_type': 'visitCard',
@@ -1762,10 +1742,7 @@ class ChatAttachmentHandler {
   Future<void> handleRedPacketSelection(Map<String, dynamic> data) async {
     final message = CustomMessage(
       authorId: _currentUser.id,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(
-        DateTimeHelper.millisecond(),
-        isUtc: true,
-      ),
+      createdAt: _messageTime(),
       id: Xid().toString(),
       metadata: _withBurnMetadata({
         'msg_type': 'redPacket',
@@ -1784,10 +1761,7 @@ class ChatAttachmentHandler {
   Future<void> handleTransferSelection(Map<String, dynamic> data) async {
     final message = CustomMessage(
       authorId: _currentUser.id,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(
-        DateTimeHelper.millisecond(),
-        isUtc: true,
-      ),
+      createdAt: _messageTime(),
       id: Xid().toString(),
       metadata: _withBurnMetadata({
         'msg_type': 'transfer',

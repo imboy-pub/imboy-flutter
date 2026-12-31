@@ -857,6 +857,8 @@ class Translations$chat$zh_Hant extends Translations$chat$zh_CN {
 	@override String voiceDurationSeconds({required Object seconds}) => '${seconds}″';
 	@override String get bundleInvalidOrEmpty => '聊天記錄無效或為空';
 	@override String bundleForwardedBy({required Object name}) => '由 ${name} 轉發';
+	@override String get retrySubmitted => '已提交重試，正在等待確認。';
+	@override String get retryAwaitingConfirmation => '傳送結果尚未確認，請勿重複傳送。';
 	@override String get chatStatusOutcomeUnknown => '本次遭拒，傳送結果待確認';
 	@override String get e2eeMsgBeforeDevice => '此訊息傳送於本裝置加入之前，無法在本裝置顯示';
 	@override String get e2eeMsgBeforeDeviceTapHint => '該訊息加密時未包含本裝置（如換裝置前的歷史訊息），無法在此解密；不影響本裝置收發的新訊息';
@@ -4914,6 +4916,8 @@ extension on TranslationsZhHant {
 			'chat.voiceDurationSeconds' => ({required Object seconds}) => '${seconds}″',
 			'chat.bundleInvalidOrEmpty' => '聊天記錄無效或為空',
 			'chat.bundleForwardedBy' => ({required Object name}) => '由 ${name} 轉發',
+			'chat.retrySubmitted' => '已提交重試，正在等待確認。',
+			'chat.retryAwaitingConfirmation' => '傳送結果尚未確認，請勿重複傳送。',
 			'chat.chatStatusOutcomeUnknown' => '本次遭拒，傳送結果待確認',
 			'chat.e2eeMsgBeforeDevice' => '此訊息傳送於本裝置加入之前，無法在本裝置顯示',
 			'chat.e2eeMsgBeforeDeviceTapHint' => '該訊息加密時未包含本裝置（如換裝置前的歷史訊息），無法在此解密；不影響本裝置收發的新訊息',
@@ -5204,10 +5208,10 @@ extension on TranslationsZhHant {
 			'common.timeDaysAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}天前', ), 
 			'common.timeHoursAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}小時前', ), 
 			'common.timeJustNow' => '剛剛',
-			'common.timeMinutesAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}分鐘前', ), 
-			'common.tipConnectDesc' => '無網路',
 			_ => null,
 		} ?? switch (path) {
+			'common.timeMinutesAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('zh'))(n, other: '${n}分鐘前', ),
+			'common.tipConnectDesc' => '無網路',
 			'common.tipConnectDescWithParen' => ({required Object param}) => '（${param}）',
 			'common.tipDeleteContact' => ({required Object param}) => '將聯絡人「${param}」刪除，同時刪除與該聯絡人的聊天記錄',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => '佔裝置 ${param1}% 儲存空間（${param2}）',
@@ -5718,10 +5722,10 @@ extension on TranslationsZhHant {
 			'common.downloadHashFailed' => '檔案多次校驗失敗，請檢查網路後重試',
 			'common.buttonBackHome' => '返回首頁',
 			'common.featureNotEnabled' => '當前功能未啟用',
-			'common.featureDisabledName' => ({required Object name}) => '${name} 功能未啟用，暫時無法訪問',
-			'common.imageLoadFailed' => '載入失敗',
 			_ => null,
 		} ?? switch (path) {
+			'common.featureDisabledName' => ({required Object name}) => '${name} 功能未啟用，暫時無法訪問',
+			'common.imageLoadFailed' => '載入失敗',
 			'common.loadFailedWithError' => ({required Object error}) => '載入失敗: ${error}',
 			'common.webAudioNotSupported' => 'Web 平臺暫不支援語音訊息播放',
 			'common.e2eeKeyRecreationFailed' => ({required Object error}) => '金鑰建立失敗: ${error}',
@@ -6232,10 +6236,10 @@ extension on TranslationsZhHant {
 			'error.networkTroubleshootingStep3' => '3.如仍無法連接網路，請檢查手機連接的 Wi-Fi 是否已連上互聯網或聯絡電訊商。',
 			'error.suggestCheckNetwork' => '建議檢查網路設定。',
 			'error.e2eeErrTimeout' => '加密超時，請檢查網路連線後重試',
-			'error.e2eeErrNetwork' => '網路錯誤，加密失敗，訊息未傳送',
-			'error.e2eeErrPolicyNotReady' => '端對端加密策略尚未就緒，請稍後重試',
 			_ => null,
 		} ?? switch (path) {
+			'error.e2eeErrNetwork' => '網路錯誤，加密失敗，訊息未傳送',
+			'error.e2eeErrPolicyNotReady' => '端對端加密策略尚未就緒，請稍後重試',
 			'error.liveRoomTitleRequired' => '標題不能為空',
 			'group.enterSameGroup' => '與身邊的朋友進入同一個群組聊天',
 			'group.enterTheGroup' => '進入該群組',
@@ -6746,10 +6750,10 @@ extension on TranslationsZhHant {
 			'organization.invitations.createInvitation' => '建立邀請',
 			'organization.invitations.empty' => '尚無邀請',
 			'organization.invitations.emptyRecord' => '尚無邀請記錄',
-			'organization.invitations.orgLine' => ({required Object orgId}) => '企業 ${orgId}',
-			'organization.invitations.invitationLine' => ({required Object invitationId}) => '邀請 ${invitationId}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.orgLine' => ({required Object orgId}) => '企業 ${orgId}',
+			'organization.invitations.invitationLine' => ({required Object invitationId}) => '邀請 ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => '目標 ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => '點擊邀請即可直接接受（無需令牌）；\n接受成功後成員資格以伺服器為準。',
 			'organization.invitations.revokeAction' => '撤銷',
@@ -7260,10 +7264,10 @@ extension on TranslationsZhHant {
 			'talkRecord.exportRegenerate' => '重新產生',
 			'talkRecord.exportRemaining' => ({required Object minutes}) => '剩餘約 ${minutes} 分鐘',
 			'talkRecord.exportTitle' => '匯出文字',
-			'talkRecord.fieldTitleLabel' => '標題',
-			'talkRecord.fieldTitlePlaceholder' => '選填，方便日後查找',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.fieldTitleLabel' => '標題',
+			'talkRecord.fieldTitlePlaceholder' => '選填，方便日後查找',
 			'talkRecord.filterAll' => '全部',
 			'talkRecord.filterOwned' => '我建立',
 			'talkRecord.filterShared' => '共享給我',

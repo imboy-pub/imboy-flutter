@@ -80,6 +80,7 @@ import 'package:imboy/config/router/app_router.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/billing/billing_provider.dart';
 import 'package:imboy/service/storage.dart';
+import 'package:imboy/service/websocket.dart';
 import 'package:imboy/service/websocket_message_queue.dart';
 
 import '../helper/sqflite_test_helper.dart';
@@ -307,6 +308,8 @@ Future<Object?> renderRoute(WidgetTester tester, SmokeRoute route) async {
     });
     await tester.pump();
   }
+  // The test owns the app-wide reconnect timer beyond page disposal.
+  await WebSocketService.instanceOrNull?.closeSocket(permanent: true);
   return captured;
 }
 

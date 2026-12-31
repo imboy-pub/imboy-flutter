@@ -506,6 +506,8 @@ class MessageService with EventSubscriptionManager {
       // 控制 action（已读/撤回/输入状态/ACK）保持原有明文元数据路径。
       _warnIfActionSwallowsContent(action, data);
       final committed = await _receiveActionMessage(action, type, data);
+      // 输入状态只在线转发，没有可供设备回执关联的持久化消息。
+      if (type == 'C2C' && action == C2SAction.messageInput) return;
       if (committed && (type == 'C2C' || type == 'C2G') && ownsAck()) {
         AckManager.to.sendAck(type, msgId);
       }

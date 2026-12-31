@@ -128,7 +128,7 @@ void main() {
     );
 
     // 验收标准"重复提交不会产生幽灵群"：后端 find_by_creator_and_sum 对
-    // 相同创建者+相同成员集合去重，重复 add 应返回同一 gid。
+    // 同一成员集合可以创建不同群。
     await throttleGap();
     final again = await clientA.post(
       '/api/v1/group/add',
@@ -189,11 +189,7 @@ void main() {
     const lng = '113.951220';
     const lat = '22.553590';
 
-    // 后端语义（本地 alpha.36 起含 21af8e78/41034a52 修复）：
-    // - face2face 登记暗号：group_random_code 落库 + 内存缓存成员，不建 group 行；
-    // - 同暗号再次 face2face：join 路径写 group_member 行（仍不建 group 行）；
-    // - face2face_save：创建缺失的 group 行并幂等入群——2026-08-18 加严断言
-    //   （修复前 alpha.27 返回 code=0 但 group/member_list 为空且不落库）。
+    // A 首次登记即创建群。B 加入后保存，群主仍为 A。
     final respA = await clientA.get(
       '/api/v1/group/face2face',
       queryParameters: {'code': code, 'longitude': lng, 'latitude': lat},
@@ -226,9 +222,6 @@ void main() {
     expect(gidB, gidA, reason: '同暗号同位置应加入同一群：A=$gidA B=$gidB');
     f2fGid = gidA;
 
-    // face2face_save 落库（2026-08-18 加严）：此时 group 表仍无该群行，
-    // save 应创建 group 行并幂等确认成员；响应必须携带完整 group map 与
-    // member_list（修复前为空 map + 空列表），随后 group/detail 可回读。
     final save = await clientB.post(
       '/api/v1/group/face2face_save',
       data: {'code': code, 'gid': gidB},
@@ -255,6 +248,11 @@ void main() {
       queryParameters: {'gid': gidA},
     );
     ApiAssert.success(detail, context: 'group/detail(f2f)');
+    expect(
+      '${(detail['payload'] as Map)['owner_uid']}',
+      uidA,
+      reason: 'B 保存面对面群后，群主仍应为登记人 A',
+    );
     expect(
       '${(detail['payload'] as Map)['id'] ?? ''}',
       gidA,
@@ -304,24 +302,15 @@ void main() {
       contains(createdGid),
       reason: 'B 加入的群列表应包含普通建群创建的群，实际=${gids.take(10)}',
     );
-    // 2026-08-18 加严：face2face_save 修复后 group 表有行，面对面群应可从
-    // join 群列表回读。注意 owner 语义：group 行由 face2face_save 调用方创建
-    // （owner_uid=B），而 page_joined 排除自己是群主的群，因此 f2f 群要在
-    // A（非群主成员）的 join 列表断言；普通建群群 owner=A，在 B 侧断言。
-    if (f2fGid.isNotEmpty) {
-      final pageA = await clientA.get(
-        '/api/v1/group/page',
-        queryParameters: {'page': 1, 'size': 50, 'attr': 'join'},
-      );
-      ApiAssert.success(pageA, context: 'group/page A');
-      final gidsA = memberRows(pageA['payload'])
-          .map((g) => '${g['group_id'] ?? g['gid'] ?? g['id'] ?? ''}')
-          .toSet();
-      expect(
-        gidsA,
-        contains(f2fGid),
-        reason: 'face2face_save 落库后面对面群应出现在 A 的 join 群列表，实际=${gidsA.take(10)}',
-      );
-    }
+    expect(f2fGid, isNotEmpty);
+    expect(gids, contains(f2fGid), reason: 'B 的加入列表应包含面对面群');
+    final owned = await clientA.get(
+      '/api/v1/group/page',
+      queryParameters: {'page': 1, 'size': 50, 'attr': 'owner'},
+    );
+    ApiAssert.success(owned, context: 'group/page A owner');
+    final ownedIds = memberRows(owned['payload'])
+        .map((g) => '${g['group_id'] ?? g['gid'] ?? g['id'] ?? ''}');
+    expect(ownedIds, containsAll([createdGid, f2fGid]));
   });
 }

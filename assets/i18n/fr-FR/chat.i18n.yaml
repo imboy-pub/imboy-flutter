@@ -278,6 +278,8 @@ fileWithNameSize(name,size): "$name ($size)"
 voiceDurationSeconds(seconds): "$seconds s"
 bundleInvalidOrEmpty: Historique invalide ou vide
 bundleForwardedBy(name): "Transféré par $name"
+retrySubmitted: Nouvel envoi demandé. En attente de confirmation.
+retryAwaitingConfirmation: Envoi non confirmé pour le moment. Ne renvoyez pas le message.
 chatStatusOutcomeUnknown: Tentative refusée ; résultat de livraison non confirmé
 
 # ---- DSN-06 gap fill (machine-candidate 2026-11-16) ----

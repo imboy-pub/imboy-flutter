@@ -1,6 +1,6 @@
 part of 'message_retry.dart';
 
-/// 附件出站重试闸门（自 MessageRetry 类抽出的扩展，行为与调用方零变更）
+/// 附件出站重试闸门
 extension MessageRetryAttachmentGate on MessageRetry {
   // A missing server result is not proof that an attachment message was unsent.
   bool _isAttachmentMessage(MessageModel message) => {
@@ -23,23 +23,24 @@ extension MessageRetryAttachmentGate on MessageRetry {
     isCurrent: isCurrent,
   );
 
-  Future<bool> _attachmentRetryBlocked(
+  // Only null permits a new dispatch. Reconciliation never resends.
+  Future<ManualRetryResult?> _attachmentRetryResult(
     MessageModel message,
     bool Function() sessionValid, {
     MsgApi? api,
   }) async {
-    if (!_isAttachmentMessage(message)) return false;
+    if (!_isAttachmentMessage(message)) return null;
     final actor = UserRepoLocal.to;
     final uid = actor.currentUid;
     final uploads = AttachmentUploadTaskRepo();
     final rows = await uploads.findByAnchor(message.id, uid);
-    if (!sessionValid()) return true;
+    if (!sessionValid()) return ManualRetryResult.failed;
     // V5 日志行的 business_intent 可为 NULL（纯上传 journal，如转发的明文
     // 附件重上传）——不属于 outbox 协议，与「无 V5 上传任务」同判，不阻断
     // 派发，也不走 isCommitted 复原（复原只对受协议管理的行有意义）。
     final managed = rows.where((row) => row.businessIntent != null).toList();
     if (managed.isEmpty) {
-      return false; // Historical/plain-journal attachments have no V5 intent.
+      return null; // Historical/plain-journal attachments have no V5 intent.
     }
     if (managed.every(
       (row) =>
@@ -49,17 +50,21 @@ extension MessageRetryAttachmentGate on MessageRetry {
             'dispatch_reserved_v2',
           }.contains((jsonDecode(row.businessIntent!) as Map)['state']),
     )) {
-      return false;
+      return null;
     }
     final committed = await (api ?? MsgApi()).isCommitted(
       chatType: _normalizeMessageType(message.type ?? '').toLowerCase(),
       peerId: message.toId.toString(),
       messageId: message.id,
     );
-    if (!sessionValid() || actor.currentUid != uid) return true;
+    if (!sessionValid() || actor.currentUid != uid) {
+      return ManualRetryResult.failed;
+    }
     final chatType = _normalizeMessageType(message.type ?? '').toLowerCase();
-    Future<bool> reconcile() async {
-      if (!sessionValid() || actor.currentUid != uid) return true;
+    Future<ManualRetryResult> reconcile() async {
+      if (!sessionValid() || actor.currentUid != uid) {
+        return ManualRetryResult.failed;
+      }
       final changed = committed
           ? await uploads.reconcileOutboxCommitted(
               message.id,
@@ -72,24 +77,43 @@ extension MessageRetryAttachmentGate on MessageRetry {
               chatType,
               isCurrent: sessionValid,
             );
-      if (!changed || !sessionValid()) return true;
+      if (!sessionValid()) return ManualRetryResult.failed;
+
       final messages = getMessageRepo(message.type ?? '');
-      if (!sessionValid()) return true;
+      if (!sessionValid()) return ManualRetryResult.failed;
       final updated = await messages.find(message.id);
-      if (updated != null && sessionValid()) {
-        if (committed) {
-          ServerAckReceipts.announceVerified(
-            message: updated,
-            ownerUid: uid,
-            generation: actor.sessionGeneration,
-            isCurrent: sessionValid,
-          );
-        }
-        final display = await updated.toTypeMessage();
-        if (!sessionValid()) return true;
-        AppEventBus.fireData([display], 'List<Message>');
+      if (updated == null ||
+          !sessionValid() ||
+          actor.currentUid != uid ||
+          updated.status == IMBoyMessageStatus.peerRevoked ||
+          updated.status == IMBoyMessageStatus.myRevoked) {
+        return ManualRetryResult.failed;
       }
-      return true;
+      final confirmed =
+          updated.status == IMBoyMessageStatus.sent ||
+          updated.status == IMBoyMessageStatus.delivered ||
+          updated.status == IMBoyMessageStatus.seen;
+      if (changed) {
+        try {
+          if (committed) {
+            ServerAckReceipts.announceVerified(
+              message: updated,
+              ownerUid: uid,
+              generation: actor.sessionGeneration,
+              isCurrent: sessionValid,
+            );
+          }
+          final display = await updated.toTypeMessage();
+          if (!sessionValid()) return ManualRetryResult.failed;
+          AppEventBus.fireData([display], 'List<Message>');
+        } catch (error) {
+          iPrint('[RETRY] UI refresh failed: ${error.runtimeType}');
+        }
+      }
+      if (!sessionValid()) return ManualRetryResult.failed;
+      return confirmed || (changed && committed)
+          ? ManualRetryResult.confirmed
+          : ManualRetryResult.unconfirmed;
     }
 
     return chatType == 'c2g'

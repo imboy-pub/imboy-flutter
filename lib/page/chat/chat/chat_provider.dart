@@ -951,18 +951,22 @@ class ChatNotifier extends _$ChatNotifier {
 
   // ===== 重试机制 =====
 
-  Future<bool> retryMessage(String messageId, String messageType) async {
+  Future<bool> retryMessage(String messageId, String messageType) async =>
+      await retryWithResult(messageId, messageType) ==
+      ManualRetryResult.submitted;
+
+  Future<ManualRetryResult> retryWithResult(
+    String messageId,
+    String messageType,
+  ) async {
     try {
-      iPrint('开始重试消息: $messageId');
-      final bool success = await MessageRetry.instance.retryMessage(
+      return await MessageRetry.instance.retryWithResult(
         messageId,
         messageType,
       );
-      iPrint(success ? '消息重试成功: $messageId' : '消息重试失败: $messageId');
-      return success;
     } catch (e) {
       iPrint('重试消息异常: $messageId, $e');
-      return false;
+      return ManualRetryResult.failed;
     }
   }
 

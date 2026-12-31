@@ -568,7 +568,7 @@ FTS v38 草稿的宿主、Chrome/WASM 和原生 SQLCipher 三类验收及注册�
 ### 隔离后端
 
 `backend-contract` 按冻结产品配对真实 App 生成物与后端运行档：phase1_delivery 对应
-`phase1_delivery`，full-selected 对应 `community`。产品 `required_features` 只要求编译；
+`phase1_delivery`，full-selected 对应后端 manifest 的公开运行档 `standard`。产品 `required_features` 只要求编译；
 目标 `required_features` 另要求运行时启用。备份合同保留两个产品分支，只有 full-selected
 分支追加 e2ee 运行要求（`required_features_by_product` 展开到冻结实例，身份不增加 variant）。
 隔离 opt-in、合成账号/签名材料、literal-loopback 及原前置门全部通过后，启动前直接读取
@@ -737,7 +737,7 @@ fonts 文件 SHA-256，及 baselines 按 target 列出的基线文件 SHA-256。
   执行器不复制、下载或提交系统字体，也不允许图标缺失后静默降级为方块。
 - 使用该 loader 的 Golden 还校验真实 `flutter --version --machine` 的 frameworkVersion
   与 `kFlutterVersionPin` 一致，并核对清单的 frameworkRevision/engineRevision。
-  当前专项登记为 Flutter 3.47.7；普通 PR 使用 3.50.0，PR 成功不能证明该像素环境就绪。
+  当前专项登记为 Flutter 3.50.0；普通 PR 使用 3.50.0，PR 成功不能证明该像素环境就绪。
   原有本机字体路径和专项准备见 [专项 fixture 说明](specialist-fixtures.md)。
 
 预检通过只证明声明的输入当前可用，像素通过仍须实际比较已批准基线并核验机器事件。

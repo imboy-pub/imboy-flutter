@@ -36,29 +36,25 @@ class GroupDetailService {
     AccountPreferences owner,
   ) async {
     if (!owner.isCurrent) return null;
-    GroupModel? g;
     DateTime s = DateTime.now();
-    if (sync == false) {
-      g = await GroupRepo().findById(gid);
-      if (g != null) return owner.isCurrent ? g : null;
-    }
+    final repo = GroupRepo();
+    final cached = await repo.findById(gid);
+    if (!owner.isCurrent) return null;
+    if (!sync && cached != null) return cached;
 
     Map<String, dynamic>? payload = await GroupApi().detail(gid: gid);
     if (payload.isEmpty || !owner.isCurrent) {
       return null;
     }
-    g = await GroupRepo().saveDetail(
+    final g = await repo.saveDetail(
       gid,
       payload,
+      expectedMemberCount: cached?.memberCount,
       scope: owner.owner.storageDigest,
       checkSession: () {
         if (!owner.isCurrent) throw StateError('Group detail session changed');
       },
     );
-    if (g != null && payload.containsKey('member_count')) {
-      g.memberCount =
-          IMBoyHttpResponse.payloadInt(payload, 'member_count') ?? 0;
-    }
     DateTime e = DateTime.now();
     iPrint("detail time diff: ${e.difference(s)} gid=$gid");
     return g;

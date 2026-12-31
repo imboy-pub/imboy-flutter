@@ -277,6 +277,8 @@ fileWithNameSize(name,size): "$name（$size）"
 voiceDurationSeconds(seconds): "$seconds″"
 bundleInvalidOrEmpty: 聊天記錄無效或為空
 bundleForwardedBy(name): "由 $name 轉發"
+retrySubmitted: 已提交重試，正在等待確認。
+retryAwaitingConfirmation: 傳送結果尚未確認，請勿重複傳送。
 chatStatusOutcomeUnknown: 本次遭拒，傳送結果待確認
 
 # ---- DSN-06 gap fill (machine-candidate 2026-11-16) ----

@@ -55,6 +55,15 @@ void main() {
     expect(avatar.size, 48, reason: 'spec D4：头像与群列表行统一为 48');
   });
 
+  testWidgets('实时人数优先于加载时的群快照', (tester) async {
+    final group = _group();
+    await tester.pumpWidget(
+      _wrap(GroupInfoCard(group: group, memberCount: 22, onTap: () {})),
+    );
+    expect(find.text('22 ${t.group.groupMembers}'), findsOneWidget);
+    expect(group.memberCount, 23);
+  });
+
   testWidgets('简介默认一行折叠，点击展开/再收起，且不触发编辑 onTap', (tester) async {
     var editTaps = 0;
     await tester.pumpWidget(

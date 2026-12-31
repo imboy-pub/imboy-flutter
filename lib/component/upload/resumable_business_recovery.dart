@@ -86,8 +86,11 @@ extension BusinessAttachmentRecovery on ResumableAttachmentUploader {
             }
           };
     final seen = <String>{};
-    for (final row in await _repo.listBusinessPending(uid)) {
-      if (anchorMsgId != null && row.anchorMsgId != anchorMsgId) continue;
+    final pending = await _repo.listBusinessPending(
+      uid,
+      anchorMsgId: anchorMsgId,
+    );
+    for (final row in pending) {
       if (_usesBrowserMaterials && !await _browserOwnsBusinessRow(row, uid)) {
         continue; // 未证明归属的旧/其他 endpoint 任务保持只读，不发消息。
       }

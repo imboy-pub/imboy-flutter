@@ -6,7 +6,9 @@ library;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:imboy/theme/default/app_spacing.dart';
 
+import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/i18n/strings.g.dart';
+import 'package:imboy/page/chat/chat/message_revoke_policy.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/theme/default/app_colors.dart';
 import 'package:imboy/theme/default/font_types.dart';
@@ -80,16 +82,19 @@ class MessageQuickActionMenu {
     showCupertinoModalPopup<void>(
       context: context,
       builder: (BuildContext context) {
-        final isMe = message.authorId == UserRepoLocal.to.currentUid;
-        // 检查是否在撤回有效期内（例如2分钟）
+        final owner = UserRepoLocal.to.currentUid;
         final canRevoke =
-            isMe &&
-            DateTime.now().difference(
-                  DateTime.fromMillisecondsSinceEpoch(
-                    message.createdAt!.millisecondsSinceEpoch,
-                  ),
-                ) <
-                const Duration(minutes: 2);
+            owner.isNotEmpty &&
+            message.authorId == owner &&
+            const {
+              MessageStatus.sent,
+              MessageStatus.delivered,
+              MessageStatus.seen,
+            }.contains(message.status) &&
+            canRevokeMessage(
+              createdAtMs: message.createdAt?.millisecondsSinceEpoch ?? 0,
+              nowMs: DateTimeHelper.millisecond(),
+            );
 
         return Container(
           decoration: const BoxDecoration(

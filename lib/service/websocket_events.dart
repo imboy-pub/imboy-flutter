@@ -133,6 +133,9 @@ final class WebSocketMessageSendRequestEvent extends AppEvent {
   /// 已在业务事务中取得附件发送许可。
   final bool dispatchClaimed;
 
+  /// Only for a disconnected transport before any sink write.
+  final void Function()? onDisconnectedBeforeWrite;
+
   /// 优先级（可选）
   final int priority;
 
@@ -144,6 +147,7 @@ final class WebSocketMessageSendRequestEvent extends AppEvent {
     this.messageId,
     this.priority = 0,
     this.dispatchClaimed = false,
+    this.onDisconnectedBeforeWrite,
     int? sessionGeneration,
   }) : sessionGeneration =
            sessionGeneration ?? UserRepoLocal.to.sessionGeneration;

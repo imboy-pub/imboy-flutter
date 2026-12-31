@@ -121,7 +121,10 @@ class NewFriendNotifier extends Notifier<NewFriendState> {
   }
 
   /// 确认添加朋友
-  Future<void> receivedConfirmFriend(Map<String, dynamic> data) async {
+  Future<void> receivedConfirmFriend(
+    Map<String, dynamic> data, {
+    bool incomingRequest = false,
+  }) async {
     final from = channelDecimalId(data['from']);
     final to = channelDecimalId(data['to']);
     if (from == null || to == null) {
@@ -139,18 +142,21 @@ class NewFriendNotifier extends Notifier<NewFriendState> {
         UserRepoLocal.to.sessionGeneration == generation &&
         !UserRepoLocal.to.isAuthTransitioning;
     NewFriendRepo repo = NewFriendRepo();
-    NewFriendModel? obj = await repo.findByFromTo(to, from, account: owner);
+    final sender = incomingRequest ? from : to;
+    final receiver = incomingRequest ? to : from;
+    NewFriendModel? obj = await repo.findByFromTo(
+      sender,
+      receiver,
+      account: owner,
+    );
     if (!current()) {
       throw StateError('Session changed during friend confirmation');
     }
-    iPrint(
-      "> on receivedConfirmFriend(s2c) data=${json.encode(data)} obj=${obj?.from}/${obj?.to}/${obj?.status}",
-    );
     if (obj != null) {
       try {
         final updated = await repo.update({
-          "from": to,
-          "to": from,
+          "from": sender,
+          "to": receiver,
           "status": NewFriendStatus.added.index,
         }, account: owner);
         if (updated == 0) throw StateError('Friend request was not updated');

@@ -76,8 +76,8 @@ void main() {
   late ApiTestClient clientB;
   String? gate;
 
-  setUpAll(() {
-    gate = _gateReason();
+  setUpAll(() async {
+    gate = _gateReason() ?? ApiTestConfig.skipReasonIfNoRealNetwork;
     clientA = ApiTestClient(
       baseUrl: ApiTestConfig.apiBaseUrl,
       deviceId: 'demoflow-df18-a',
@@ -86,20 +86,7 @@ void main() {
       baseUrl: ApiTestConfig.apiBaseUrl,
       deviceId: 'demoflow-df18-b',
     );
-  });
-
-  tearDownAll(() {
-    clientA.close();
-    clientB.close();
-  });
-
-  test('DF-18 本地红包闭环：send → open → 重复领取拒绝 → 详情与双方余额一致', () async {
-    if (gate != null) return markTestSkipped(gate!);
-    final reason = ApiTestConfig.skipReasonIfNoRealNetwork;
-    if (reason != null) return markTestSkipped(reason);
-
-    // A：2026-08-27 起登录名为 account '50578'（md5 预哈希姿势可登录，
-    // 见 test/demo_flow/red_packet_flow.md 2026-08-27 节）。
+    if (gate != null) return;
     final loginA = await clientA.login(
       account: ApiTestConfig.testPhone,
       password: ApiTestConfig.testPassword,
@@ -112,6 +99,16 @@ void main() {
       type: 'account',
     );
     expect(loginB['code'], 0, reason: '领取方 B 登录失败: ${loginB['msg']}');
+  });
+
+  tearDownAll(() {
+    clientA.close();
+    clientB.close();
+  });
+
+  test('DF-18 本地红包闭环：send → open → 重复领取拒绝 → 详情与双方余额一致', () async {
+    if (gate != null) return markTestSkipped(gate!);
+
     final uidA = clientA.currentUid!;
     final uidB = clientB.currentUid!;
     _ev('登录成功 A(uid=$uidA) B(uid=$uidB)');
@@ -269,12 +266,6 @@ void main() {
   group('DF-18 红包错误分支（本地）', () {
     test('低于最低总额 99 分被拒绝且不崩溃', () async {
       if (gate != null) return markTestSkipped(gate!);
-      final login = await clientA.login(
-        account: ApiTestConfig.testPhone,
-        password: ApiTestConfig.testPassword,
-        type: 'account',
-      );
-      expect(login['code'], 0);
       // 2026-08-27 复核：alpha.69 后端红包最低总额已由 100 分降为 1 分
       // （red_packet_logic.erl:41 Amount >= 1 andalso Amount >= Count），
       // 前端 red_packet_send_page.dart 同步为 <1 拦截——历史「前后端不一致（P2）」
@@ -294,12 +285,6 @@ void main() {
 
     test('count=0 被拒绝且不崩溃', () async {
       if (gate != null) return markTestSkipped(gate!);
-      final login = await clientA.login(
-        account: ApiTestConfig.testPhone,
-        password: ApiTestConfig.testPassword,
-        type: 'account',
-      );
-      expect(login['code'], 0);
       final resp = await clientA.post(
         '/api/v1/wallet/red_packet/send',
         data: {
@@ -315,12 +300,6 @@ void main() {
 
     test('打开不存在的红包被拒绝且不崩溃', () async {
       if (gate != null) return markTestSkipped(gate!);
-      final login = await clientB.login(
-        account: ApiTestConfig.testPhone2,
-        password: ApiTestConfig.testPassword2,
-        type: 'account',
-      );
-      expect(login['code'], 0);
       final resp = await clientB.post(
         '/api/v1/wallet/red_packet/open',
         data: {'red_packet_id': '0'},

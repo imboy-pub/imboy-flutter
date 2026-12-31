@@ -39,6 +39,14 @@ void main() {
     );
     expect(intent['attachment_kind'], MessageType.imageMulti);
     expect(intent['expected_objects'], 3);
+    expect(intent.containsKey('direct_image_message'), isFalse);
+    expect(
+      buildHandler().pendingMessageIntent(
+        'img',
+        'image',
+      )['direct_image_message'],
+      isTrue,
+    );
     expect(intent['object_index'], 1);
     expect(intent['object_meta'], {
       'name': 'a.jpg',

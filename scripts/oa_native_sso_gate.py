@@ -89,13 +89,17 @@ class Oa(http.server.BaseHTTPRequestHandler):
             return response.code, json.load(response)
 
 
-def wait_fixture(process, run):
+def wait_fixture(process, run, *, isolated=False):
     pointer = Path('/tmp/gz-mobile-native-fixture-run-path')
     deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError('Backend fixture exited before readiness')
-        if pointer.exists():
+        if isolated:
+            ready = run / 'mobile-fixture.json'
+            if ready.exists():
+                return run, json.loads(ready.read_text())
+        elif pointer.exists():
             backend = Path(pointer.read_text().strip())
             ready = backend / 'mobile-fixture.json'
             if ready.exists() and ready.stat().st_mtime >= run.stat().st_ctime:
@@ -107,7 +111,7 @@ def wait_fixture(process, run):
 def native(root, device, defines, run):
     log = run / 'device.log'
     with log.open('w') as output:
-        process = subprocess.Popen(['flutter', 'test', '--no-pub', '--flavor',
+        process = subprocess.Popen(['flutter', 'test', '--no-pub', '--no-uninstall', '--flavor',
             'gzCustomer', '-d', device, '--dart-define-from-file=' + str(defines),
             'integration_test/enterprise/enterprise_scope_native_test.dart'],
             cwd=root, stdout=output, stderr=subprocess.STDOUT)
@@ -136,6 +140,11 @@ def build_defines(args, fixture, run):
         TEST_CHILD_DEPARTMENT=fixture['directory']['child_department'],
         TEST_JOIN_CODE=fixture['join_code'], TEST_NATIVE_OA_SSO='true',
         TEST_NATIVE_ORG_GOVERNANCE=str(fixture.get('native_org_governance', False)).lower())
+    if args.isolated:
+        defines.update(APP_ENV='local', IMBOY_LOCAL_OA_FIXTURE='true',
+            IMBOY_ANDROID_QA_BUILD='true', IMBOY_TEST_ISOLATED='true',
+            IMBOY_LOCAL_EXTERNAL_SERVICES_DISABLED='true',
+            IMBOY_LOCAL_MAP_REQUESTS_ALLOWED='false')
     config = run / 'defines.json'
     config.write_text(json.dumps(defines))
     os.chmod(config, 0o600)
@@ -148,11 +157,57 @@ def arguments():
     parser.add_argument('--backend-fixture-script', required=True, type=Path)
     parser.add_argument('--deps-root', required=True, type=Path)
     parser.add_argument('--base-defines', required=True, type=Path)
+    parser.add_argument('--isolated', action='store_true')
     return parser.parse_args()
 
 
-def tls_oa(cert, key):
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Oa)
+class LocalOa(Oa):
+    """Only the isolated Android debug build loads this page."""
+
+    def do_GET(self):
+        if self.headers.get('Host') != '127.0.0.1:24143':
+            self.send_error(400)
+            return
+        if self.path != '/test_oa.html':
+            return super().do_GET()
+        nonce = secrets.token_hex(16)
+        page = b"""<!doctype html><meta charset="utf-8"><title>QA OA</title>
+<button id="oaGetCode">Continue</button><output hidden id="oaResult"></output>
+<script nonce="%s">
+var button = document.getElementById('oaGetCode');
+var output = document.getElementById('oaResult');
+button.onclick = function () {
+  button.disabled = true;
+  window.imboyJSBridge.postMessage(JSON.stringify({id:'qa',type:'getAuthCode'}));
+};
+window.addEventListener('imboyBridgeMessage', function (event) {
+  var data = event.data;
+  if (!data || data.id !== 'qa' || data.type !== 'getAuthCode') return;
+  if (!data.ok) {
+    var known = ['app_not_configured','ambiguous_application','network','busy','oa_not_available'];
+    output.textContent = JSON.stringify({error:known.indexOf(data.error) >= 0 ? data.error : 'other'});
+    return;
+  }
+  if (!data.data || data.data.redirect_uri !== location.origin + '/sso/cb') return;
+  output.textContent = JSON.stringify(data.data);
+});
+button.setAttribute('data-ready','yes');
+</script>""" % nonce.encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Content-Security-Policy',
+                         f"default-src 'none'; script-src 'nonce-{nonce}'; "
+                         "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header('Content-Length', str(len(page)))
+        self.end_headers()
+        self.wfile.write(page)
+
+
+def tls_oa(cert, key, *, isolated=False):
+    endpoint = ('127.0.0.1', 24143 if isolated else 0)
+    server = http.server.ThreadingHTTPServer(endpoint, LocalOa if isolated else Oa)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(cert, key)
@@ -190,28 +245,50 @@ def main():
     args = arguments()
     root = Path(__file__).resolve().parents[1]
     assert Path(subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], cwd=root, text=True).strip()) == root
+    if args.isolated:
+        for var in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'):
+            os.environ.pop(var, None)
     device, adb = physical_device(args.device_file)
+    if args.isolated:
+        props = (root / 'android/local.properties').read_text().splitlines()
+        suffix = [v for v in props if v.strip().startswith('wl.applicationIdSuffix')]
+        if suffix != ['wl.applicationIdSuffix=.rc22oa204']:
+            raise RuntimeError('Dedicated Android QA package required')
+        installed = subprocess.check_output(
+            [adb, '-s', device, 'shell', 'pm', 'list', 'packages',
+             'pub.imboy.app.rc22oa204'], text=True)
+        if installed.strip():
+            raise RuntimeError('QA package already present, preserving data')
     import tempfile
     run = Path(tempfile.mkdtemp(prefix='gz-native-oa-sso-'))
     cert, key = certificate(run)
-    overlay = debug_overlay(root, cert)
+    overlay = debug_overlay(root, cert, local_api=args.isolated)
     server = None
     backend = None
     process = None
     ports = []
     try:
-        server = tls_oa(cert, key)
+        server = tls_oa(cert, key, isolated=args.isolated)
         Oa.redirect = f'https://127.0.0.1:{server.server_port}/sso/cb'
         env = dict(os.environ, IMBOY_DEPS_ROOT=str(args.deps_root),
                    IMBOY_NATIVE_OA_REDIRECT=Oa.redirect)
+        if args.isolated:
+            env['IMBOY_GATE_RUN_DIR'] = str(run)
         with (run / 'backend.log').open('w') as log:
             process = subprocess.Popen(['bash', str(args.backend_fixture_script)],
                 env=env, stdout=log, stderr=subprocess.STDOUT)
-        backend, fixture = wait_fixture(process, run)
-        assert fixture['synthetic_only'] and fixture['package'] == 'pub.imboy.app.gzcustomer'
+        backend, fixture = wait_fixture(process, run, isolated=args.isolated)
+        expected = 'pub.imboy.app.rc22oa204' if args.isolated else 'pub.imboy.app.gzcustomer'
+        if not fixture['synthetic_only'] or fixture['package'] != expected:
+            raise RuntimeError('Unexpected fixture identity')
         assert fixture['native_oa']['redirect_uri'] == Oa.redirect
         Oa.fixture = fixture
         for port in [server.server_port, fixture['port']]:
+            if args.isolated:
+                mappings = subprocess.check_output(
+                    [adb, '-s', device, 'reverse', '--list'], text=True)
+                if any(f'tcp:{port}' in row.split() for row in mappings.splitlines()):
+                    raise RuntimeError('QA reverse port already in use')
             # Operator-selected SDK/device and local fixture ports; fixed ADB
             # reverse arguments are passed as argv, without a shell.
             # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args

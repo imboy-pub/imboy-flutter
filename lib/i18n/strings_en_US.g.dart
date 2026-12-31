@@ -858,6 +858,8 @@ class _Translations$chat$en_US extends Translations$chat$zh_CN {
 	@override String voiceDurationSeconds({required Object seconds}) => '${seconds} s';
 	@override String get bundleInvalidOrEmpty => 'Invalid or empty chat history';
 	@override String bundleForwardedBy({required Object name}) => 'Forwarded by ${name}';
+	@override String get retrySubmitted => 'Retry submitted. Waiting for confirmation.';
+	@override String get retryAwaitingConfirmation => 'Sending has not been confirmed yet. Please do not resend.';
 	@override String get chatStatusOutcomeUnknown => 'This attempt was rejected; delivery is unconfirmed';
 	@override String get e2eeMsgBeforeDevice => 'This message was sent before this device joined and cannot be shown here';
 	@override String get e2eeMsgBeforeDeviceTapHint => 'This message was encrypted without this device (e.g. history from before a device switch) and cannot be decrypted here; new messages sent to and from this device are unaffected';
@@ -4920,6 +4922,8 @@ extension on TranslationsEnUs {
 			'chat.voiceDurationSeconds' => ({required Object seconds}) => '${seconds} s',
 			'chat.bundleInvalidOrEmpty' => 'Invalid or empty chat history',
 			'chat.bundleForwardedBy' => ({required Object name}) => 'Forwarded by ${name}',
+			'chat.retrySubmitted' => 'Retry submitted. Waiting for confirmation.',
+			'chat.retryAwaitingConfirmation' => 'Sending has not been confirmed yet. Please do not resend.',
 			'chat.chatStatusOutcomeUnknown' => 'This attempt was rejected; delivery is unconfirmed',
 			'chat.e2eeMsgBeforeDevice' => 'This message was sent before this device joined and cannot be shown here',
 			'chat.e2eeMsgBeforeDeviceTapHint' => 'This message was encrypted without this device (e.g. history from before a device switch) and cannot be decrypted here; new messages sent to and from this device are unaffected',
@@ -5209,10 +5213,10 @@ extension on TranslationsEnUs {
 			'common.tipConnectDesc' => 'No network',
 			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
 			'common.tipDeleteContact' => ({required Object param}) => 'Delete contact "${param}" and also delete chat records with this contact',
-			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'Occupies ${param1}% of device storage(${param2})',
-			'common.tipSiteQuota' => ({required Object param1, required Object param2}) => 'Uses ${param1}% of site quota (quota limit ${param2})',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'Occupies ${param1}% of device storage(${param2})',
+			'common.tipSiteQuota' => ({required Object param1, required Object param2}) => 'Uses ${param1}% of site quota (quota limit ${param2})',
 			'common.tipDraft' => 'Draft',
 			'common.tipFailed' => 'Operation failed!',
 			'common.tipSuccess' => 'Operation successful!',
@@ -5723,10 +5727,10 @@ extension on TranslationsEnUs {
 			'common.downloadHashFailed' => 'File verification failed repeatedly, please check your network and retry',
 			'common.buttonBackHome' => 'Back to Home',
 			'common.featureNotEnabled' => 'This feature is not enabled',
-			'common.featureDisabledName' => ({required Object name}) => '${name} is not enabled and temporarily unavailable',
-			'common.imageLoadFailed' => 'Load failed',
 			_ => null,
 		} ?? switch (path) {
+			'common.featureDisabledName' => ({required Object name}) => '${name} is not enabled and temporarily unavailable',
+			'common.imageLoadFailed' => 'Load failed',
 			'common.loadFailedWithError' => ({required Object error}) => 'Load failed: ${error}',
 			'common.webAudioNotSupported' => 'Voice messages are not supported on the web platform',
 			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'Key creation failed: ${error}',
@@ -6237,10 +6241,10 @@ extension on TranslationsEnUs {
 			'error.networkTroubleshootingStep1' => '1. Open phone \'Settings\' and keep \'Wi-Fi\' switch on.',
 			'error.networkTroubleshootingStep2' => '2. Open phone \'Settings\' - \'General\' - \'Cellular Data\' and keep \'Cellular Data\' switch on.',
 			'error.networkTroubleshootingStep3' => '3. If still unable to connect to network, please check if the \'Wi-Fi\' connected by phone has access to Internet or contact network operator.',
-			'error.suggestCheckNetwork' => 'Please check your network settings.',
-			'error.e2eeErrTimeout' => 'Encryption timed out, please check your connection and retry',
 			_ => null,
 		} ?? switch (path) {
+			'error.suggestCheckNetwork' => 'Please check your network settings.',
+			'error.e2eeErrTimeout' => 'Encryption timed out, please check your connection and retry',
 			'error.e2eeErrNetwork' => 'Network error, encryption failed, message not sent',
 			'error.e2eeErrPolicyNotReady' => 'End-to-end encryption policy is not ready yet, please try again later',
 			'error.liveRoomTitleRequired' => 'Title cannot be empty',
@@ -6751,10 +6755,10 @@ extension on TranslationsEnUs {
 			'organization.invitations.myInvitations' => 'My invitations',
 			'organization.invitations.manageInvitations' => 'Invitation management',
 			'organization.invitations.createInvitation' => 'Create invitation',
-			'organization.invitations.empty' => 'No invitations',
-			'organization.invitations.emptyRecord' => 'No invitation records',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.empty' => 'No invitations',
+			'organization.invitations.emptyRecord' => 'No invitation records',
 			'organization.invitations.orgLine' => ({required Object orgId}) => 'Organization ${orgId}',
 			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Invitation ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Target ${targetUserId} · ${subtitle}',
@@ -7265,10 +7269,10 @@ extension on TranslationsEnUs {
 			'talkRecord.shareEmptyTitle' => 'Nobody has access yet',
 			'talkRecord.shareEmptyBody' => 'This note is visible only to you by default; grant access explicitly so others can view and play it.',
 			'talkRecord.shareMyPermissionTitle' => 'My access',
-			'talkRecord.shareMyPermissionNone' => 'You have no grant for this note; sharing is managed by the owner.',
-			'talkRecord.shareMyPermissionReadonly' => 'You can view and play this note; sharing is managed by the owner.',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.shareMyPermissionNone' => 'You have no grant for this note; sharing is managed by the owner.',
+			'talkRecord.shareMyPermissionReadonly' => 'You can view and play this note; sharing is managed by the owner.',
 			'talkRecord.shareVisibilityOfRecord' => ({required Object visibility}) => 'Current visibility: ${visibility}',
 			'talkRecord.shareEditorCannotManageAcl' => 'Editors cannot manage sharing or delete the note; contact the owner for changes.',
 			'talkRecord.shareSaveFeedback' => 'Permissions saved',

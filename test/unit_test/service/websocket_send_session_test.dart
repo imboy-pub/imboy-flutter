@@ -971,6 +971,19 @@ void main() {
     final fake = _FakeChannel();
     svc.channelForTest = fake;
     svc.statusForTest = SocketStatus.connected;
+    var interruptedCount = 0;
+    final interrupted = svc.sendMessage(
+      jsonEncode({'id': 'channel-race', 'type': 'C2C'}),
+      'channel-race',
+      dispatchClaimed: true,
+      onDisconnectedBeforeWrite: () => interruptedCount++,
+    );
+    svc.channelForTest = null;
+    expect(await interrupted, isFalse);
+    expect(interruptedCount, 1);
+    expect(fake._sink.sent, isEmpty);
+    svc.channelForTest = fake;
+    var unsent = 0;
     svc.afterOutboxBeginForTest = () async {
       svc.channelForTest = null;
     };
@@ -979,10 +992,12 @@ void main() {
         jsonEncode({'id': 'channel-race', 'type': 'C2C'}),
         'channel-race',
         dispatchClaimed: true,
+        onDisconnectedBeforeWrite: () => unsent++,
       ),
       isFalse,
     );
     expect(fake._sink.sent, isEmpty);
+    expect(unsent, 1);
     final row = (await db.query('attachment_upload_task')).single;
     expect(
       jsonDecode(row['business_intent'] as String)['state'],
@@ -997,6 +1012,7 @@ void main() {
         jsonEncode({'id': 'channel-race', 'type': 'C2C'}),
         'channel-race',
         dispatchClaimed: true,
+        onDisconnectedBeforeWrite: () => unsent++,
       ),
       isFalse,
     );
@@ -1008,6 +1024,7 @@ void main() {
       'commit_unknown',
     );
     expect(await db.query('message_send_attempt'), hasLength(1));
+    expect(unsent, 1);
     await db.close();
     SqliteService.setDbForTest(_EmptyRetryDatabase());
   });
@@ -1460,6 +1477,8 @@ void main() {
     final decoded = jsonDecode(wire) as Map;
     expect(decoded['type'], 'C2C');
     expect(decoded['action'], 'journal_c2c_lease');
+    expect(decoded['from'], '100');
+    expect(decoded['msg_type'], 'custom');
     expect(decoded['to'], '202');
     expect((decoded['payload'] as Map)['peer_id'], '202');
     expect(decoded['id'], isNotEmpty);

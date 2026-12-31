@@ -2,7 +2,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:imboy/store/model/group_member_model.dart';
 import 'package:imboy/store/api/group_member_api.dart';
 import 'package:imboy/store/repository/group_member_repo_sqlite.dart';
-import 'package:imboy/store/repository/group_repo_sqlite.dart';
+import 'package:imboy/service/group_peer_leave.dart';
+import 'package:imboy/service/account_preferences.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/service/event_bus.dart';
 import 'package:imboy/service/events/common_events.dart';
@@ -112,7 +113,18 @@ class RemoveMemberNotifier extends _$RemoveMemberNotifier {
         .toList();
 
     final service = RemoveMemberService();
-    final result = await service.leaveGroup(groupId, memberUserIds);
+    final account = AccountPreferences.capture(isActive: () => ref.mounted);
+    final result = await service.leaveGroup(
+      groupId,
+      memberUserIds,
+      onStale: () async {
+        if (!account.isCurrent) return;
+        resetData();
+        final members = await service.listGroupMembers(groupId);
+        if (account.isCurrent) setGroupMemberList(members, service.currentUid);
+      },
+    );
+    if (!account.isCurrent) return false;
 
     if (result) {
       resetData();
@@ -131,42 +143,41 @@ class RemoveMemberNotifier extends _$RemoveMemberNotifier {
 
 /// 移除群成员服务
 class RemoveMemberService {
+  RemoveMemberService({this.api});
+  final GroupMemberApi? api;
   String get currentUid => UserRepoLocal.to.currentUid;
 
-  Future<bool> leaveGroup(String groupId, List<String> memberUserIds) async {
-    final provider = GroupMemberApi();
-    final payload = await provider.leave(
+  Future<bool> leaveGroup(
+    String groupId,
+    List<String> memberUserIds, {
+    Future<void> Function()? onStale,
+  }) async {
+    final account = AccountPreferences.capture();
+    final targets = memberUserIds.toSet().toList(growable: false);
+    if (targets.isEmpty || targets.contains(account.owner.uid)) return false;
+    final outcome = await GroupPeerLeave.removeConfirmed(
       gid: groupId,
-      memberUserIds: memberUserIds,
+      members: targets,
+      isCurrent: () => account.isCurrent,
+      confirm: () async =>
+          await (api ?? GroupMemberApi()).leave(
+            gid: groupId,
+            memberUserIds: targets,
+          ) !=
+          null,
     );
-
-    if (payload != null) {
-      final gRepo = GroupRepo();
-      final g = await gRepo.findById(groupId);
-      final gmRepo = GroupMemberRepo();
-
-      final memberList = payload['member_list'] ?? <dynamic>[];
-
-      final gData = {
-        GroupRepo.memberCount:
-            (g?.memberCount ?? 0) - (memberList.length as num),
-      };
-      await gRepo.update(groupId, gData);
-
-      for (var userId in memberUserIds) {
-        await gmRepo.delete(groupId, userId);
-        // 被踢成员删除后 fire：群头像拼图缓存按 gid 失效
-        AppEventBus.fire(
-          GroupMemberUpdateEvent(
-            groupId: groupId,
-            userId: userId,
-            changeType: 'kick',
-          ),
-        );
-      }
-      return true;
+    if (outcome == null || !account.isCurrent) return false;
+    for (final userId in outcome.removed) {
+      AppEventBus.fire(
+        GroupMemberUpdateEvent(
+          groupId: groupId,
+          userId: userId,
+          changeType: 'kick',
+        ),
+      );
     }
-    return false;
+    if (outcome.stale) await onStale?.call();
+    return !outcome.stale;
   }
 
   Future<List<GroupMemberModel>> listGroupMembers(String groupId) async {

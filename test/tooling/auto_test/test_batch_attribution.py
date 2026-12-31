@@ -92,6 +92,8 @@ class BatchAttributionTest(unittest.TestCase):
         stack.enter_context(patch.object(adapters, 'build_invocation', side_effect=lambda root, i, env, out:
             {'command': ['flutter', 'test', i['target'], '--machine'], 'env': env}))
         stack.enter_context(patch.object(runner, 'execute_process', side_effect=process))
+        # Synthetic runs use the default batch size unless a test overrides it.
+        stack.enter_context(patch.dict('os.environ', {'IMBOY_EXECUTION_HOST_BATCH_MAX': ''}))
         return stack
 
     def healthy_process(self, command, env, output, **kwargs):
@@ -537,6 +539,15 @@ class BatchAttributionTest(unittest.TestCase):
                                   product_profile=[], suite=[], target=[], variant=[], profile='pr')
         with patch.object(catalog, 'build_plan', return_value=json.loads(json.dumps(declared))):
             return cli.build_reverify_plan(self.root, args, catalog)
+
+    def test_reverify_binds_summary_to_parent_fingerprint(self):
+        declared = plan(instance(), source_fingerprint='a' * 64)
+        summary = runner.reconcile(declared, [])
+        self.assertEqual(summary['source_fingerprint'], declared['source_fingerprint'])
+        child = self.reverify_plan(summary, declared)
+        self.assertEqual(child['reverify']['selected_instance_ids'], [declared['instances'][0]['id']])
+        with self.assertRaisesRegex(ValueError, 'REVERIFY_SOURCE_MISMATCH'):
+            self.reverify_plan(dict(summary, source_fingerprint='b' * 64), declared)
 
     def test_reverify_plan_selects_only_uncertified_obligations(self):
         declared, summary, _ = self.collect_and_verify()

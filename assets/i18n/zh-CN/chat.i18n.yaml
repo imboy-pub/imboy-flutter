@@ -276,4 +276,6 @@ fileWithNameSize(name,size): "$name（$size）"
 voiceDurationSeconds(seconds): "$seconds″"
 bundleInvalidOrEmpty: 聊天记录无效或为空
 bundleForwardedBy(name): "由 $name 转发"
+retrySubmitted: 已提交重试，正在等待确认。
+retryAwaitingConfirmation: 发送结果尚未确认，请勿重复发送。
 chatStatusOutcomeUnknown: 本次被拒，发送结果待确认

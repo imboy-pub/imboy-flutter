@@ -1,13 +1,31 @@
 import 'package:imboy/modules/messaging/domain/message_models.dart';
+import 'package:imboy/service/account_preferences.dart';
+import 'package:imboy/service/e2ee/attachment_seal_policy.dart';
 import 'package:imboy/service/message.dart';
+import 'package:imboy/service/message_type_constants.dart';
+import 'package:imboy/service/protocol/delete_everyone_request.dart';
+import 'package:imboy/service/server_ack_receipts.dart';
+import 'package:imboy/store/model/channel_decimal_id.dart';
+import 'package:imboy/utils/conversation_uk3_generator.dart';
 import 'package:imboy/service/sqlite.dart';
 import 'package:imboy/store/repository/conversation_repo_sqlite.dart';
+
+typedef SendDeletion = Future<bool> Function({
+  required String type,
+  required String peerId,
+  required String messageId,
+  required String uid,
+  required bool Function() isCurrent,
+});
 
 /// Temporary adapter that exposes a stable module contract while delegating to
 /// the legacy message services.
 class MessageServiceAdapter {
-  MessageServiceAdapter({MessageService? service})
-    : _service = service ?? MessageService.instance;
+  MessageServiceAdapter({MessageService? service, SendDeletion? sendDeletion})
+    : _service = service ?? MessageService.instance,
+      _sendDeletion = sendDeletion ?? DeleteEveryoneRequest.send;
+
+  final SendDeletion _sendDeletion;
 
   static final MessageServiceAdapter instance = MessageServiceAdapter();
 
@@ -45,6 +63,81 @@ class MessageServiceAdapter {
     startAt: startAt,
     endAt: endAt,
   );
+
+  Future<bool> sendDeleteForEveryone(
+    String messageId,
+    String type,
+    String peerId,
+  ) async {
+    final account = AccountPreferences.capture();
+    final uid = account.owner.uid;
+    if (!account.isCurrent ||
+        (type != 'C2C' && type != 'C2G') ||
+        channelDecimalId(uid) != uid ||
+        channelDecimalId(peerId) != peerId ||
+        (type == 'C2C' && uid == peerId) ||
+        messageId.isEmpty) {
+      return false;
+    }
+
+    final row = await getMessageRepo(type)
+        .find(messageId, includeConversationSequence: true);
+    if (!account.isCurrent ||
+        row == null ||
+        row.id != messageId ||
+        row.type != type ||
+        row.fromId != uid ||
+        row.isAuthor != 1 ||
+        row.toId != peerId ||
+        row.conversationUk3 !=
+            ConversationUk3Generator.generateSmart(
+              type: type,
+              currentUserId: uid,
+              peerId: peerId,
+            ) ||
+        !_hasDeletableOriginal(row, account)) {
+      return false;
+    }
+
+    final accepted = await _sendDeletion(
+      type: type,
+      peerId: peerId,
+      messageId: messageId,
+      uid: uid,
+      isCurrent: () => account.isCurrent,
+    );
+    return accepted && account.isCurrent;
+  }
+
+  bool _hasDeletableOriginal(MessageModel row, AccountPreferences account) {
+    final payload = row.payload;
+    if (!MessageType.allTypes.contains(row.msgType) ||
+        (row.action?.isNotEmpty ?? false) ||
+        (row.e2ee?.isNotEmpty ?? false) ||
+        payload is! Map ||
+        payload['conversation_kind'] != null ||
+        payload['conversation_id'] != null ||
+        AttachmentSealPolicy.isSealedPayloadDeep(
+          payload,
+          msgType: row.msgType,
+        )) {
+      return false;
+    }
+
+    // An older local "sent" can mean only a socket write. Require server evidence.
+    return switch (row.status) {
+      IMBoyMessageStatus.delivered || IMBoyMessageStatus.seen => true,
+      IMBoyMessageStatus.sent =>
+        (row.convSeq ?? 0) > 0 ||
+            ServerAckReceipts.contains(
+              account.owner.uid,
+              account.session.generation,
+              row.id,
+              row.conversationUk3,
+            ),
+      _ => false,
+    };
+  }
 
   Future<bool> sendRevokeMessage(String messageId, String messageType) =>
       _service.sendRevokeMessage(messageId, messageType);

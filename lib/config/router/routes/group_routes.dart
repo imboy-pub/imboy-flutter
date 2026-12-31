@@ -2,6 +2,8 @@ library;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:imboy/page/group/group_detail/group_detail_provider.dart';
 
 import '../barrel/pages_barrel.dart';
 
@@ -36,12 +38,18 @@ List<RouteBase> groupRoutes() => [
           final extra = state.extra as Map<String, dynamic>? ?? {};
           return CupertinoPage(
             key: state.pageKey,
-            child: GroupDetailPage(
-              groupId: groupId,
-              title: extra['title']?.toString() ?? '',
-              memberCount:
-                  int.tryParse(extra['memberCount']?.toString() ?? '0') ?? 0,
-              options: extra['options'] as Map<String, dynamic>?,
+            child: ProviderScope(
+              key: ValueKey(groupId),
+              overrides: [
+                groupDetailProvider.overrideWith(GroupDetailNotifier.new),
+              ],
+              child: GroupDetailPage(
+                groupId: groupId,
+                title: extra['title']?.toString() ?? '',
+                memberCount:
+                    int.tryParse(extra['memberCount']?.toString() ?? '0') ?? 0,
+                options: extra['options'] as Map<String, dynamic>?,
+              ),
             ),
           );
         },

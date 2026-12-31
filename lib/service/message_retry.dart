@@ -34,6 +34,8 @@ part 'message_retry_info.dart';
 part 'message_retry_tasks.dart';
 part 'message_retry_attachment.dart';
 
+enum ManualRetryResult { submitted, confirmed, unconfirmed, failed }
+
 /// MessageRetry
 /// 消息重试机制，处理失败消息的重试逻辑
 /// Message retry mechanism for handling failed message retries
@@ -79,6 +81,7 @@ class MessageRetry with EventSubscriptionManager {
   /// 扫描互斥：网络恢复事件与定时 tick 可能并发触发 retryFailedMessages，
   /// 两次扫描都在 lastRetryTime 更新前通过间隔检查会各重投一次（双发）。
   bool _isScanning = false;
+  bool _scanAfterRestore = false;
 
   // Invalidate in-flight recovery scans when the queue is cleared or disposed.
   int _queueEpoch = 0;
@@ -115,7 +118,11 @@ class MessageRetry with EventSubscriptionManager {
     // Subscribe to retry messages request event (decoupling: receive retry requests via event bus)
     subscribeTo(
       AppEventBus.on<RetryMessagesRequestedEvent>().listen((event) {
-        unawaited(retryFailedMessages());
+        unawaited(
+          retryFailedMessages(
+            socketRestored: event.source == 'WebSocketConnected',
+          ),
+        );
         iPrint(
           '🔄 [RETRY_QUEUE] 触发消息重试: source=${event.source}, reason=${event.reason}',
         );
@@ -385,6 +392,68 @@ class MessageRetry with EventSubscriptionManager {
   }
 
   /// 将消息添加到重试队列
+  /// Freshly persisted attachment outboxes have not attempted a socket write.
+  /// Keep the same session, policy, CAS and dispatch gates as the retry path.
+  Future<void> dispatchQueuedAttachment(String messageId, String type) async {
+    if (_retryQueue.containsKey(messageId)) return;
+    addToRetryQueue(messageId, type);
+    final info = _retryQueue[messageId];
+    if (info == null || !isOnline) return;
+    info.initialDispatch = true;
+    try {
+      await _runAccountRetryTask<void>(
+        cancelled: null,
+        operation: () => _retryMessage(info),
+      );
+    } finally {
+      info.initialDispatch = false;
+      if (info._readyAfterReconnect && _isCurrentRetry(info)) {
+        await retryFailedMessages(socketRestored: true);
+      }
+    }
+  }
+
+  /// 首发和手动重试先绑定队列项，避免遗漏写入前断线通知。
+  void dispatchClaimedMessage(
+    String encoded,
+    String? id,
+    String type,
+    int generation,
+  ) {
+    if (id != null && id.isNotEmpty) addToRetryQueue(id, type);
+    _dispatch(encoded, id, generation, _retryQueue[id]);
+  }
+
+  void _dispatch(
+    String encoded,
+    String? id,
+    int generation,
+    MessageRetryInfo? info,
+  ) {
+    void Function()? onDisconnected;
+    if (info != null &&
+        info.sessionGeneration == generation &&
+        _isCurrentRetry(info)) {
+      final sequence = ++info._dispatchSequence;
+      info._unsentAtDisconnect = false;
+      info._readyAfterReconnect = false;
+      onDisconnected = () {
+        if (_isCurrentRetry(info) && info._dispatchSequence == sequence) {
+          info._unsentAtDisconnect = true;
+        }
+      };
+    }
+    AppEventBus.fire(
+      WebSocketMessageSendRequestEvent(
+        onDisconnectedBeforeWrite: onDisconnected,
+        message: encoded,
+        messageId: id,
+        sessionGeneration: generation,
+        dispatchClaimed: true,
+      ),
+    );
+  }
+
   /// Add message to retry queue.
   void addToRetryQueue(String messageId, String type) {
     if (!isWebWriterReady) return;
@@ -462,10 +531,18 @@ class MessageRetry with EventSubscriptionManager {
 
   /// 重试失败的消息
   /// Retry failed messages.
-  Future<void> retryFailedMessages() async {
+  Future<void> retryFailedMessages({bool socketRestored = false}) async {
     if (!isWebWriterReady) return;
     if (!isOnline || _retryQueue.isEmpty) return;
     // 重入互斥：见 _isScanning 声明处注释
+    if (socketRestored) {
+      for (final info in _retryQueue.values) {
+        if (info._unsentAtDisconnect && _isCurrentRetry(info)) {
+          info._readyAfterReconnect = true;
+          if (_isScanning) _scanAfterRestore = true;
+        }
+      }
+    }
     if (_isScanning) return;
     _isScanning = true;
     try {
@@ -475,6 +552,10 @@ class MessageRetry with EventSubscriptionManager {
       );
     } finally {
       _isScanning = false;
+      if (_scanAfterRestore) {
+        _scanAfterRestore = false;
+        await retryFailedMessages();
+      }
     }
   }
 
@@ -500,26 +581,29 @@ class MessageRetry with EventSubscriptionManager {
     final intervals = RetryPolicy.messageSendRetryIntervals;
 
     // 筛选需要重试的消息
-    final List<MessageRetryInfo> toRemove = [];
-    final retryList = <MessageRetryInfo>[];
+    final toRemove = <(MessageRetryInfo, int)>[];
+    final retryList = <(MessageRetryInfo, int)>[];
 
     for (final info in _retryQueue.values.toList(growable: false)) {
       if (!isWebWriterReady) return;
+      final sequence = info._dispatchSequence;
       if (!_isCurrentRetry(info)) {
-        toRemove.add(info);
+        toRemove.add((info, sequence));
         continue;
       }
+      if (info.initialDispatch) continue;
       // 检查是否超过最大重试次数
       if (info.retryCount >= _maxRetryAttempts) {
         await _markMessageAsError(info);
-        toRemove.add(info);
+        toRemove.add((info, sequence));
         continue;
       }
 
       // 检查是否超过重试间隔时间
       final intervalMs =
           intervals[info.retryCount.clamp(0, intervals.length - 1)];
-      if ((now - info.lastRetryTime) < intervalMs) {
+      if (!info._readyAfterReconnect &&
+          (now - info.lastRetryTime) < intervalMs) {
         continue;
       }
 
@@ -527,14 +611,14 @@ class MessageRetry with EventSubscriptionManager {
       final repo = getMessageRepo(info.type);
       final msg = await repo.find(info.messageId);
       if (!_isCurrentRetry(info)) {
-        toRemove.add(info);
+        toRemove.add((info, sequence));
         continue;
       }
 
       if (!isWebWriterReady) return;
       if (msg == null) {
         // 消息不存在，从队列移除
-        toRemove.add(info);
+        toRemove.add((info, sequence));
         continue;
       }
 
@@ -542,20 +626,22 @@ class MessageRetry with EventSubscriptionManager {
           msg.status != IMBoyMessageStatus.pendingRetry) {
         // 拒收/放弃和成功/撤回一样，不得被旧队列项自动复活。
         iPrint('✅ [RETRY] 消息已结束自动重试: ${info.messageId}, status=${msg.status}');
-        toRemove.add(info);
+        toRemove.add((info, sequence));
         continue;
       }
 
-      retryList.add(info);
+      retryList.add((info, sequence));
     }
 
     // 清理不需要重试的消息
-    for (final info in toRemove) {
+    for (final (info, sequence) in toRemove) {
+      if (sequence != info._dispatchSequence) continue;
       _removeRetryIfSame(info);
     }
 
     // 重试消息
-    for (final info in retryList) {
+    for (final (info, sequence) in retryList) {
+      if (sequence != info._dispatchSequence) continue;
       await _retryMessage(info);
     }
   }
@@ -614,6 +700,10 @@ class MessageRetry with EventSubscriptionManager {
   /// 确保消息状态检查和更新的原子性
   Future<void> _retryMessage(MessageRetryInfo info) async {
     if (!_isCurrentRetry(info)) return;
+    // 手动重发可能沿用同一队列项，旧查询只能作用于当时的派发序号。
+    final sequence = info._dispatchSequence;
+    bool current() =>
+        _isCurrentRetry(info) && sequence == info._dispatchSequence;
     try {
       final repo = getMessageRepo(info.type);
 
@@ -627,27 +717,27 @@ class MessageRetry with EventSubscriptionManager {
       // 用户永远看到「发送中」而不是「失败」，DB 写入无上限；且随后即出队，
       // retryCount 被丢弃，**永远到不了放弃上限**。
       final msg = await repo.find(info.messageId);
-      if (!_isCurrentRetry(info)) return;
+      if (!current()) return;
       if (msg == null ||
           (msg.status != IMBoyMessageStatus.sending &&
               msg.status != IMBoyMessageStatus.pendingRetry)) {
         iPrint('⚠️ [RETRY] 消息已删除或结束自动重试: ${info.messageId}');
-        _removeRetryIfSame(info);
+        if (current()) _removeRetryIfSame(info);
         return;
       }
-      if (await _attachmentRetryBlocked(msg, () => _isCurrentRetry(info))) {
-        _removeRetryIfSame(info);
+      if (await _attachmentRetryResult(msg, current) != null) {
+        if (current()) _removeRetryIfSame(info);
         return;
       }
       final blocked = await _isPlaintextRetryBlocked(msg);
-      if (!_isCurrentRetry(info)) return;
+      if (!current()) return;
       if (blocked) {
         iPrint('🚫 [RETRY] 未加密消息不得重发，已拦下: ${info.messageId}');
         // 必须落终态再出队：库里的 payload 已经是明文，闸门条件不会自行好转。
         // 只出队不改状态的话，行仍是 sending/pendingRetry，下一轮扫描原样捞回，
         // 每个周期白跑一遍 DB —— 与 error 被扫描表收录是同一类闭环自噬。
         await _markMessageAsError(info);
-        _removeRetryIfSame(info);
+        if (current()) _removeRetryIfSame(info);
         return;
       }
 
@@ -663,7 +753,7 @@ class MessageRetry with EventSubscriptionManager {
         ],
       );
 
-      if (!_isCurrentRetry(info)) return;
+      if (!current()) return;
 
       // 如果没有更新任何行，说明消息状态已被其他操作改变，跳过重试
       if (updatedRows == 0) {
@@ -675,14 +765,14 @@ class MessageRetry with EventSubscriptionManager {
             '⚠️ [RETRY] 消息状态已变更，跳过重试: ${info.messageId}, 当前状态: ${msg.status}',
           );
         }
-        _removeRetryIfSame(info);
+        if (current()) _removeRetryIfSame(info);
         return;
       }
 
       // 记录一次重试尝试（发送提交即记一次，ACK 到达后由外部移除队列）
-      info.retryCount++;
+      if (!info.initialDispatch) info.retryCount++;
       info.lastRetryTime = _nowElapsedMs();
-      iPrint('重试发送消息: ${info.messageId}, 第${info.retryCount}次重试');
+      iPrint('出站发送消息: ${info.messageId}, 第${info.retryCount}次重试');
 
       // 构造消息数据（msg 已在 CAS 之前读到；CAS 只改 status，
       // 而下方 messageData 不含 status，故复用安全、不必重读）
@@ -703,19 +793,16 @@ class MessageRetry with EventSubscriptionManager {
 
       OutboundMessage.attachPersonalQuoteReference(messageData, msg.payloadMap);
 
-      if (!await _claimAttachmentDispatch(msg, () => _isCurrentRetry(info)) ||
-          !_isCurrentRetry(info)) {
-        _removeRetryIfSame(info);
+      if (!await _claimAttachmentDispatch(msg, current) || !current()) {
+        if (current()) _removeRetryIfSame(info);
         return;
       }
       // 【解耦】通过事件总线发送消息重试请求，而不是直接调用 WebSocketService
-      AppEventBus.fire(
-        WebSocketMessageSendRequestEvent(
-          message: json.encode(messageData),
-          messageId: info.messageId,
-          sessionGeneration: info.sessionGeneration,
-          dispatchClaimed: true,
-        ),
+      _dispatch(
+        json.encode(messageData),
+        info.messageId,
+        info.sessionGeneration,
+        info,
       );
 
       // 闭环策略：重试提交后保留在队列中，等待 SERVER_ACK 或状态成功后移除
@@ -736,46 +823,52 @@ class MessageRetry with EventSubscriptionManager {
       }
     } on Object catch (e) {
       iPrint('重试消息错误: ${info.messageId}, $e');
-      if (!_isCurrentRetry(info)) return;
+      if (!current()) return;
       // 异常也计入一次尝试，避免异常场景无穷重试
       info.retryCount++;
       info.lastRetryTime = _nowElapsedMs();
       if (info.retryCount >= _maxRetryAttempts) {
         await _markMessageAsError(info);
-        _removeRetryIfSame(info);
+        if (current()) _removeRetryIfSame(info);
       }
     }
   }
 
   /// 手动重试消息
   /// Manually retry message.
-  Future<bool> retryMessage(String messageId, String type) =>
-      _runAccountRetryTask<bool>(
-        cancelled: false,
+  Future<bool> retryMessage(String messageId, String type) async =>
+      await retryWithResult(messageId, type) == ManualRetryResult.submitted;
+
+  Future<ManualRetryResult> retryWithResult(String messageId, String type) =>
+      _runAccountRetryTask<ManualRetryResult>(
+        cancelled: ManualRetryResult.failed,
         operation: () => _retryCurrentMessage(messageId, type),
       );
 
-  Future<bool> _retryCurrentMessage(String messageId, String type) async {
+  Future<ManualRetryResult> _retryCurrentMessage(
+    String messageId,
+    String type,
+  ) async {
     final session = UserRepoLocal.to;
     final generation = session.sessionGeneration;
     bool sessionValid() =>
         isWebWriterReady &&
         session.isCurrentSession(generation) &&
         !session.isClearingSession;
-    if (!sessionValid()) return false;
+    if (!sessionValid()) return ManualRetryResult.failed;
     try {
       final normalizedType = _normalizeMessageType(type);
       final repo = getMessageRepo(normalizedType);
       final msg = await repo.find(messageId);
-      if (!sessionValid()) return false;
+      if (!sessionValid()) return ManualRetryResult.failed;
       if (msg == null) {
         iPrint('⚠️ [MANUAL_RETRY] 消息不存在: $messageId');
-        return false;
+        return ManualRetryResult.failed;
       }
 
       if (normalizedType == 'C2G' &&
           msg.status == IMBoyMessageStatus.outcomeUnknown) {
-        return false;
+        return ManualRetryResult.unconfirmed;
       }
 
       // 【关键修复】检查消息是否已经成功
@@ -787,22 +880,23 @@ class MessageRetry with EventSubscriptionManager {
         );
         // 从重试队列中移除（如果存在）
         if (isWebWriterReady) _retryQueue.remove(messageId);
-        return false; // 返回 false 表示无需重试
+        return ManualRetryResult.confirmed;
       }
 
       // E2EE-062：手动重试同样不能绕过明文闸门。
       // 聊天页的重试按钮直接读取本地 payload，不会经过 ChatNetworkService
       // 的 encryptPayload；群级 E2EE 开启且本地行没有 e2ee 元数据时，
       // 必须拒发，否则用户点击“重试”即可把明文重新送出。
-      if (await _attachmentRetryBlocked(msg, sessionValid)) {
+      final decision = await _attachmentRetryResult(msg, sessionValid);
+      if (decision != null) {
         if (isWebWriterReady) _retryQueue.remove(messageId);
-        return false;
+        return decision;
       }
       final blocked = await _isPlaintextRetryBlocked(msg);
-      if (!sessionValid()) return false;
+      if (!sessionValid()) return ManualRetryResult.failed;
       if (blocked) {
         iPrint('🚫 [MANUAL_RETRY] 未加密消息不得重发，已拦下: $messageId');
-        return false;
+        return ManualRetryResult.failed;
       }
 
       // 损坏消息守卫：非 S2C 消息 msg_type 必须非空（WS API v2.0 规范，
@@ -813,13 +907,13 @@ class MessageRetry with EventSubscriptionManager {
       if (normalizedType != 'S2C' &&
           (msg.msgType == null || msg.msgType!.isEmpty)) {
         iPrint('⚠️ [MANUAL_RETRY] 消息 msg_type 为空，已损坏无法重试: $messageId');
-        return false;
+        return ManualRetryResult.failed;
       }
 
       // 更新状态为发送中
       if (normalizedType == 'C2G') {
         if (msg.isAuthor != 1 || msg.fromId.toString() != session.currentUid) {
-          return false;
+          return ManualRetryResult.failed;
         }
         final changed = await repo.updateWithConditions(
           {'id': messageId, 'status': IMBoyMessageStatus.sending},
@@ -837,14 +931,14 @@ class MessageRetry with EventSubscriptionManager {
             msg.status,
           ],
         );
-        if (changed != 1) return false;
+        if (changed != 1) return ManualRetryResult.failed;
       } else {
         await repo.update({
           'id': messageId,
           'status': IMBoyMessageStatus.sending,
         });
       }
-      if (!sessionValid()) return false;
+      if (!sessionValid()) return ManualRetryResult.failed;
 
       // 构造消息数据
       // WebSocket API v2.0: msg_type、action、e2ee 字段提升到顶层
@@ -867,20 +961,15 @@ class MessageRetry with EventSubscriptionManager {
       if (!await _claimAttachmentDispatch(msg, sessionValid) ||
           !sessionValid()) {
         if (isWebWriterReady) _retryQueue.remove(messageId);
-        return false;
+        return ManualRetryResult.failed;
       }
       // 【解耦】通过事件总线发送消息重试请求，而不是直接调用 WebSocketService
-      AppEventBus.fire(
-        WebSocketMessageSendRequestEvent(
-          message: json.encode(messageData),
-          messageId: messageId,
-          sessionGeneration: generation,
-          dispatchClaimed: true,
-        ),
+      dispatchClaimedMessage(
+        json.encode(messageData),
+        messageId,
+        normalizedType,
+        generation,
       );
-
-      // 手动重试也纳入闭环：等待 ACK/状态成功后移除
-      addToRetryQueue(messageId, normalizedType);
       final retryInfo = _retryQueue[messageId];
       if (retryInfo != null) {
         retryInfo.retryCount++;
@@ -901,10 +990,10 @@ class MessageRetry with EventSubscriptionManager {
         iPrint('⚠️ [MANUAL_RETRY] UI 刷新失败（重试已提交）: $messageId, $e');
       }
 
-      return true;
+      return ManualRetryResult.submitted;
     } on Object catch (e) {
       iPrint('手动重试消息错误: $messageId, $e');
-      return false;
+      return ManualRetryResult.failed;
     }
   }
 
@@ -953,23 +1042,29 @@ class MessageRetry with EventSubscriptionManager {
   }
 
   Future<void> _markMessageAsError(MessageRetryInfo info) async {
+    final sequence = info._dispatchSequence;
     if (_normalizeMessageType(info.type) == 'C2G') {
       await C2gSendGate.run(
         info.ownerUid,
         info.messageId,
-        () => _markMessageAsErrorLocked(info),
+        () => _markMessageAsErrorLocked(info, sequence),
       );
       return;
     }
-    await _markMessageAsErrorLocked(info);
+    await _markMessageAsErrorLocked(info, sequence);
   }
 
-  Future<void> _markMessageAsErrorLocked(MessageRetryInfo info) async {
-    if (!_isCurrentRetry(info)) return;
+  Future<void> _markMessageAsErrorLocked(
+    MessageRetryInfo info,
+    int sequence,
+  ) async {
+    bool current() =>
+        sequence == info._dispatchSequence && _isCurrentRetry(info);
+    if (!current()) return;
     try {
       final repo = getMessageRepo(info.type);
       final msg = await repo.find(info.messageId);
-      if (!_isCurrentRetry(info) || msg == null) return;
+      if (!current() || msg == null) return;
 
       if (msg.status == IMBoyMessageStatus.sent ||
           msg.status == IMBoyMessageStatus.delivered ||
@@ -991,18 +1086,24 @@ class MessageRetry with EventSubscriptionManager {
             IMBoyMessageStatus.pendingRetry,
           ],
         );
-        if (changed != 1 || !_isCurrentRetry(info)) return;
+        if (changed != 1 || !current()) return;
       } else {
-        await repo.update({
-          'id': info.messageId,
-          'status': IMBoyMessageStatus.error,
-        });
+        final changed = await repo.updateWithConditions(
+          {'id': info.messageId, 'status': IMBoyMessageStatus.error},
+          where: 'id = ? AND status IN (?, ?)',
+          whereArgs: [
+            info.messageId,
+            IMBoyMessageStatus.sending,
+            IMBoyMessageStatus.pendingRetry,
+          ],
+        );
+        if (changed != 1 || !current()) return;
       }
 
       final updated = await repo.find(info.messageId);
-      if (updated != null && _isCurrentRetry(info)) {
+      if (updated != null && current()) {
         final updatedMessage = await updated.toTypeMessage();
-        if (_isCurrentRetry(info)) {
+        if (current()) {
           AppEventBus.fireData([updatedMessage], 'List<Message>');
         }
       }
@@ -1014,8 +1115,16 @@ class MessageRetry with EventSubscriptionManager {
 
   // ---- 仅用于测试/调试 ----
 
-  Future<bool> debugAttachmentRetryBlocked(MessageModel message, MsgApi api) =>
-      _attachmentRetryBlocked(message, () => true, api: api);
+  Future<bool> debugAttachmentRetryBlocked(
+    MessageModel message,
+    MsgApi api,
+  ) async => await debugAttachmentRetryResult(message, api) != null;
+
+  @visibleForTesting
+  Future<ManualRetryResult?> debugAttachmentRetryResult(
+    MessageModel message,
+    MsgApi api,
+  ) => _attachmentRetryResult(message, () => true, api: api);
 
   /// 测试专用：驱动一次启动时的失败消息扫描。
   ///

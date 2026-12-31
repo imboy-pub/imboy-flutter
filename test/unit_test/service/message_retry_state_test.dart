@@ -373,10 +373,24 @@ void main() {
       expect(ws.shouldEnqueueOffline(id), isFalse);
     });
 
+    test('手动重试区分缺失、已提交和已确认', () async {
+      const id = 'sm00000000000000t775';
+      expect(await retry.retryWithResult(id, 'C2C'), ManualRetryResult.failed);
+      await _insertMsg(id, status: IMBoyMessageStatus.error);
+      expect(
+        await retry.retryWithResult(id, 'C2C'),
+        ManualRetryResult.submitted,
+      );
+    });
+
     test('手动重试幂等：已 sent 的消息拒绝重试', () async {
       const id = 'sm00000000000000t007';
       await _insertMsg(id, status: IMBoyMessageStatus.sent);
 
+      expect(
+        await retry.retryWithResult(id, 'C2C'),
+        ManualRetryResult.confirmed,
+      );
       final ok = await retry.retryMessage(id, 'C2C');
       expect(ok, isFalse);
       expect(sendRequests.where((e) => e.messageId == id), isEmpty);
@@ -433,17 +447,8 @@ void main() {
       expect(retry.getRetryInfo(id), isNull);
     });
   });
-  test('附件未知提交不重投，服务端正证才调和', () async {
+  Future<MessageModel> dispatchedFile(String id) async {
     final db = (await SqliteService.to.db)!;
-    await db.execute(
-      'CREATE TABLE IF NOT EXISTS attachment_upload_task ('
-      'id TEXT PRIMARY KEY, user_id TEXT, anchor_msg_id TEXT, business_intent TEXT,'
-      'scope TEXT, scope_ref TEXT, file_name TEXT, mime TEXT, plain_size INTEGER,'
-      'plain_sha256 TEXT, object_key TEXT, stage TEXT, cipher TEXT, binding_hash TEXT,'
-      'key_ref TEXT, ciphertext_sha256 TEXT, last_error TEXT, created_at INTEGER,'
-      'updated_at INTEGER, upload_path TEXT)',
-    );
-    const id = 'sm00000000000000t099';
     await _insertMsg(id, status: IMBoyMessageStatus.sending);
     await db.update(
       'msg_c2c',
@@ -452,7 +457,7 @@ void main() {
       whereArgs: [id],
     );
     await db.insert('attachment_upload_task', {
-      'id': 'upload-retry-guard',
+      'id': 'upload-retry-guard-$id',
       'user_id': UserRepoLocal.to.currentUid,
       'anchor_msg_id': id,
       'business_intent': jsonEncode({
@@ -469,15 +474,63 @@ void main() {
       'created_at': 1,
       'updated_at': 1,
     });
-    final msg = (await MessageRepo(tableName: MessageRepo.c2cTable).find(id))!;
+    return (await MessageRepo(tableName: MessageRepo.c2cTable).find(id))!;
+  }
+
+  for (final status in [
+    IMBoyMessageStatus.sent,
+    IMBoyMessageStatus.delivered,
+    IMBoyMessageStatus.seen,
+    IMBoyMessageStatus.peerRevoked,
+    IMBoyMessageStatus.myRevoked,
+  ]) {
+    test('附件查询结果未知不能覆盖并发写入的状态 $status', () async {
+      final attachmentId = 'sm00000000000000t1$status';
+      final stale = await dispatchedFile(attachmentId);
+      final db = (await SqliteService.to.db)!;
+      await db.update(
+        'msg_c2c',
+        {'status': status},
+        where: 'id = ?',
+        whereArgs: [attachmentId],
+      );
+      final unknown = _CommitResult(false);
+      expect(
+        await retry.debugAttachmentRetryResult(stale, unknown),
+        status == IMBoyMessageStatus.peerRevoked ||
+                status == IMBoyMessageStatus.myRevoked
+            ? ManualRetryResult.failed
+            : ManualRetryResult.confirmed,
+      );
+      expect(unknown.queries, 1);
+      expect(await _statusOf(attachmentId), status);
+      final task = (await db.query(
+        'attachment_upload_task',
+        where: 'anchor_msg_id = ?',
+        whereArgs: [attachmentId],
+      )).single;
+      expect(
+        jsonDecode(task['business_intent'] as String)['state'],
+        'dispatch_intent',
+      );
+    });
+  }
+
+  test('附件未知提交不重投，服务端正证才调和', () async {
+    const id = 'sm00000000000000t099';
+    final db = (await SqliteService.to.db)!;
+    final msg = await dispatchedFile(id);
     final unknown = _CommitResult(false);
-    expect(await retry.debugAttachmentRetryBlocked(msg, unknown), isTrue);
+    expect(
+      await retry.debugAttachmentRetryResult(msg, unknown),
+      ManualRetryResult.unconfirmed,
+    );
     expect(unknown.queries, 1);
     expect(await _statusOf(id), IMBoyMessageStatus.error);
     final row = (await db.query(
       'attachment_upload_task',
       where: 'id = ?',
-      whereArgs: ['upload-retry-guard'],
+      whereArgs: ['upload-retry-guard-$id'],
     )).single;
     expect(
       jsonDecode(row['business_intent'] as String)['state'],
@@ -485,8 +538,8 @@ void main() {
     );
     expect(sendRequests.where((e) => e.messageId == id), isEmpty);
     expect(
-      await retry.debugAttachmentRetryBlocked(msg, _CommitResult(true)),
-      isTrue,
+      await retry.debugAttachmentRetryResult(msg, _CommitResult(true)),
+      ManualRetryResult.confirmed,
     );
     expect(await _statusOf(id), IMBoyMessageStatus.sent);
     expect(sendRequests.where((e) => e.messageId == id), isEmpty);

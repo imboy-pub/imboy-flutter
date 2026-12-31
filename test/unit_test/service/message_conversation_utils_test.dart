@@ -2,6 +2,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:imboy/service/message_conversation_utils.dart';
 
 void main() {
+  test('only a directed personal replay can restore a read', () {
+    final row = <String, dynamic>{
+      'from': 101,
+      'to': 202,
+      'type': 'C2C',
+      'c2c_read': true,
+    };
+    expect(isReadPersonalReplay(row, '202'), isTrue);
+    expect(isReadPersonalReplay(row, '101'), isFalse);
+    for (final change in <Map<String, dynamic>>[
+      {'type': 'C2G'},
+      {'to': 303},
+      {'from': 202},
+      {'c2c_read': 'true'},
+      {
+        'c2c_read': null,
+        'payload': {'c2c_read': true},
+      },
+    ]) {
+      expect(isReadPersonalReplay({...row, ...change}, '202'), isFalse);
+    }
+  });
+
   group('resolveConversationPeerId', () {
     test('C2C incoming uses sender as peer', () {
       final peerId = resolveConversationPeerId(

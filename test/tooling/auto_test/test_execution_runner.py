@@ -136,9 +136,9 @@ class RunnerTest(unittest.TestCase):
         attempt = runner._record_attempt(self.root, planned, spec, receipt, lines)
         return runner._finish(planned, spec, [attempt])
 
-    def backend_result(self, data=None, code=0, generated_at=1, runtime='community'):
+    def backend_result(self, data=None, code=0, generated_at=1, runtime='standard'):
         spec = instance(suite='backend-contract', product='full-selected', required_features=['e2ee'],
-                        product_contract={'manifest_profile': 'full-selected', 'backend_runtime_profile': 'community'})
+                        product_contract={'manifest_profile': 'full-selected', 'backend_runtime_profile': 'standard'})
         static = {'manifest_profile': 'full-selected', 'manifest_schema_version': 1,
                   'manifest_hash': 'sha256:' + 'a' * 64, 'compiled_features': ['core', 'e2ee'],
                   'artifacts': {name: 'b' * 64 for name in adapters.PRODUCT_ARTIFACTS},
@@ -383,6 +383,8 @@ class RunnerTest(unittest.TestCase):
         stack.enter_context(patch.object(adapters, 'build_invocation', side_effect=lambda root, i, env, out:
             {'command': ['flutter', 'test', i['target'], '--machine'], 'env': env}))
         stack.enter_context(patch.object(runner, 'execute_process', side_effect=process))
+        # Synthetic runs use the default batch size unless a test overrides it.
+        stack.enter_context(patch.dict('os.environ', {'IMBOY_EXECUTION_HOST_BATCH_MAX': ''}))
         return stack
 
     def process(self, command, env, output, **kwargs):

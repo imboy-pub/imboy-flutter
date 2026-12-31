@@ -21,6 +21,7 @@ import 'package:imboy/service/events/events.dart';
 import 'package:imboy/service/ack_manager.dart';
 import 'package:imboy/service/message_retry.dart';
 import 'package:imboy/service/olm_session_service.dart';
+import 'package:imboy/service/protocol/delete_everyone_request.dart';
 import 'package:imboy/service/protocol/imboy_frame.dart';
 import 'package:imboy/service/protocol/imboy_pb_codec.dart';
 import 'package:imboy/service/protocol/outbound_message.dart';
@@ -48,6 +49,7 @@ import 'package:imboy/config/init.dart'
     show navigateToSignIn, quitLoginAndNavigateToSignIn;
 
 part 'websocket_flush.dart';
+part 'websocket_lease_lifecycle.dart';
 
 enum SocketStatus { connecting, connected, disconnected }
 
@@ -101,17 +103,12 @@ Uri webHumanSocketUri(String value) {
 }
 
 class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
-  // 单例模式
   static WebSocketService? _instance;
   static WebSocketService get to => _instance ??= WebSocketService._internal();
   WebSocketService._internal();
 
-  /// M08A：下行 DEVICE_ACK 确认/拒绝帧的拦截汇。
-  ///
-  /// 由活路径接线（MessageOfflineService 的设备游标运行时）注册；null =
-  /// 休眠（契约缺失或账号切换间隙）——device_ack_confirm/rejected/error
-  /// 帧仅记录丢弃，绝不进入通用 ACK/SERVER_ACK 追踪或事件总线（见
-  /// _dispatchBusinessMessage 的先行拦截分支）。
+  /// M08A：MessageOfflineService 注册设备游标回执。在通用 ACK 和事件总线前
+  /// 分发，休眠或账号切换时无处理器则丢弃。
   void Function(Map<String, dynamic> message)? onDeviceAckFrame;
 
   /// Null-safe peek（不触发构造）：M08A 拆除/注册路径专用。直接用 `to`
@@ -119,11 +116,9 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
   /// PersistentMessageQueue 周期 Timer（测试不变量报 pending timer）。
   static WebSocketService? get instanceOrNull => _instance;
 
-  // 状态管理
   SocketStatus _status = SocketStatus.disconnected;
   SocketStatus get status => _status;
 
-  // 状态变化回调
   final List<void Function(SocketStatus)> _statusCallbacks = [];
 
   final PersistentMessageQueue _messageQueue = PersistentMessageQueue.to;
@@ -157,33 +152,14 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
   // 在新连接建立后继续改写状态、channel 或连接完成器。
   int _connectionGeneration = 0;
 
-  // ---- GAP-3（M08）：journal C2C lease preflight 的连接级新鲜度 ----
-  // preflight 只对"当前连接代次"有效：任何连接丢失（_onClose/_onError/
-  // closeSocket）或代次更替都会使缓存失效，重连成功后的下一次 journal-
-  // direct 发送前必须重跑 prepareJournalC2cLease（fresh preflight 门控）。
-  // 服务端心跳续租合同（backend M07 十腿验证）：heartbeat_reply = 续租
-  // 重签发，客户端心跳帧无需新增 lease 字段；本缓存只是防止同一连接上
-  // 的重复 preflight 控制帧。
-  int _leasePreparedGeneration = -1;
-  final Set<String> _leasePreparedPeers = <String>{};
+  late final _leases = _SocketLeaseLifecycle(this);
 
-  bool _journalC2cLeaseFresh(String peer) =>
-      _status == SocketStatus.connected &&
-      _leasePreparedGeneration == _connectionGeneration &&
-      _leasePreparedPeers.contains(peer);
-
-  void _invalidateJournalC2cLease() {
-    _leasePreparedGeneration = -1;
-    _leasePreparedPeers.clear();
-  }
-
-  /// 【测试】当前连接的 lease preflight 缓存是否仍然新鲜（仅测试使用）
   @visibleForTesting
-  bool get journalC2cLeaseFreshForTest =>
-      _leasePreparedGeneration == _connectionGeneration &&
-      _leasePreparedPeers.isNotEmpty;
+  set handshakeDeadlineForTest(int seconds) => _leases.deadline = seconds;
 
-  /// 【测试】注入连接代次（模拟重连后的代次更替，仅测试使用）
+  @visibleForTesting
+  bool get journalC2cLeaseFreshForTest => _leases.hasPreparedPeers;
+
   @visibleForTesting
   void bumpConnectionGenerationForTest() => _connectionGeneration++;
 
@@ -265,7 +241,6 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
   void handleSendRequestForTest(WebSocketMessageSendRequestEvent event) =>
       _handleMessageSendRequest(event);
 
-  /// 【测试】暴露 v2 业务帧编码
   @visibleForTesting
   Uint8List encodeV2BusinessFrameForTest(String message) =>
       _encodeV2BusinessFrame(OutboundMessage.parse(message));
@@ -342,6 +317,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
       event.message,
       event.messageId,
       dispatchClaimed: event.dispatchClaimed,
+      onDisconnectedBeforeWrite: event.onDisconnectedBeforeWrite,
     );
   }
 
@@ -554,8 +530,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
 
       final token = await _getValidToken();
       if (token.isEmpty) {
-        iPrint('> ws: 无效的访问令牌，取消连接');
-        return;
+        throw StateError('WebSocket access refresh unavailable');
       }
 
       // 根据 platform 选择连接方式
@@ -637,6 +612,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
         );
       }
 
+      _leases.deadline = tokenRefreshDeadline(token);
       _updateStatus(SocketStatus.connected);
       unawaited(RuntimeFeatureRecovery.refreshNow());
       _backoff.reset();
@@ -743,6 +719,9 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
       return;
     }
 
+    // 发送触发的额外握手失败时，保留仍在等待的重连期限。
+    // 原定时器若已在握手期间触发，isActive 为 false，仍需安排下一次。
+    if (_reconnectTimer?.isActive ?? false) return;
     _scheduleReconnection();
   }
 
@@ -777,14 +756,14 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
         : message.wire;
   }
 
-  /// 将待发送的字符串消息编码为 v2 frame bytes（仅在 framing=v2 时使用）
-  ///
-  /// 对于业务消息（JSON 字符串），从 payload 中提取 type 字段决定 FrameType：
-  ///   C2C → msgC2C, C2G → msgC2G, C2S → msgC2S, 其它 → msgC2S
-  /// 对于 CLIENT_ACK 纯文本 ACK，使用 msgC2S。
+  /// S2C 删除请求上行使用 MSG_C2S 外帧，内部 JSON 保留 S2C。
   Uint8List _encodeV2BusinessFrame(OutboundMessage message) {
     final payload = Uint8List.fromList(utf8.encode(message.wire));
-    final type = _msgTypeMap[message.type] ?? FrameType.msgC2S;
+    final type =
+        message.type == 'S2C' &&
+            DeleteEveryoneRequest.isDeleteAction(message.data?['action'])
+        ? FrameType.msgC2S
+        : _msgTypeMap[message.type] ?? FrameType.msgC2S;
     return ImboyFrame.encode(type: type, flags: 0, payload: payload);
   }
 
@@ -1063,6 +1042,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
       final messageType = (msg['type']?.toString() ?? '').toUpperCase();
       var messageId = msg['id']?.toString() ?? '';
       msg['type'] = messageType;
+      if (DeleteEveryoneRequest.handleReceipt(msg)) return;
 
       // M08A（C-04 冻结 §6/§10.5）：DEVICE_ACK 下行确认/拒绝帧先行拦截。
       // 它们是上行 device_ack 的异步回执（correlation=last_event_id，无
@@ -1366,7 +1346,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     if (!ownsSubscription()) return;
     // GAP-3：传输层错误同样使 lease preflight 缓存失效（fresh preflight
     // 门控对 _onClose 与 _onError 一视同仁）。
-    _invalidateJournalC2cLease();
+    _leases.invalidate();
     _cancelStream();
     _scheduleReconnection();
   }
@@ -1401,7 +1381,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
 
     _updateStatus(SocketStatus.disconnected);
     if (ownsSubscription != null && !ownsSubscription()) return;
-    _invalidateJournalC2cLease();
+    _leases.invalidate();
 
     switch (classifyCloseDisposition(closeCode)) {
       case WebSocketCloseDisposition.relogin:
@@ -1484,7 +1464,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     _connectionGeneration++;
     _connecting = false;
     // GAP-3：主动关闭同样作废 lease preflight 缓存（租约绑定旧连接会话）。
-    _invalidateJournalC2cLease();
+    _leases.invalidate();
     final pending = _connectCompleter;
     _connectCompleter = null;
     if (pending != null && !pending.isCompleted) pending.complete();
@@ -1574,22 +1554,31 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     });
   }
 
-  /// 发送消息核心方法（优化版：简化确认机制）
+  /// singleAttemptCurrent 限定一次性请求的有效期。照常检查发件箱，失败不入队。
   Future<bool> sendMessage(
     String message,
     String? messageId, {
     bool dispatchClaimed = false,
+    bool Function()? singleAttemptCurrent,
+    void Function()? onDisconnectedBeforeWrite,
   }) async {
     if (!_preMessageCheck(message)) return false;
     final actor = UserRepoLocal.to;
     final ownerUid = actor.currentUid;
     final generation = actor.sessionGeneration;
     bool current() =>
+        (singleAttemptCurrent?.call() ?? true) &&
         isWebWriterReady &&
         ownerUid.isNotEmpty &&
         actor.currentUid == ownerUid &&
         actor.isCurrentSession(generation) &&
         !actor.isClearingSession;
+    if (singleAttemptCurrent != null && !current()) return false;
+    final renewal = _leases.renewIfExpired();
+    if (renewal != null) {
+      await renewal;
+      if (!current()) return false;
+    }
     final outbound = OutboundMessage.parse(message);
     final wireId = outbound.id;
     if (dispatchClaimed && wireId != null && wireId != messageId) {
@@ -1625,11 +1614,37 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     if (_status == SocketStatus.connected) {
       if (!await _acceptOlmSender(outbound) || !current()) return false;
       final selectedChannel = _channel;
-      if (selectedChannel == null) return false;
+      if (selectedChannel == null || _status != SocketStatus.connected) {
+        if (dispatchClaimed && hasGate) onDisconnectedBeforeWrite?.call();
+        return false;
+      }
       final token = _outboxAttemptToken();
       final uploads = AttachmentUploadTaskRepo();
       var began = false;
       var sinkInvoked = false;
+      Future<void> cancelBeforeWrite() async {
+        if (!began || sinkInvoked || !current()) return;
+        final cancelled = await uploads.cancelUnsentOutboxAttempt(
+          gateId!,
+          ownerUid,
+          token,
+          isCurrent: current,
+        );
+        if (!cancelled || !current() || onDisconnectedBeforeWrite == null) {
+          return;
+        }
+        if (_status == SocketStatus.connected &&
+            identical(_channel, selectedChannel)) {
+          return;
+        }
+        onDisconnectedBeforeWrite();
+        if (_status == SocketStatus.connected && _channel != null) {
+          AppEventBus.fire(
+            const RetryMessagesRequestedEvent(source: 'WebSocketConnected'),
+          );
+        }
+      }
+
       try {
         if (hasGate) {
           began = await uploads.beginOutboxSend(
@@ -1651,14 +1666,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
             '> ws: 消息丢弃（发送前置失效 current=${current()} '
             'status=$_status channelMatch=${identical(_channel, selectedChannel)}）: $gateId',
           );
-          if (began && current()) {
-            await uploads.cancelUnsentOutboxAttempt(
-              gateId!,
-              ownerUid,
-              token,
-              isCurrent: current,
-            );
-          }
+          await cancelBeforeWrite();
           return false;
         }
         final result = await _guardedSend(
@@ -1679,14 +1687,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
           },
         );
         if (result != _C2gSendResult.sent) {
-          if (began && current()) {
-            await uploads.cancelUnsentOutboxAttempt(
-              gateId!,
-              ownerUid,
-              token,
-              isCurrent: current,
-            );
-          }
+          await cancelBeforeWrite();
           return false;
         }
         _logMessageSent(outbound, messageId);
@@ -1703,19 +1704,21 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
           );
         }
         iPrint('> ws: 消息发送失败: ${e.runtimeType}');
-        if (!outbound.isC2cReadReceipt) {
+        if (singleAttemptCurrent == null && !outbound.isC2cReadReceipt) {
           await _handleSendFailure(message, messageId, ownerUid, generation);
         }
         return false;
       }
     }
 
+    if (singleAttemptCurrent != null) return false;
     // 连接断开：仅未被重试状态机跟踪的消息入离线队列（B×D 去重，
     // 否则重连时离线队列重放 + MessageRetry 重投 = 同一消息双发）
     if (!outbound.isC2cReadReceipt && shouldEnqueueOffline(messageId)) {
       iPrint('> ws: 连接断开，消息入队');
       _enqueueMessage(message, ownerUid, generation);
     } else {
+      if (dispatchClaimed && hasGate) onDisconnectedBeforeWrite?.call();
       iPrint('> ws: 连接断开，消息由重试状态机跟踪，跳过离线队列: $messageId');
     }
 
@@ -1737,44 +1740,9 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
     }
   }
 
-  /// Pre-authorize this native C2C peer while PostgreSQL is healthy.
-  ///
-  /// The lease is bound to the authenticated WebSocket session and peer. It is
-  /// deliberately a direct control frame: it is not a user message, does not
-  /// enter the retry/outbox queue, and its SERVER_ACK only confirms preparation.
-  ///
-  /// GAP-3（M08）：成功 preflight 按连接代次记忆（[_journalC2cLeaseFresh]）。
-  /// 同一连接上的重复调用直接复用（不发重复控制帧）；任何重连/断连都会使
-  /// 记忆失效，下一次调用重发 fresh preflight。服务端侧心跳即续租
-  /// （heartbeat_reply 重签发，backend M07 十腿验证），客户端心跳帧不变。
-  Future<bool> prepareJournalC2cLease(String peerId) async {
-    final peer = peerId.trim();
-    if (kIsWeb || peer.isEmpty || !isWebWriterReady) return false;
-    if (_journalC2cLeaseFresh(peer)) return true;
-    if (_status != SocketStatus.connected) {
-      final pendingConnect = _connectCompleter;
-      if (_connecting && pendingConnect != null) {
-        await pendingConnect.future;
-      } else {
-        await openSocket(from: 'journal_c2c_lease');
-      }
-    }
-    if (_status != SocketStatus.connected) return false;
-    final request = jsonEncode({
-      'id': Xid().toString(),
-      'type': 'C2C',
-      'action': 'journal_c2c_lease',
-      'to': peer,
-      'payload': {'peer_id': peer},
-      'created_at': DateTimeHelper.millisecond(),
-    });
-    final sent = sendDirect(request);
-    if (sent) {
-      _leasePreparedGeneration = _connectionGeneration;
-      _leasePreparedPeers.add(peer);
-    }
-    return sent;
-  }
+  /// Native C2C preflight is a control frame, never queued as a chat message.
+  Future<bool> prepareJournalC2cLease(String peerId) =>
+      _leases.prepare(peerId.trim());
 
   /// 同步发送消息（用于 ACK 等需要立即发送的场景）
   /// 业务消息必须经过异步发送门，避免绕过持久拒绝状态。
@@ -1952,6 +1920,7 @@ class WebSocketService with WidgetsBindingObserver, EventSubscriptionManager {
   }
 
   void _cancelStream() {
+    _leases.invalidate();
     if (_wsSub != null) unawaited(_wsSub!.cancel());
     _wsSub = null;
     _channel?.sink.close();

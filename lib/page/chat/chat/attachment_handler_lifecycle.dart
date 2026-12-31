@@ -219,10 +219,16 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
       }
       if (tasks.isNotEmpty) {
         final uploader = _uploader(requireSendPermission: true);
+        // Publish the persisted echo before the first write can advance its
+        // state. Background recovery and existing reservations keep their timer.
+        var scheduled = false;
         await uploader.recoverBusinessOutbox(
           uid,
           anchorMsgId: message.id,
           explicitChat: true,
+          notifyRetry: (id, chatType) {
+            scheduled = id == message.id && chatType.toUpperCase() == type;
+          },
         );
         final refreshed = await uploader.repo.findByAnchor(message.id, uid);
         final ready =
@@ -233,7 +239,18 @@ extension _ChatAttachmentLifecycle on ChatAttachmentHandler {
                   (jsonDecode(r.businessIntent!) as Map)['state'] ==
                   'outbox_ready',
             );
-        return ready && await _presentPersisted(message, uid, generation);
+        if (!ready || !scheduled || actor.currentUid != uid) return false;
+        try {
+          return await _presentPersisted(message, uid, generation);
+        } finally {
+          if (actor.currentUid == uid && actor.isCurrentSession(generation)) {
+            requireCurrent?.call();
+            await MessageRetry.instance.dispatchQueuedAttachment(
+              message.id,
+              type,
+            );
+          }
+        }
       }
     }
     if (currentUserOverride != null || (type != 'C2C' && type != 'C2G')) {

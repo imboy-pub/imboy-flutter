@@ -250,6 +250,7 @@ class ChatNetworkService {
     return db.transaction((txn) async {
       final tasks = await txn.query(
         AttachmentUploadTaskRepo.tableName,
+        columns: const ['stage'],
         where: 'anchor_msg_id = ? AND user_id = ?',
         whereArgs: [messageId, uid],
       );
@@ -292,22 +293,33 @@ class ChatNetworkService {
       if (!current() || latest == null) {
         throw StateError('attachment presentation owner changed');
       }
-      if (row.lastTime < latest.createdAt || row.lastMsgId == latest.id) {
-        await repo.updateById(row.id, {
-          ConversationRepo.lastMsgId: latest.id,
-          ConversationRepo.lastMsgStatus: latest.status,
-          ConversationRepo.lastTime: row.lastTime > latest.createdAt
-              ? row.lastTime
-              : latest.createdAt,
-          ConversationRepo.msgType: MessageModel.conversationMsgTypeFromModel(
-            latest,
-          ),
-          ConversationRepo.subtitle: MessageModel.conversationSubtitleFromModel(
-            latest,
-          ),
-          ConversationRepo.isShow: 1,
-        }, txn: txn);
+      if (row.lastTime >= latest.createdAt && row.lastMsgId != latest.id) {
+        return row;
       }
+      final summary = {
+        ConversationRepo.lastMsgId: latest.id,
+        ConversationRepo.lastMsgStatus: latest.status,
+        ConversationRepo.lastTime: row.lastTime > latest.createdAt
+            ? row.lastTime
+            : latest.createdAt,
+        ConversationRepo.msgType: MessageModel.conversationMsgTypeFromModel(
+          latest,
+        ),
+        ConversationRepo.subtitle: MessageModel.conversationSubtitleFromModel(
+          latest,
+        ),
+        ConversationRepo.isShow: 1,
+      };
+      // Compare stored values, including NULLs that the model normalizes.
+      final changed = await txn.update(
+        ConversationRepo.tableName,
+        summary,
+        where:
+            'id = ? AND (${summary.keys.map((key) => "$key IS NOT ?").join(" OR ")})',
+        whereArgs: [row.id, ...summary.values],
+      );
+      if (!current()) throw StateError('attachment presentation owner changed');
+      if (changed == 0) return row;
       final updated = await repo.findByPeerId(message.type!, peerId, txn: txn);
       if (!current()) throw StateError('attachment presentation owner changed');
       return updated;
@@ -963,20 +975,13 @@ class ChatNetworkService {
     AppManifestService.applyC2gJournalAction(msg);
     final encoded = json.encode(msg);
     if (!current()) return false;
-    AppEventBus.fire(
-      WebSocketMessageSendRequestEvent(
-        message: encoded,
-        messageId: msg['id']?.toString(),
-        sessionGeneration: generation,
-        dispatchClaimed: true,
-      ),
+    MessageRetry.instance.dispatchClaimedMessage(
+      encoded,
+      msgId,
+      msg['type']?.toString() ?? 'C2C',
+      generation,
     );
-
     if (!current()) return false;
-    if (msgId != null && msgId.isNotEmpty) {
-      final String type = msg['type']?.toString() ?? 'C2C';
-      MessageRetry.instance.addToRetryQueue(msgId, type);
-    }
 
     iPrint('ChatNetworkService.sendMessage已提交: ${msg['id']}');
     return true;
@@ -1011,17 +1016,12 @@ class ChatNetworkService {
       }
       final encoded = json.encode(msg);
       if (!current()) return false;
-      AppEventBus.fire(
-        WebSocketMessageSendRequestEvent(
-          message: encoded,
-          messageId: messageId,
-          sessionGeneration: generation,
-          dispatchClaimed: true,
-        ),
+      MessageRetry.instance.dispatchClaimedMessage(
+        encoded,
+        messageId,
+        msg['type']?.toString() ?? 'C2C',
+        generation,
       );
-
-      final String type = msg['type']?.toString() ?? 'C2C';
-      MessageRetry.instance.addToRetryQueue(messageId, type);
 
       iPrint('✅ [sendWithRetry] 消息已提交到重试队列: msgId=$messageId');
       return true;

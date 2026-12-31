@@ -279,6 +279,8 @@ fileWithNameSize(name,size): "$name（$size）"
 voiceDurationSeconds(seconds): "$seconds秒"
 bundleInvalidOrEmpty: 無効または空のチャット履歴
 bundleForwardedBy(name): "$name が転送"
+retrySubmitted: 再送信をリクエストしました。確認を待っています。
+retryAwaitingConfirmation: 送信結果を確認できていません。再送信しないでください。
 chatStatusOutcomeUnknown: 今回の送信は拒否されました。送信結果は未確認です
 
 # ---- DSN-06 gap fill (machine-candidate 2026-11-16) ----

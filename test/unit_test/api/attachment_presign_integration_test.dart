@@ -4,7 +4,8 @@
 ///   presign → PUT 直传 → confirm 落库 → view_url 签发 → 读回校验 → 反向 403
 ///
 /// 仅连接显式授权的本地合成后端与存储；凭证从环境变量读取。
-/// 设置 IMBOY_TEST_TOKEN、IMBOY_API_BASE 和 TEST_ALLOW_API_WRITES=true 后运行：
+/// 开启 TEST_ALLOW_API_WRITES 并指定本地 API_BASE_URL。可提供 IMBOY_TEST_TOKEN，
+/// 或在 IMBOY_TEST_ISOLATED=true 的隔离栈使用合成测试账号登录。
 ///   flutter test test/unit_test/api/attachment_presign_integration_test.dart
 /// 本目录的 flutter_test_config 恢复真实网络；缺凭证或写授权时跳过。
 /// 对象由隔离存储的运行器在退出时回收，不可连接已有业务库或存储。
@@ -14,6 +15,7 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
@@ -21,10 +23,15 @@ import 'api_test_client.dart';
 
 final String _token = Platform.environment['IMBOY_TEST_TOKEN'] ?? '';
 final String _apiBase =
-    Platform.environment['IMBOY_API_BASE'] ?? 'http://127.0.0.1:9800';
+    Platform.environment['IMBOY_API_BASE'] ?? ApiTestConfig.apiBaseUrl;
 
 void main() {
-  final enabled = _token.isNotEmpty && ApiTestConfig.allowBusinessWrites;
+  final canLogin =
+      Platform.environment['IMBOY_TEST_ISOLATED'] == 'true' &&
+      ApiTestConfig.testPhone.isNotEmpty &&
+      ApiTestConfig.testPassword.isNotEmpty;
+  final enabled =
+      ApiTestConfig.allowBusinessWrites && (_token.isNotEmpty || canLogin);
 
   test('附件集成测试拒绝外部地址和带用户信息的地址', () {
     for (final url in [
@@ -51,7 +58,7 @@ void main() {
     late ApiTestClient client;
     late Dio storage;
 
-    setUp(() {
+    setUp(() async {
       ensureLocalAttachmentTarget(_apiBase);
       if (ApiTestConfig.isNetworkMocked) {
         throw StateError('附件集成测试的真实网络未启用');
@@ -63,6 +70,13 @@ void main() {
         ),
       );
       client = ApiTestClient(baseUrl: _apiBase, accessToken: _token);
+      if (_token.isEmpty) {
+        final login = await client.login(
+          account: ApiTestConfig.testPhone,
+          password: ApiTestConfig.testPassword,
+        );
+        ApiAssert.success(login, context: '附件测试登录');
+      }
     });
 
     tearDown(() {
@@ -71,12 +85,19 @@ void main() {
     });
 
     test('presign → PUT → confirm → view_url → 读回一致 → 反向 403', () async {
+      final bytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8'
+        'BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      );
+      final digest = sha256.convert(bytes).toString();
       // 1. presign
       final preBody = await client.get(
         '/api/v1/attachment/presign',
         expectedStatusCode: 200,
         queryParameters: <String, dynamic>{
           'filename': 'it_test.png',
+          'sha256': digest,
+          'size': bytes.length,
           'mime_type': 'image/png',
         },
       );
@@ -92,11 +113,6 @@ void main() {
       );
 
       // 2. PUT 直传 Garage（裸请求，不带 JWT）
-      final Uint8List bytes = Uint8List.fromList(
-        utf8.encode(
-          'imboy-presign-integration-${DateTime.now().toIso8601String()}',
-        ),
-      );
       ensureLocalAttachmentTarget(putUrl);
       final put = await storage.put<dynamic>(
         putUrl,
@@ -113,7 +129,7 @@ void main() {
         '/api/v1/attachment/confirm',
         data: <String, dynamic>{
           'object_key': objectKey,
-          'md5': 'integration-md5',
+          'file_hash256': digest,
           'mime_type': 'image/png',
           'size': bytes.length,
         },
@@ -146,7 +162,7 @@ void main() {
         reason: '无签名直链应被拒绝（bucket 未开公开读）',
       );
     });
-  }, skip: enabled ? false : '需 IMBOY_TEST_TOKEN 和 TEST_ALLOW_API_WRITES=true');
+  }, skip: enabled ? false : '需隔离测试账号或测试令牌，并显式授权写入');
 }
 
 /// 限制真实写入与签发链接都只连接本地运行器，避免响应诱导外部访问。

@@ -31,6 +31,17 @@ void main() {
     expect(found?.groupId, '9007199254740993');
     expect(found?.ownerUid, '9007199254740995');
     expect(found?.creatorUid, '9007199254740997');
+    await repo.update(found!.groupId, {'member_count': 29});
+    final late = await repo.saveDetail(
+      found.groupId,
+      {'member_count': 30, 'title': 'new title'},
+      scope: 'scope-a',
+      expectedMemberCount: 30,
+      checkSession: () {},
+    );
+    expect(late?.memberCount, 29);
+    expect(late?.title, 'new title');
+    expect((await repo.findById(found.groupId))?.memberCount, 29);
     expect((await repo.pageActive()).single.groupId, '9007199254740993');
 
     await expectLater(

@@ -17,9 +17,9 @@ def fixture():
     context = dict(run_id='synthetic-run', attempt_id='synthetic-attempt',
                    fixture_generation='synthetic-generation', device_id='synthetic-device',
                    platform='android', backend_sha='a' * 40,
-                   owner_uid='9007199254740993', tenant_id='0')
+                   owner_uid='9007199254740993', billing_group_id='0')
     stamp = '2026-10-03T00:00:00+00:00'
-    subscription = dict(id='9007199254740995', tenant_id='0', plan_id='1',
+    subscription = dict(id='9007199254740995', billing_group_id='0', plan_id='1',
                         owner_uid=context['owner_uid'], status=1,
                         current_period_start=stamp, current_period_end=stamp,
                         auto_renew=True, created_at=stamp, updated_at=stamp)
@@ -27,7 +27,7 @@ def fixture():
                    subscription_id=subscription['id'], amount=100, currency='CNY',
                    status=0, payment_no=None, period_start=stamp, period_end=stamp,
                    paid_at=None, created_at=stamp, updated_at=stamp)
-    return context, dict(schema_version=1, context=context,
+    return context, dict(schema_version=2, context=context,
                          subscriptions=[subscription], invoices=[invoice])
 
 
@@ -192,6 +192,19 @@ class BillingCancelSnapshots(unittest.TestCase):
         after['subscriptions'][0]['owner_uid'] = '2'
         self.assertIn('BILLING_SUBSCRIPTION_SCOPE_INVALID',
                       audit_billing_cancel_snapshots(context, before, after)['errors'])
+
+    def test_billing_group_transfer_is_rejected_even_for_same_owner(self):
+        context, before = fixture()
+        after = copy.deepcopy(before)
+        after['subscriptions'][0]['billing_group_id'] = '42'
+        self.assertIn('BILLING_SUBSCRIPTION_SCOPE_INVALID',
+                      audit_billing_cancel_snapshots(context, before, after)['errors'])
+
+    def test_previous_snapshot_version_is_rejected(self):
+        context, before = fixture()
+        before['schema_version'] = 1
+        self.assertIn('BILLING_SNAPSHOT_SCHEMA_INVALID',
+                      audit_billing_cancel_snapshots(context, before, before)['errors'])
 
     def test_invoice_reassociation_is_rejected(self):
         context, before = fixture()

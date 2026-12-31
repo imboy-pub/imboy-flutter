@@ -20,7 +20,7 @@
         "e2ee"
       ],
       "description": "Existing full-selected build profile; requires a separately prepared matching artifact with RTC. A dart-define does not change generated compile-time features.",
-      "backend_runtime_profile": "community"
+      "backend_runtime_profile": "standard"
     },
     "phase1_delivery-channel-enabled": {
       "manifest_profile": "phase1_delivery",
@@ -1843,6 +1843,19 @@
       "basis": [
         "Uses fresh temporary SQLCipher databases, a synthetic password and the production connection configurator. It performs no app bootstrap, login or backend request, and does not depend on generated product features.",
         "The real native SQLCipher driver must report cipher_version and execute FTS5. Android/iOS require qualified physical devices; macOS uses its native SQLCipher implementation. Host SQLite and browser WASM cannot satisfy these obligations."
+      ]
+    },
+    "test/unit_test/page/workspace_shell/workspace_drawer_menu_compact_test.dart": {
+      "suite": "widget",
+      "platforms": [
+        "macos"
+      ],
+      "dependencies": [
+        "registered-golden-font"
+      ],
+      "basis": [
+        "Compact drawer tests measure text wrapping, layout and navigation with the registered macOS font. They do not compare pixels.",
+        "Keep these assertions in macOS widget runs. The separate workspace_drawer_menu_test.dart retains the T14 pixel comparisons."
       ]
     },
     "test/uiux/contract/font_contract_test.dart": {
@@ -3923,7 +3936,18 @@
       "required_features": [
         "e2ee"
       ],
-      "basis": "Positive API contract requires compiled and runtime-enabled e2ee; phase1_delivery trims or locks these capabilities."
+      "required_env": [
+        "TEST_GROUP_ID",
+        "TEST_EXPECTED_UID_A",
+        "TEST_EXPECTED_UID_B",
+        "TEST_LOGIN_TYPE2",
+        "PGHOST",
+        "PGPORT",
+        "PGUSER",
+        "PGDATABASE"
+      ],
+      "required_true_env": ["TEST_ALLOW_API_WRITES"],
+      "basis": "Owned loopback group prepared through Journal cutover and required E2EE; verify real Megolm message ACK, archive and history."
     },
     "integration_test/demo_flow/paid_channel_flow_api_test.dart": {
       "products": [
@@ -3960,6 +3984,7 @@
       "required_features": [
         "channel_order"
       ],
+      "required_env": ["TEST_CHANNEL_ORDER_NO", "TEST_CHANNEL_ORDER_AMOUNT"],
       "basis": "Positive API contract requires compiled and runtime-enabled channel_order; phase1_delivery trims or locks these capabilities."
     },
     "test/unit_test/api/e2ee_api_test.dart": {
@@ -3969,6 +3994,7 @@
       "required_features": [
         "e2ee"
       ],
+      "required_env": ["TEST_GROUP_ID"],
       "basis": "Positive API contract requires compiled and runtime-enabled e2ee; phase1_delivery trims or locks these capabilities."
     },
     "test/unit_test/api/rtc_room_api_test.dart": {

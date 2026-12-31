@@ -12,7 +12,29 @@ class DirectUploadSource {
     return DirectUploadSource._(length, openRead, beforeDispatch);
   }
 
-  DirectUploadSource._(this.length, this._openRead, this._beforeDispatch);
+  DirectUploadSource._(
+    this.length,
+    this._openRead,
+    this._beforeDispatch, [
+    this._snapshotDigest,
+  ]);
+  final String? _snapshotDigest;
+
+  /// Only the immutable bytes owned here can supply a reusable digest.
+  static Future<({DirectUploadSource source, String hash})> hashedSnapshot(
+    Uint8List bytes,
+  ) async {
+    final snapshot = Uint8List.fromList(bytes).asUnmodifiableView();
+    final hash = await attachmentDigest(snapshot);
+    final source = DirectUploadSource._(
+      snapshot.length,
+      () => Stream<List<int>>.value(snapshot),
+      null,
+      hash,
+    );
+    return (source: source, hash: hash);
+  }
+
   factory DirectUploadSource.bytes(
     Uint8List bytes, {
     void Function()? beforeDispatch,
@@ -118,6 +140,9 @@ Future<String> _sha256OfSource(
   DirectUploadSource source,
   CancelToken? cancel,
 ) async {
+  DirectAttachmentApi._checkCancelled(cancel);
+  final cached = source._snapshotDigest;
+  if (cached != null) return cached;
   final digest = await crypto.sha256
       .bind(source.openRead(cancelToken: cancel))
       .first;

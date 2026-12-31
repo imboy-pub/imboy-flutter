@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:imboy/component/upload/recovery_asset_bytes_loader.dart';
 import 'package:dio/dio.dart';
 import 'package:imboy/config/env.dart';
+import 'package:imboy/component/upload/attachment_digest.dart';
 import 'package:imboy/service/account_local_task_registry.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 
@@ -193,7 +194,9 @@ class ResumableAttachmentUploader {
             .join() ??
         '';
     recoveryOrigin ??= chatRecoveryOrigin(scope, messageIntent);
-    final digest = sha256.convert(bytes).toString();
+    // New anchors cannot resume older tasks. Only scan the bytes when a
+    // declaration matches. upload() still verifies the selected task.
+    late final digest = sha256.convert(bytes).toString();
     final rows = await _repo.listResumable(userId);
     final matches = rows
         .where(
@@ -204,8 +207,8 @@ class ResumableAttachmentUploader {
               r.recoveryOrigin == recoveryOrigin &&
               r.fileName == fileName &&
               r.mime == mime &&
-              r.plainSha256 == digest &&
-              r.bindingHash == binding,
+              r.bindingHash == binding &&
+              r.plainSha256 == digest,
         )
         .toList();
     if (clientUploadId == null && matches.length > 1) {
@@ -464,6 +467,24 @@ class ResumableAttachmentUploader {
     return null;
   }
 
+  Future<void> _writeCache(
+    AttachmentUploadTask task,
+    File temporary,
+    Future<void> Function() write,
+  ) {
+    Future<void> discard() async {
+      if (await temporary.exists()) await temporary.delete();
+    }
+
+    return cacheWriter?.call(write, discard) ??
+        UserRepoLocal.to.writeSessionSecret(
+          uid: task.userId,
+          generation: _generation,
+          write: write,
+          discard: discard,
+        );
+  }
+
   Future<void> _cacheSource(AttachmentUploadTask task, Uint8List bytes) async {
     if (_usesBrowserMaterials) {
       return _cacheBrowserSource(task, bytes);
@@ -508,20 +529,7 @@ class ResumableAttachmentUploader {
       await _cleanupMigrationParts(file);
     }
 
-    Future<void> discard() async {
-      if (await temporary.exists()) await temporary.delete();
-    }
-
-    if (cacheWriter != null) {
-      await cacheWriter!(write, discard);
-    } else {
-      await UserRepoLocal.to.writeSessionSecret(
-        uid: task.userId,
-        generation: _generation,
-        write: write,
-        discard: discard,
-      );
-    }
+    await _writeCache(task, temporary, write);
   }
 
   Future<void> _cacheUpload(
@@ -567,20 +575,7 @@ class ResumableAttachmentUploader {
       }
     }
 
-    Future<void> discard() async {
-      if (await temporary.exists()) await temporary.delete();
-    }
-
-    if (cacheWriter != null) {
-      await cacheWriter!(write, discard);
-    } else {
-      await UserRepoLocal.to.writeSessionSecret(
-        uid: task.userId,
-        generation: _generation,
-        write: write,
-        discard: discard,
-      );
-    }
+    await _writeCache(task, temporary, write);
   }
 
   static Future<void>? _recovering;
@@ -814,7 +809,8 @@ class ResumableAttachmentUploader {
       throw ArgumentError('Browser upload requires the direct source contract');
     }
     if (_usesBrowserMaterials) await _browserStore.ensureDurable();
-    final digest = sha256.convert(bytes).toString();
+    final digest = await attachmentDigest(bytes);
+    _requireSession(userId);
     final existing = await _repo.find(idempotencyKey);
     _requireSession(userId);
     if (existing != null) {
@@ -1046,6 +1042,27 @@ class ResumableAttachmentUploader {
       }
     }
 
+    Future<void> resumeRow(
+      AttachmentUploadTask row,
+      Map<String, String>? materials,
+      Uint8List bytes, {
+      SealedAttachment? sealed,
+    }) async {
+      ok.add(
+        await _runWithMaterials(
+          row,
+          materials,
+          bytes: bytes,
+          cachedSealed: sealed,
+          presignFn: presignFn,
+          putFn: putFn,
+          confirmFn: confirmFn,
+          sessionFn: sessionFn,
+        ),
+      );
+      await scheduleVideoDependent(row);
+    }
+
     for (var index = 0; index < rows.length; index++) {
       var row = rows[index];
       scheduled.remove(row.id);
@@ -1126,18 +1143,7 @@ class ResumableAttachmentUploader {
         if (bytesProvider != null) {
           final bytes = await bytesProvider(row);
           if (bytes == null) continue;
-          ok.add(
-            await _runWithMaterials(
-              row,
-              materials,
-              bytes: bytes,
-              presignFn: presignFn,
-              putFn: putFn,
-              confirmFn: confirmFn,
-              sessionFn: sessionFn,
-            ),
-          );
-          await scheduleVideoDependent(row);
+          await resumeRow(row, materials, bytes);
           continue;
         }
         if ((row.uploadPath == null || !await File(row.uploadPath!).exists()) &&
@@ -1182,18 +1188,7 @@ class ResumableAttachmentUploader {
               sha256.convert(source).toString() != row.plainSha256) {
             throw LostCipherMaterialError(row.id);
           }
-          ok.add(
-            await _runWithMaterials(
-              row,
-              materials,
-              bytes: source,
-              presignFn: presignFn,
-              putFn: putFn,
-              confirmFn: confirmFn,
-              sessionFn: sessionFn,
-            ),
-          );
-          await scheduleVideoDependent(row);
+          await resumeRow(row, materials, source);
           continue;
         }
         if (row.uploadPath == '$rowBase.source' ||
@@ -1227,18 +1222,7 @@ class ResumableAttachmentUploader {
               'thumb': thumbMaterial!['descriptor']!,
             };
           }
-          ok.add(
-            await _runWithMaterials(
-              row,
-              sourceMaterial,
-              bytes: source,
-              presignFn: presignFn,
-              putFn: putFn,
-              confirmFn: confirmFn,
-              sessionFn: sessionFn,
-            ),
-          );
-          await scheduleVideoDependent(row);
+          await resumeRow(row, sourceMaterial, source);
           continue;
         }
         if (row.uploadPath != rowBase &&
@@ -1268,21 +1252,14 @@ class ResumableAttachmentUploader {
                     row.plainSha256)) {
           throw LostCipherMaterialError(row.id);
         }
-        ok.add(
-          await _runWithMaterials(
-            row,
-            materials,
-            bytes: cached,
-            cachedSealed: descriptor == null
-                ? null
-                : SealedAttachment(cached, descriptor),
-            presignFn: presignFn,
-            putFn: putFn,
-            confirmFn: confirmFn,
-            sessionFn: sessionFn,
-          ),
+        await resumeRow(
+          row,
+          materials,
+          cached,
+          sealed: descriptor == null
+              ? null
+              : SealedAttachment(cached, descriptor),
         );
-        await scheduleVideoDependent(row);
       } on LegacyUploadConflict {
         _requireSession(userId);
         final current = await _repo.find(row.id);
@@ -1349,7 +1326,9 @@ class ResumableAttachmentUploader {
     return ok;
   });
 
-  Future<String> _videoThumbDescriptor(AttachmentUploadTask task) async {
+  Future<AttachmentUploadTask> _videoThumbnail(
+    AttachmentUploadTask task,
+  ) async {
     if (task.anchorMsgId == null) throw LostCipherMaterialError(task.id);
     final group = await _repo.findByAnchor(task.anchorMsgId!, task.userId);
     final thumbs = group
@@ -1358,7 +1337,11 @@ class ResumableAttachmentUploader {
     if (group.length != 2 || thumbs.length != 1) {
       throw LostCipherMaterialError(task.id);
     }
-    final thumb = thumbs.single;
+    return thumbs.single;
+  }
+
+  Future<String> _videoThumbDescriptor(AttachmentUploadTask task) async {
+    final thumb = await _videoThumbnail(task);
     if (thumb.stage != AttachmentUploadStage.confirmed ||
         !(thumb.lastError?.startsWith('legacy_migrated:') ?? false) ||
         thumb.objectKey == null ||
@@ -1385,15 +1368,7 @@ class ResumableAttachmentUploader {
 
   Future<String?> _prepareLegacyMigration(AttachmentUploadTask task) async {
     if (!task.mime.startsWith('video/')) return _migrateLegacy(task);
-    if (task.anchorMsgId == null) throw LostCipherMaterialError(task.id);
-    final group = await _repo.findByAnchor(task.anchorMsgId!, task.userId);
-    final thumbs = group
-        .where((row) => row.id != task.id && row.mime.startsWith('image/'))
-        .toList();
-    if (group.length != 2 || thumbs.length != 1) {
-      throw LostCipherMaterialError(task.id);
-    }
-    final thumb = thumbs.single;
+    final thumb = await _videoThumbnail(task);
     if (thumb.stage != AttachmentUploadStage.confirmed) return null;
     if (!(thumb.lastError?.startsWith('legacy_migrated:') ?? false)) {
       return _migrateLegacy(thumb, allowConfirmedVideoThumb: true);
@@ -1521,12 +1496,24 @@ class ResumableAttachmentUploader {
       throw StateError('terminal upload cannot resume');
     }
     if (bytes == null ||
-        (cachedSealed == null &&
-            (bytes.length != task.plainSize ||
-                sha256.convert(bytes).toString() != task.plainSha256)) ||
+        (cachedSealed == null && bytes.length != task.plainSize) ||
         (fileName != null && fileName != task.fileName) ||
         (mime != null && mime != task.mime)) {
       throw StateError('upload source or declaration changed');
+    }
+    if (cachedSealed == null) {
+      // Keep the checked bytes stable across the Android channel await.
+      final String digest;
+      if (supportsAndroidAttachmentDigest(bytes.length)) {
+        bytes = Uint8List.fromList(bytes);
+        digest = await attachmentDigest(bytes);
+        _requireSession(task.userId);
+      } else {
+        digest = sha256.convert(bytes).toString();
+      }
+      if (digest != task.plainSha256) {
+        throw StateError('upload source or declaration changed');
+      }
     }
     if (materials != null &&
         _externalSeal != null &&
@@ -1585,6 +1572,9 @@ class ResumableAttachmentUploader {
       scope: task.scope,
       scopeRef: task.scopeRef,
       anchorMsgId: task.anchorMsgId,
+      messageIntent: task.scope == 'c2c' && task.businessIntent != null
+          ? jsonDecode(task.businessIntent!) as Map<String, dynamic>
+          : null,
       clientUploadId: task.id,
       sessionFn: sessionFn,
       presignFn: presignFn,

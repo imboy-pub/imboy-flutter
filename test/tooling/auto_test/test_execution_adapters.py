@@ -1122,7 +1122,7 @@ class BackendManifestTests(unittest.TestCase):
                      'suite': 'backend-contract', 'runner': 'flutter-machine', 'offline': False,
                      'required_features': ['e2ee'], 'product_profile': 'full-selected',
                      'product_contract': {'manifest_profile': 'full-selected',
-                                          'backend_runtime_profile': 'community',
+                                          'backend_runtime_profile': 'standard',
                                           'required_features': ['rtc', 'e2ee']}}
         identity = {'manifest_profile': 'full-selected', 'manifest_schema_version': 1,
                     'manifest_hash': 'sha256:' + 'a' * 64, 'compiled_features': ['core', 'e2ee', 'rtc'],
@@ -1133,7 +1133,7 @@ class BackendManifestTests(unittest.TestCase):
         self.manifest = {'manifest_schema_version': 1, 'manifest_hash': identity['manifest_hash'],
                          'compiled_features': identity['compiled_features'],
                          'features': {'core': True, 'e2ee': True, 'rtc': False},
-                         'policy': {'profile': 'community'}, 'generated_at': 123}
+                         'policy': {'profile': 'standard'}, 'generated_at': 123}
 
     def capture(self, manifest=None, env=None, status=200, output=None):
         connection = Mock()
@@ -1248,8 +1248,10 @@ class BackendManifestTests(unittest.TestCase):
             response = factory.return_value.getresponse.return_value
             response.status = 200
             response.read.return_value = json.dumps(self.manifest).encode()
-            prepared = adapters.build_invocation(ROOT, self.item, ENV, self.output)
+            prepared = adapters.build_invocation(
+                ROOT, self.item, {**ENV, 'TEST_LOGIN_TYPE': 'account'}, self.output)
             self.assertEqual([], prepared['errors'])
+            self.assertIn('--dart-define=TEST_LOGIN_TYPE=account', prepared['command'])
             self.assertEqual(1, capture.call_count)
             self.assertIn(prepared['backend_manifest_evidence'], prepared['evidence_artifacts'])
             capture.reset_mock()

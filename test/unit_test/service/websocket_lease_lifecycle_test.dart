@@ -146,6 +146,50 @@ void main() {
   });
 
   group('lease preflight freshness (connection-scoped memo)', () {
+    test('expired handshake cannot reuse the live peer memo', () async {
+      final svc = WebSocketService.to;
+      final channel = _FakeChannel();
+      svc.channelForTest = channel;
+      svc.statusForTest = SocketStatus.connected;
+      expect(await svc.prepareJournalC2cLease('202'), isTrue);
+      svc.handshakeDeadlineForTest = 1;
+      expect(await svc.prepareJournalC2cLease('202'), isFalse);
+      expect(svc.journalC2cLeaseFreshForTest, isFalse);
+      expect(channel._sink.sent, hasLength(1));
+      expect(svc.status, isNot(SocketStatus.connected));
+    });
+
+    test(
+      'concurrent preflights await one replacement before sending',
+      () async {
+        final svc = WebSocketService.to;
+        final old = _FakeChannel();
+        final replacement = _FakeChannel();
+        svc.channelForTest = old;
+        svc.statusForTest = SocketStatus.connected;
+        svc.handshakeDeadlineForTest = 1;
+        var closes = 0;
+        late Future<bool> reentrant;
+        svc.addStatusListener((status) {
+          if (status != SocketStatus.disconnected) return;
+          closes++;
+          reentrant = svc.prepareJournalC2cLease('203');
+          scheduleMicrotask(() {
+            svc.channelForTest = replacement;
+            svc.statusForTest = SocketStatus.connected;
+          });
+        });
+        final first = svc.prepareJournalC2cLease('202');
+        final second = svc.prepareJournalC2cLease('202');
+        expect(await first, isTrue);
+        expect(await second, isTrue);
+        expect(await reentrant, isTrue);
+        expect(closes, 1);
+        expect(old._sink.sent, isEmpty);
+        expect(replacement._sink.sent, hasLength(2));
+      },
+    );
+
     test('same connection reuses the memo without resending', () async {
       final svc = WebSocketService.to;
       final channel = _FakeChannel();

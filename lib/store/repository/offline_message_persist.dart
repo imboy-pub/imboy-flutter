@@ -154,6 +154,7 @@ extension OfflineMessageWriterPersist on OfflineMessageWriter {
         msg,
         currentConversationUk3,
         trackUnread:
+            msg.status != IMBoyMessageStatus.seen &&
             !(msg.type == 'C2G' &&
                 IMBoyMessageStatus.isRevokedStatus(msg.status)),
       );

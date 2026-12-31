@@ -274,6 +274,8 @@ fileWithNameSize(name,size): "$name ($size)"
 voiceDurationSeconds(seconds): "$seconds s"
 bundleInvalidOrEmpty: Invalid or empty chat history
 bundleForwardedBy(name): "Forwarded by $name"
+retrySubmitted: Retry submitted. Waiting for confirmation.
+retryAwaitingConfirmation: Sending has not been confirmed yet. Please do not resend.
 chatStatusOutcomeUnknown: This attempt was rejected; delivery is unconfirmed
 
 # ==================== E2EE message states (DSN-06 gap fill) ====================

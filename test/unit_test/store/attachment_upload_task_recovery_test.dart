@@ -10,6 +10,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:imboy/component/http/http_client.dart' as app_http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -210,6 +212,14 @@ ResumableAttachmentUploader _uploader(
   cacheWriter: (write, _) => write(),
 );
 
+ChatAttachmentHandler _c2cHandler() => ChatAttachmentHandler(
+  peerId: _uidB,
+  conversationUk3: 'c2c-101-202',
+  type: 'C2C',
+  currentUserOverride: const User(id: _uidA),
+  onMessageCreated: (_) async => true,
+);
+
 Future<String> _runUpload(
   ResumableAttachmentUploader up,
   _Fakes f, {
@@ -329,6 +339,67 @@ void main() {
     SqliteService.setDbForTest(null);
     await db.close();
     await _uploadCache.delete(recursive: true);
+  });
+
+  test('anchor recovery isolates unrelated upload stages', () async {
+    await db.insert('attachment_upload_task', {
+      'id': 'other-upload',
+      'user_id': _uidA,
+      'scope': 'chat',
+      'file_name': 'other.txt',
+      'mime': 'text/plain',
+      'plain_size': 1,
+      'plain_sha256': _binding,
+      'anchor_msg_id': 'other-anchor',
+      'stage': 'unknown-future-stage',
+      'business_intent': '{}',
+      'created_at': 1,
+      'updated_at': 1,
+    });
+    final up = _uploader(repo, keys);
+    expect(
+      await up.recoverBusinessOutbox(_uidA, anchorMsgId: 'current-anchor'),
+      RecoveredChatSendOutcome.blocked,
+    );
+    await expectLater(
+      up.recoverBusinessOutbox(_uidA, anchorMsgId: 'other-anchor'),
+      throwsArgumentError,
+    );
+    await expectLater(up.recoverBusinessOutbox(_uidA), throwsArgumentError);
+  });
+
+  test('Android large upload rechecks cached source before presign', () async {
+    const channel = MethodChannel('imboy/attachment_digest');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final original = debugDefaultTargetPlatformOverride;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = original;
+    });
+    final bytes = Uint8List(256 * 1024);
+    var calls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'sha256');
+      final digest = Uint8List.fromList(
+        sha256.convert(call.arguments as Uint8List).bytes,
+      );
+      if (++calls == 2) digest[0] ^= 1;
+      return digest;
+    });
+    await expectLater(
+      _runUpload(_uploader(repo, keys), f, id: 'source-recheck', bytes: bytes),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          'upload source or declaration changed',
+        ),
+      ),
+    );
+    expect(calls, 2);
+    expect(f.presignCalls, isEmpty);
   });
 
   for (final scenario in [
@@ -984,8 +1055,23 @@ void main() {
           scenario == 'ready' ||
           scenario == 'newer-conversation' ||
           scenario == 'same-id-newer-time';
+      await db.execute('CREATE TEMP TABLE summary_writes (id INTEGER)');
+      await db.execute(
+        'CREATE TEMP TRIGGER count_summary AFTER UPDATE ON conversation '
+        'BEGIN INSERT INTO summary_writes VALUES (NEW.id); END',
+      );
       expect(await show(), valid);
       expect(await show(), valid);
+      expect(
+        await db.query('summary_writes'),
+        hasLength(valid && scenario != 'newer-conversation' ? 1 : 0),
+      );
+      if (scenario == 'ready') {
+        await db.update('conversation', {'last_msg_status': null});
+        expect(await show(), isTrue);
+        expect((await db.query('conversation')).single['last_msg_status'], 21);
+        expect(await db.query('summary_writes'), hasLength(3));
+      }
       expect(bubbles.length, valid ? 1 : 0);
       expect(duplicateSendCalls, 0);
       if (valid) {
@@ -1095,13 +1181,7 @@ void main() {
       // 改写；组完整性/身份判定只看 managed 行。
       await _createMessageOutboxTables(db);
       const anchor = 'mixed-enqueue-anchor';
-      final handler = ChatAttachmentHandler(
-        peerId: _uidB,
-        conversationUk3: 'c2c-101-202',
-        type: 'C2C',
-        currentUserOverride: const User(id: _uidA),
-        onMessageCreated: (_) async => true,
-      );
+      final handler = _c2cHandler();
       final intent = jsonEncode(handler.pendingMessageIntent(anchor, 'image'));
       final managedBase = await _seedRow(
         'mixed-managed-img',
@@ -2040,13 +2120,7 @@ void main() {
     await _createMessageOutboxTables(db);
     const id = 'same-round-legacy';
     const anchor = 'same-round-original-message';
-    final handler = ChatAttachmentHandler(
-      peerId: _uidB,
-      conversationUk3: 'c2c-101-202',
-      type: 'C2C',
-      currentUserOverride: const User(id: _uidA),
-      onMessageCreated: (_) async => true,
-    );
+    final handler = _c2cHandler();
     final intent = handler.pendingMessageIntent(
       anchor,
       'file',
@@ -2164,37 +2238,13 @@ void main() {
     );
   });
 
-  test('旧视频先迁移已确认缩略图，再同轮迁移视频并保留原消息', () async {
-    await _createMessageOutboxTables(db);
-    const thumbId = 'old-video-thumb';
-    const videoId = 'old-video-main';
-    const anchor = 'old-video-original-message';
-    final handler = ChatAttachmentHandler(
-      peerId: _uidB,
-      conversationUk3: 'c2c-101-202',
-      type: 'C2C',
-      currentUserOverride: const User(id: _uidA),
-      onMessageCreated: (_) async => true,
-    );
-    final intent = handler.pendingMessageIntent(
-      anchor,
-      'video',
-      name: 'original.mp4',
-      width: 640,
-      height: 480,
-      duration: const Duration(seconds: 2),
-    );
-    final up = ResumableAttachmentUploader(
-      repo: repo,
-      keyStore: keys,
-      sessionGuard: (_) => true,
-      cacheDirectory: _uploadCache,
-      cacheWriter: (write, _) => write(),
-      directSessionFn: (_, {body}) async => IMBoyHttpResponse.success({
-        'object_key': body?['object_key'],
-        'state': 'CONFIRMED',
-      }),
-    );
+  Future<void> prepareLegacyVideoWithThumbnail(
+    ResumableAttachmentUploader up, {
+    required String thumbId,
+    required String videoId,
+    required String anchor,
+    required Map<String, dynamic> intent,
+  }) async {
     for (final (id, name, mime) in [
       (thumbId, 'thumb.jpg', 'image/jpeg'),
       (videoId, 'video.mp4', 'video/mp4'),
@@ -2227,6 +2277,40 @@ void main() {
     );
     keys.store[videoId]!['thumb'] =
         keys.store[(await repo.find(thumbId))!.keyRef]!['descriptor']!;
+  }
+
+  test('旧视频先迁移已确认缩略图，再同轮迁移视频并保留原消息', () async {
+    await _createMessageOutboxTables(db);
+    const thumbId = 'old-video-thumb';
+    const videoId = 'old-video-main';
+    const anchor = 'old-video-original-message';
+    final handler = _c2cHandler();
+    final intent = handler.pendingMessageIntent(
+      anchor,
+      'video',
+      name: 'original.mp4',
+      width: 640,
+      height: 480,
+      duration: const Duration(seconds: 2),
+    );
+    final up = ResumableAttachmentUploader(
+      repo: repo,
+      keyStore: keys,
+      sessionGuard: (_) => true,
+      cacheDirectory: _uploadCache,
+      cacheWriter: (write, _) => write(),
+      directSessionFn: (_, {body}) async => IMBoyHttpResponse.success({
+        'object_key': body?['object_key'],
+        'state': 'CONFIRMED',
+      }),
+    );
+    await prepareLegacyVideoWithThumbnail(
+      up,
+      thumbId: thumbId,
+      videoId: videoId,
+      anchor: anchor,
+      intent: intent,
+    );
     f.objectKey = 'old/video';
     await expectLater(
       up.upload(
@@ -2336,13 +2420,7 @@ void main() {
     const thumbId = 'old-video-thumb';
     const videoId = 'old-video-main';
     const anchor = 'old-video-original-message';
-    final handler = ChatAttachmentHandler(
-      peerId: _uidB,
-      conversationUk3: 'c2c-101-202',
-      type: 'C2C',
-      currentUserOverride: const User(id: _uidA),
-      onMessageCreated: (_) async => true,
-    );
+    final handler = _c2cHandler();
     final intent = handler.pendingMessageIntent(
       anchor,
       'video',
@@ -2352,38 +2430,13 @@ void main() {
       duration: const Duration(seconds: 2),
     );
     final up = _uploader(repo, keys);
-    for (final (id, name, mime) in [
-      (thumbId, 'thumb.jpg', 'image/jpeg'),
-      (videoId, 'video.mp4', 'video/mp4'),
-    ]) {
-      await up.upload(
-        idempotencyKey: id,
-        userId: _uidA,
-        bytes: _testBytes(),
-        fileName: name,
-        mime: mime,
-        bindingHashHex: _binding,
-        anchorMsgId: anchor,
-        messageIntent: intent,
-        prepareOnly: true,
-      );
-    }
-    f.objectKey = 'old/thumbnail';
-    await up.upload(
-      idempotencyKey: thumbId,
-      userId: _uidA,
-      bytes: _testBytes(),
-      fileName: 'thumb.jpg',
-      mime: 'image/jpeg',
-      bindingHashHex: _binding,
-      anchorMsgId: anchor,
-      messageIntent: intent,
-      presignFn: f.presign,
-      putFn: f.put,
-      confirmFn: f.confirm,
+    await prepareLegacyVideoWithThumbnail(
+      up,
+      thumbId: thumbId,
+      videoId: videoId,
+      anchor: anchor,
+      intent: intent,
     );
-    keys.store[videoId]!['thumb'] =
-        keys.store[(await repo.find(thumbId))!.keyRef]!['descriptor']!;
     final uploaded = <String>[];
     final resumed = ResumableAttachmentUploader(
       repo: repo,
@@ -2473,13 +2526,7 @@ void main() {
     const thumbId = 'old-video-thumb';
     const videoId = 'old-video-main';
     const anchor = 'old-video-original-message';
-    final handler = ChatAttachmentHandler(
-      peerId: _uidB,
-      conversationUk3: 'c2c-101-202',
-      type: 'C2C',
-      currentUserOverride: const User(id: _uidA),
-      onMessageCreated: (_) async => true,
-    );
+    final handler = _c2cHandler();
     final intent = handler.pendingMessageIntent(
       anchor,
       'video',
@@ -2489,38 +2536,13 @@ void main() {
       duration: const Duration(seconds: 2),
     );
     final up = _uploader(repo, keys);
-    for (final (id, name, mime) in [
-      (thumbId, 'thumb.jpg', 'image/jpeg'),
-      (videoId, 'video.mp4', 'video/mp4'),
-    ]) {
-      await up.upload(
-        idempotencyKey: id,
-        userId: _uidA,
-        bytes: _testBytes(),
-        fileName: name,
-        mime: mime,
-        bindingHashHex: _binding,
-        anchorMsgId: anchor,
-        messageIntent: intent,
-        prepareOnly: true,
-      );
-    }
-    f.objectKey = 'old/thumbnail';
-    await up.upload(
-      idempotencyKey: thumbId,
-      userId: _uidA,
-      bytes: _testBytes(),
-      fileName: 'thumb.jpg',
-      mime: 'image/jpeg',
-      bindingHashHex: _binding,
-      anchorMsgId: anchor,
-      messageIntent: intent,
-      presignFn: f.presign,
-      putFn: f.put,
-      confirmFn: f.confirm,
+    await prepareLegacyVideoWithThumbnail(
+      up,
+      thumbId: thumbId,
+      videoId: videoId,
+      anchor: anchor,
+      intent: intent,
     );
-    keys.store[videoId]!['thumb'] =
-        keys.store[(await repo.find(thumbId))!.keyRef]!['descriptor']!;
     var calls = 0;
     final offline = ResumableAttachmentUploader(
       repo: repo,
@@ -2629,13 +2651,7 @@ void main() {
     const thumbId = 'old-resume-thumb';
     const videoId = 'old-resume-video';
     const anchor = 'old-resume-message';
-    final handler = ChatAttachmentHandler(
-      peerId: _uidB,
-      conversationUk3: 'c2c-101-202',
-      type: 'C2C',
-      currentUserOverride: const User(id: _uidA),
-      onMessageCreated: (_) async => true,
-    );
+    final handler = _c2cHandler();
     final intent = handler.pendingMessageIntent(
       anchor,
       'video',
@@ -2652,38 +2668,13 @@ void main() {
         'state': 'CONFIRMED',
       }),
     );
-    for (final (id, name, mime) in [
-      (thumbId, 'thumb.jpg', 'image/jpeg'),
-      (videoId, 'video.mp4', 'video/mp4'),
-    ]) {
-      await up.upload(
-        idempotencyKey: id,
-        userId: _uidA,
-        bytes: _testBytes(),
-        fileName: name,
-        mime: mime,
-        bindingHashHex: _binding,
-        anchorMsgId: anchor,
-        messageIntent: intent,
-        prepareOnly: true,
-      );
-    }
-    f.objectKey = 'old/thumbnail';
-    await up.upload(
-      idempotencyKey: thumbId,
-      userId: _uidA,
-      bytes: _testBytes(),
-      fileName: 'thumb.jpg',
-      mime: 'image/jpeg',
-      bindingHashHex: _binding,
-      anchorMsgId: anchor,
-      messageIntent: intent,
-      presignFn: f.presign,
-      putFn: f.put,
-      confirmFn: f.confirm,
+    await prepareLegacyVideoWithThumbnail(
+      up,
+      thumbId: thumbId,
+      videoId: videoId,
+      anchor: anchor,
+      intent: intent,
     );
-    keys.store[videoId]!['thumb'] =
-        keys.store[(await repo.find(thumbId))!.keyRef]!['descriptor']!;
     f.objectKey = 'old/video';
     await expectLater(
       up.upload(
@@ -2851,13 +2842,7 @@ void main() {
   test('已确认缩略图正在迁移时，模板与 outbox 均阻断', () async {
     await _createMessageOutboxTables(db);
     const anchor = 'migrating-thumb-anchor';
-    final handler = ChatAttachmentHandler(
-      peerId: _uidB,
-      conversationUk3: 'c2c-101-202',
-      type: 'C2C',
-      currentUserOverride: const User(id: _uidA),
-      onMessageCreated: (_) async => true,
-    );
+    final handler = _c2cHandler();
     final intent = jsonEncode(
       handler.pendingMessageIntent(anchor, 'video', name: 'video.mp4'),
     );
@@ -4340,13 +4325,7 @@ void main() {
   test(
     'confirmed_before_message_construction_restores_original_template_once',
     () async {
-      final handler = ChatAttachmentHandler(
-        peerId: _uidB,
-        conversationUk3: 'c2c-101-202',
-        type: 'C2C',
-        currentUserOverride: const User(id: _uidA),
-        onMessageCreated: (_) async => true,
-      );
+      final handler = _c2cHandler();
       final intent = handler.pendingMessageIntent(
         'original-message',
         'file',
@@ -4416,13 +4395,7 @@ void main() {
     await _createMessageOutboxTables(db);
     SqliteService.setDbForTest(db);
     repo = AttachmentUploadTaskRepo();
-    final handler = ChatAttachmentHandler(
-      peerId: _uidB,
-      conversationUk3: 'c2c-101-202',
-      type: 'C2C',
-      currentUserOverride: const User(id: _uidA),
-      onMessageCreated: (_) async => true,
-    );
+    final handler = _c2cHandler();
     final intent = handler.pendingMessageIntent(
       'video-message',
       'video',
@@ -4707,13 +4680,7 @@ void main() {
     SqliteService.setDbForTest(db);
     repo = AttachmentUploadTaskRepo();
     await _createMessageOutboxTables(db);
-    final handler = ChatAttachmentHandler(
-      peerId: _uidB,
-      conversationUk3: 'c2c-101-202',
-      type: 'C2C',
-      currentUserOverride: const User(id: _uidA),
-      onMessageCreated: (_) async => true,
-    );
+    final handler = _c2cHandler();
     final intent = handler.pendingMessageIntent(
       'global-original-id',
       'file',
@@ -4835,13 +4802,7 @@ void main() {
       SqliteService.setDbForTest(db);
       repo = AttachmentUploadTaskRepo();
       await _createMessageOutboxTables(db);
-      final handler = ChatAttachmentHandler(
-        peerId: _uidB,
-        conversationUk3: 'c2c-101-202',
-        type: 'C2C',
-        currentUserOverride: const User(id: _uidA),
-        onMessageCreated: (_) async => true,
-      );
+      final handler = _c2cHandler();
       await _uploader(repo, keys).upload(
         idempotencyKey: 'atomic-upload',
         userId: _uidA,

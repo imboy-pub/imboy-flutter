@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_chat_core/flutter_chat_core.dart' show TextMessage;
+import 'package:flutter_chat_core/flutter_chat_core.dart'
+    show ImageMessage, Message, MessageStatus, TextMessage;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:imboy/component/extension/imboy_cache_manager.dart';
@@ -19,11 +20,17 @@ import 'package:imboy/store/api/report_api.dart';
 ///   - 发送者可见操作：撤回 / 重试 / 编辑（canEdit）/ 删除（destructive）
 ///   - 接收者可见操作：仅"删除我的消息"
 ///   - tap 触发对应回调（且自动 onClose）
-const _testMsg = TextMessage(id: 'msg_1', authorId: 'u_1', text: 'hi');
+const _testMsg = TextMessage(
+  id: 'msg_1',
+  authorId: 'u_1',
+  text: 'hi',
+  status: MessageStatus.sent,
+);
 
 Future<void> _pump(
   WidgetTester tester, {
   required bool isSentByMe,
+  Message message = _testMsg,
   bool canEdit = false,
   VoidCallback? onReply,
   VoidCallback? onCopy,
@@ -44,7 +51,7 @@ Future<void> _pump(
         home: Scaffold(
           body: SingleChildScrollView(
             child: MessageActionMenu(
-              message: _testMsg,
+              message: message,
               isSentByMe: isSentByMe,
               canEdit: canEdit,
               onReply: onReply ?? () {},
@@ -431,6 +438,68 @@ void main() {
   });
 
   group('MessageActionMenu sender (isSentByMe=true)', () {
+    for (final status in [
+      MessageStatus.error,
+      MessageStatus.sending,
+      null,
+      MessageStatus.sent,
+    ]) {
+      testWidgets('图片 $status 无全员删除权限时仅可明确删除本地', (tester) async {
+        var localDeletes = 0;
+        await _pump(
+          tester,
+          isSentByMe: true,
+          message: ImageMessage(
+            id: 'image',
+            authorId: 'u_1',
+            source: 'local.jpg',
+            size: 1024,
+            status: status,
+          ),
+          onRetry: status == MessageStatus.error ? () {} : null,
+          onDelete: () => localDeletes++,
+          onDeleteForEveryone: status == MessageStatus.sent
+              ? null
+              : () => fail('unexpected revoke'),
+          onRevoke: () => fail('unexpected revoke'),
+        );
+        if (status != MessageStatus.sent) {
+          expect(find.text(t.chat.revoke), findsNothing);
+        }
+        if (status == MessageStatus.error) {
+          expect(find.text(t.common.buttonRetry), findsOneWidget);
+        }
+        await tester.tap(find.text(t.common.buttonDelete));
+        await tester.pumpAndSettle();
+        expect(find.text(t.common.deleteForEveryone), findsNothing);
+        expect(localDeletes, 0);
+        await tester.tap(find.text(t.common.deleteForMe));
+        await tester.pumpAndSettle();
+        expect(localDeletes, 1);
+        await _unmount(tester);
+      });
+    }
+
+    testWidgets('过期已发消息的全员删除只触发独立删除指令', (tester) async {
+      var deletes = 0;
+      await _pump(
+        tester,
+        isSentByMe: true,
+        onDelete: () => fail('unexpected local delete'),
+        message: _testMsg.copyWith(
+          createdAt: DateTime.now().subtract(const Duration(minutes: 3)),
+        ),
+        onRevoke: () => fail('unexpected revoke'),
+        onDeleteForEveryone: () => deletes++,
+      );
+      await tester.tap(find.text(t.common.buttonDelete));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t.common.deleteForEveryone));
+      await tester.pumpAndSettle();
+      expect(deletes, 1);
+      await _unmount(tester);
+    });
+
     testWidgets('isSentByMe=true → 显示"删除"按钮（destructive）', (tester) async {
       await _pump(tester, isSentByMe: true);
       // i18n: buttonDelete = "删除"

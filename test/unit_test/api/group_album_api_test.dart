@@ -68,12 +68,24 @@ void main() {
     loggedIn = resp['code'] == 0;
     if (!loggedIn) return;
 
-    // 自举 gid
-    final page = await client.get(
+    // 群内容闭环创建的相册在自建群中，join 列表不包含自建群。
+    final owned = await client.get(
       '/api/v1/group/page',
-      queryParameters: {'page': 1, 'size': 10, 'attr': 'join'},
+      queryParameters: {'page': 1, 'size': 50, 'attr': 'owner'},
     );
-    if (page['code'] == 0) {
+    ApiAssert.success(owned, context: 'group/page owner');
+    for (final row in _asList(owned['payload']).whereType<Map<String, dynamic>>()) {
+      if ((row['title'] ?? row['name']) == 'DEMO-FLOW-20260817-COLLAB') {
+        sampleGid = _firstIdOf([row], ['group_id', 'gid', 'id']);
+        break;
+      }
+    }
+    if (sampleGid == null) {
+      final page = await client.get(
+        '/api/v1/group/page',
+        queryParameters: {'page': 1, 'size': 10, 'attr': 'join'},
+      );
+      ApiAssert.success(page, context: 'group/page join');
       sampleGid = _firstIdOf(page['payload'], ['group_id', 'gid', 'id']);
     }
 

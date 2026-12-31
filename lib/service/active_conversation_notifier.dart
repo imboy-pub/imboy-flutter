@@ -49,17 +49,27 @@ class ActiveConversationNotifier extends _$ActiveConversationNotifier {
     return ActiveConversationState(lastActiveTime: DateTime.now());
   }
 
-  /// 设置活跃会话
-  void setActiveConversation(String conversationUk3) {
+  Object? _owner;
+
+  /// Return a page-specific cleanup, including when reopening the same peer.
+  void Function() setActiveConversation(String conversationUk3) {
+    final owner = Object();
+    _owner = owner;
     iPrint('📍 [ACTIVE_CONVERSATION] 设置活跃会话: $conversationUk3');
     state = state.copyWith(
       activeConversationUk3: conversationUk3,
       lastActiveTime: DateTime.now(),
     );
+    return () {
+      if (ref.mounted && identical(_owner, owner)) {
+        clearActiveConversation();
+      }
+    };
   }
 
   /// 清除活跃会话
   void clearActiveConversation() {
+    _owner = null;
     iPrint('📍 [ACTIVE_CONVERSATION] 清除活跃会话');
     state = state.copyWith(
       activeConversationUk3: '',

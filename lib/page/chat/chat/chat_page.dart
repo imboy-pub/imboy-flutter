@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:imboy/service/auth_session_scope.dart';
+import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
 import 'package:imboy/service/account_draft_store.dart';
 import 'package:imboy/service/websocket_events.dart'
     show WebSocketStatusChangedEvent;
@@ -55,6 +56,9 @@ import 'package:imboy/component/chat/chat_ui_image_message.dart';
 // 同名 typedef 的前缀导入解法说明）。
 import 'package:imboy/page/chat/chat/chat_ui_media_builders.dart';
 import 'package:imboy/theme/providers/theme_provider.dart';
+import 'package:imboy/page/chat/chat/services/message_handling_service.dart'
+    show MessageHandlingService;
+import 'package:imboy/service/message_retry.dart' show ManualRetryResult;
 import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:imboy/service/message_type_normalizer.dart';
@@ -232,7 +236,6 @@ class ChatPageState extends ConsumerState<ChatPage>
   bool _inputLayerExpanded = false;
   Timer? _cleanupTimer;
   // 可视阈值已读：延迟计时与去重集合
-  final Map<String, Timer> _readDelayTimers = {};
   final Set<String> _readCommitted = {};
   // 防止重复滚动到底部（避免在每次 build 时都创建回调）
   bool _hasScrolledToBottom = false;
@@ -352,7 +355,7 @@ class ChatPageState extends ConsumerState<ChatPage>
         _initChat();
         _initData();
         _chatNotifier.initConnectivityListener();
-        _notifyChatActive(true);
+        _activateChat();
       });
 
       // 启动内存清理定时器
@@ -918,9 +921,9 @@ class ChatPageState extends ConsumerState<ChatPage>
 
   @override
   void dispose() {
-    // 注意：不在 dispose 中调用 _notifyChatActive(false)
-    // 原因：此时 ref 已不安全，且 widget 销毁后会自然失效
-    // 下一个活跃的聊天页面会调用 _notifyChatActive(true) 设置自己
+    // Defer provider writes until Flutter finishes unmounting the page.
+    final leave = _leaveChat;
+    if (leave != null) scheduleMicrotask(leave);
 
     // 取消事件订阅管理器的所有订阅
     _eventSubscriptionManager?.dispose();
@@ -969,11 +972,6 @@ class ChatPageState extends ConsumerState<ChatPage>
 
     // 停止内存清理定时器
     _cleanupTimer?.cancel();
-    // 取消所有"可视阈值已读"的定时
-    for (final t in _readDelayTimers.values) {
-      t.cancel();
-    }
-    _readDelayTimers.clear();
     _readCommitted.clear();
 
     // 打印本次会话的帧耗时摘要并停止采集（未开 IMBOY_PERF 时什么都不做）
@@ -991,32 +989,14 @@ class ChatPageState extends ConsumerState<ChatPage>
     super.dispose();
   }
 
-  /// 发送活动会话事件（用于未读数管理）
-  void _notifyChatActive(bool isActive) {
-    // 检查 widget 是否仍然 mounted（在 dispose 中调用时可能已 unmounted）
-    if (!mounted) {
-      return;
-    }
+  VoidCallback? _leaveChat;
 
+  void _activateChat() {
+    if (!mounted || _conversationUk3.isEmpty) return;
     try {
-      final conversationUk3 = _conversationUk3;
-      if (conversationUk3.isEmpty) {
-        return;
-      }
-
-      // 使用 Riverpod Provider 管理活跃会话状态
-      if (isActive) {
-        ref
-            .read(activeConversationProvider.notifier)
-            .setActiveConversation(conversationUk3);
-
-        // 移除进入聊天页面瞬间全量清空未读数的逻辑
-        // 改为依赖 VisibilityDetector 的渐进式水位推进。
-        // 未读数应当在用户切实“滚动并看到”新消息时，被 _readDelayTimers 逐步消化。
-        // _clearUnreadOnEnter();
-      } else {
-        ref.read(activeConversationProvider.notifier).clearActiveConversation();
-      }
+      _leaveChat = ref
+          .read(activeConversationProvider.notifier)
+          .setActiveConversation(_conversationUk3);
     } catch (e) {
       iPrint('[chat_page] read error: $e');
     }
@@ -1278,25 +1258,18 @@ class ChatPageState extends ConsumerState<ChatPage>
   /// 消息重试回调
   /// Message retry callback.
   Future<void> _onMessageRetry(String messageId) async {
+    AppLoading.show(status: t.common.retryingSend);
+    ManualRetryResult result;
     try {
-      // 显示加载状态
-      AppLoading.show(status: t.common.retryingSend);
-
-      final success = await ref
+      result = await ref
           .read(chatProvider.notifier)
-          .retryMessage(messageId, _chatType);
-
+          .retryWithResult(messageId, _chatType);
+    } catch (_) {
+      result = ManualRetryResult.failed;
+    } finally {
       AppLoading.dismiss();
-
-      if (success) {
-        AppLoading.showSuccess(t.common.retrySuccess);
-      } else {
-        AppLoading.showError(t.common.retryFailedPleaseCheckNetwork);
-      }
-    } catch (e) {
-      AppLoading.dismiss();
-      AppLoading.showError('${t.common.retryAbnormal}: $e');
     }
+    if (mounted) MessageHandlingService.showRetryFeedback(result);
   }
 
   // ===== 附件处理回调方法 =====
@@ -1869,7 +1842,17 @@ class ChatPageState extends ConsumerState<ChatPage>
     required LongPressStartDetails details,
   }) {
     iPrint('_onMessageLongPress');
+    final session = authSessionReader.current;
     final caps = resolveLongPressCapabilities(
+      outcomeUnknown: isMessageOutcomeUnknown(message),
+      supportsEveryoneDelete:
+          const {
+            MessageFlowType.c2c,
+            MessageFlowType.c2g,
+          }.contains(_chatType) &&
+          !_conversationUk3.startsWith(kOrganizationDirectUk3Prefix) &&
+          message.metadata?['attachment_descriptor'] == null &&
+          message.metadata?['_e2ee_failed'] != true,
       messageAuthorId: message.authorId,
       currentUid: UserRepoLocal.to.currentUid,
       // 边界映射: flutter_chat_core.MessageStatus → 域 MessageStatus(T4.2b)
@@ -1878,7 +1861,8 @@ class ChatPageState extends ConsumerState<ChatPage>
         MessageStatus.sending => domain_msg.MessageStatus.sending,
         MessageStatus.delivered => domain_msg.MessageStatus.delivered,
         MessageStatus.seen => domain_msg.MessageStatus.seen,
-        MessageStatus.sent || null => domain_msg.MessageStatus.sent,
+        MessageStatus.sent => domain_msg.MessageStatus.sent,
+        null => null,
       },
     );
     final canEdit = canEditMessage(message);
@@ -1931,7 +1915,11 @@ class ChatPageState extends ConsumerState<ChatPage>
       onEdit: () => editMessage(message),
       onDelete: () => deleteMessageForMe(context, message, pop: false),
       onDeleteForEveryone: caps.canDeleteForEveryone
-          ? () => deleteMessageForEveryone(context, message)
+          ? () {
+              if (mounted && authSessionReader.isCurrent(session)) {
+                deleteMessageForEveryone(context, message);
+              }
+            }
           : null,
       onForward: () => forwardMessage(message),
       onReaction: (emoji) => addReaction(message, emoji),
@@ -2599,7 +2587,6 @@ class ChatPageState extends ConsumerState<ChatPage>
               targetMessageKey: _targetMessageKey,
               burnTicker: _burnTicker,
               performanceMonitor: performanceMonitor,
-              readDelayTimers: _readDelayTimers,
               readCommitted: _readCommitted,
               onMessageStatusTap: _onMessageStatusTap,
               onVisibleRead: _onVisibleRead,

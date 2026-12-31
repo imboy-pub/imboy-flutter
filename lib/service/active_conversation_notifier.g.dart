@@ -61,7 +61,7 @@ final class ActiveConversationNotifierProvider
 }
 
 String _$activeConversationNotifierHash() =>
-    r'cc522256dd95fca601a489258044f05a68704b66';
+    r'd49bc4f08b4010a1433e2b4786e89ebfdcb310af';
 
 /// 活跃会话管理器（全局单例）
 ///

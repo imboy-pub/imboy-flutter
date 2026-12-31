@@ -75,8 +75,8 @@ void main() {
   late ApiTestClient clientB;
   String? gate;
 
-  setUpAll(() {
-    gate = _gateReason();
+  setUpAll(() async {
+    gate = _gateReason() ?? ApiTestConfig.skipReasonIfNoRealNetwork;
     clientA = ApiTestClient(
       baseUrl: ApiTestConfig.apiBaseUrl,
       deviceId: 'demoflow-df16-a',
@@ -85,20 +85,7 @@ void main() {
       baseUrl: ApiTestConfig.apiBaseUrl,
       deviceId: 'demoflow-df16-b',
     );
-  });
-
-  tearDownAll(() {
-    clientA.close();
-    clientB.close();
-  });
-
-  test('DF-16 本地朋友圈闭环：create → feed 回读 → 他人可见 → 点赞 → 评论 → 回读', () async {
-    if (gate != null) return markTestSkipped(gate!);
-    final reason = ApiTestConfig.skipReasonIfNoRealNetwork;
-    if (reason != null) return markTestSkipped(reason);
-
-    // A：2026-08-27 起登录名为 account '50578'（alpha.69 密码协议后账号字段现状，
-    // md5 预哈希姿势实测可登录，见 test/demo_flow/moments_flow.md 第 10 节）。
+    if (gate != null) return;
     final loginA = await clientA.login(
       account: ApiTestConfig.testPhone,
       password: ApiTestConfig.testPassword,
@@ -111,6 +98,16 @@ void main() {
       type: 'account',
     );
     expect(loginB['code'], 0, reason: '访客 B 登录失败: ${loginB['msg']}');
+  });
+
+  tearDownAll(() {
+    clientA.close();
+    clientB.close();
+  });
+
+  test('DF-16 本地朋友圈闭环：create → feed 回读 → 他人可见 → 点赞 → 评论 → 回读', () async {
+    if (gate != null) return markTestSkipped(gate!);
+
     final uidA = clientA.currentUid!;
     final uidB = clientB.currentUid!;
     _ev('登录成功 A(uid=$uidA) B(uid=$uidB)');
@@ -236,15 +233,14 @@ void main() {
   group('DF-16 朋友圈错误分支（本地）', () {
     test('空内容发布被拒绝且不崩溃', () async {
       if (gate != null) return markTestSkipped(gate!);
-      final login = await clientA.login(
-        account: ApiTestConfig.testPhone,
-        password: ApiTestConfig.testPassword,
-        type: 'account',
-      );
-      expect(login['code'], 0);
       final resp = await clientA.post(
         '/api/v1/moment/create',
         data: {'content': '', 'media': <dynamic>[], 'visibility': 1},
+      );
+      expect(
+        resp['code'],
+        isNot(isIn([401, 429])),
+        reason: '登录失败或限流不能证明业务校验通过',
       );
       ApiAssert.failure(resp, context: '空内容发布');
       _ev('空内容拒绝 code=${resp['code']} msg=${resp['msg']}');
@@ -252,12 +248,6 @@ void main() {
 
     test('无效可见性参数被拒绝且不崩溃', () async {
       if (gate != null) return markTestSkipped(gate!);
-      final login = await clientA.login(
-        account: ApiTestConfig.testPhone,
-        password: ApiTestConfig.testPassword,
-        type: 'account',
-      );
-      expect(login['code'], 0);
       final resp = await clientA.post(
         '/api/v1/moment/create',
         data: {
@@ -266,34 +256,37 @@ void main() {
           'visibility': 9,
         },
       );
+      expect(
+        resp['code'],
+        isNot(isIn([401, 429])),
+        reason: '登录失败或限流不能证明业务校验通过',
+      );
       ApiAssert.failure(resp, context: '无效可见性');
       _ev('visibility=9 拒绝 code=${resp['code']} msg=${resp['msg']}');
     });
 
     test('对不存在动态点赞被拒绝且不崩溃', () async {
       if (gate != null) return markTestSkipped(gate!);
-      final login = await clientB.login(
-        account: ApiTestConfig.testPhone2,
-        password: ApiTestConfig.testPassword2,
-        type: 'account',
-      );
-      expect(login['code'], 0);
       final resp = await clientB.post('/api/v1/moment/0/like', data: {});
+      expect(
+        resp['code'],
+        isNot(isIn([401, 429])),
+        reason: '登录失败或限流不能证明业务校验通过',
+      );
       ApiAssert.failure(resp, context: '对不存在动态点赞');
       _ev('moment/0/like 拒绝 code=${resp['code']} msg=${resp['msg']}');
     });
 
     test('空评论被拒绝且不崩溃', () async {
       if (gate != null) return markTestSkipped(gate!);
-      final login = await clientB.login(
-        account: ApiTestConfig.testPhone2,
-        password: ApiTestConfig.testPassword2,
-        type: 'account',
-      );
-      expect(login['code'], 0);
       final resp = await clientB.post(
         '/api/v1/moment/0/comment',
         data: {'content': ''},
+      );
+      expect(
+        resp['code'],
+        isNot(isIn([401, 429])),
+        reason: '登录失败或限流不能证明业务校验通过',
       );
       ApiAssert.failure(resp, context: '空评论');
       _ev('空评论拒绝 code=${resp['code']} msg=${resp['msg']}');

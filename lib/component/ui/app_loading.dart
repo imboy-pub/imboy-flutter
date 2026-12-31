@@ -42,12 +42,17 @@ class AppLoading {
     return el.EasyLoading.showProgress(value, status: status);
   }
 
-  static Future<void> dismissOwnedProgress(Object owner) {
+  static Future<void> dismissOwnedProgress(
+    Object owner, {
+    bool animation = true,
+  }) {
     if (!identical(_progressOwner, owner)) return Future.value();
     _progressOwner = null;
     final shown = _ownedProgressShown;
     _ownedProgressShown = false;
-    return shown ? el.EasyLoading.dismiss() : Future.value();
+    return shown
+        ? el.EasyLoading.dismiss(animation: animation)
+        : Future.value();
   }
 
   // 使用 GlobalKey 确保 EasyLoading 宿主 Widget 在整个生命周期中（包括热重载和打开 Flutter Inspector）

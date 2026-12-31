@@ -18,6 +18,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_chat_core/flutter_chat_core.dart';
 import 'package:imboy/config/const.dart';
+import 'package:imboy/page/chat/chat/services/chat_network_service.dart';
+import 'package:imboy/page/conversation/conversation_provider.dart';
 import 'package:imboy/service/encryption_mode.dart';
 import 'package:imboy/service/events/events.dart';
 import 'package:imboy/service/message.dart';
@@ -266,7 +268,10 @@ void main() {
     );
     await db.execute(
       'CREATE TABLE conversation (user_id TEXT, peer_id TEXT, type TEXT, '
-      'last_msg_id TEXT, last_msg_status INTEGER)',
+      'last_msg_id TEXT, last_msg_status INTEGER, id INTEGER PRIMARY KEY, '
+      'avatar TEXT, title TEXT, subtitle TEXT, last_time INTEGER, region TEXT, '
+      'sign TEXT, unread_num INTEGER, mention_unread INTEGER, is_muted INTEGER, '
+      'msg_type TEXT, is_show INTEGER, payload TEXT)',
     );
     await db.insert('contact', {
       'user_id': '1001',
@@ -416,6 +421,171 @@ void main() {
       }
     });
 
+    test('新出站附件无需等待扫描，同一消息只派发一次', () async {
+      const id = 'fresh-file';
+      await _insertMsg(id, status: IMBoyMessageStatus.sending);
+      await database.update(
+        'msg_c2c',
+        {'msg_type': 'file'},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await Future.wait([
+        retry.dispatchQueuedAttachment(id, 'C2C'),
+        retry.dispatchQueuedAttachment(id, 'C2C'),
+      ]);
+      await pumpEventQueue();
+      expect(sendRequests.single.messageId, id);
+      expect(sendRequests.single.dispatchClaimed, isTrue);
+      expect(retry.getRetryInfo(id)?.retryCount, 0);
+    });
+
+    for (final (lookup, fail) in [(1, false), (2, false), (2, true)]) {
+      test('重连查询第$lookup次暂停时手动重发，旧扫描不得再次派发或扣减预算 (异常=$fail)', () async {
+        const id = 'manual-during-reconnect';
+        await _insertMsg(id, status: IMBoyMessageStatus.sending);
+        expect(await retry.retryMessage(id, 'C2C'), isTrue);
+        await retry.debugWaitForIdle();
+        await pumpEventQueue();
+        sendRequests.single.onDisconnectedBeforeWrite!();
+        final paused = _PausedRetryDatabase(database, id, pauseLookup: lookup);
+        SqliteService.setDbForTest(paused);
+        final pending = retry.retryFailedMessages(socketRestored: true);
+        try {
+          await paused.entered.future.timeout(const Duration(seconds: 5));
+          SqliteService.setDbForTest(database);
+          expect(await retry.retryMessage(id, 'C2C'), isTrue);
+        } finally {
+          SqliteService.setDbForTest(database);
+          if (fail) {
+            paused.release.completeError(StateError('stale lookup'));
+          } else {
+            paused.release.complete();
+          }
+          await pending;
+        }
+        await pumpEventQueue();
+        expect(sendRequests, hasLength(2));
+        expect(retry.getRetryInfo(id)?.retryCount, 2);
+      });
+    }
+
+    for (final manual in [true, false]) {
+      test('达到上限时旧查询不得覆盖后续操作 (手动重发=$manual)', () async {
+        const id = 'stale-error-write';
+        await _insertMsg(id, status: IMBoyMessageStatus.sending);
+        await enqueueAutomatic(id);
+        retry.getRetryInfo(id)!.retryCount = RetryPolicy.maxRetryAttempts;
+        final paused = _PausedRetryDatabase(database, id, pauseLookup: 1);
+        SqliteService.setDbForTest(paused);
+        final pending = retry.retryFailedMessages();
+        try {
+          await paused.entered.future.timeout(const Duration(seconds: 5));
+          SqliteService.setDbForTest(database);
+          if (manual) {
+            expect(await retry.retryMessage(id, 'C2C'), isTrue);
+          } else {
+            await database.update(
+              'msg_c2c',
+              {'status': IMBoyMessageStatus.sent},
+              where: 'id = ?',
+              whereArgs: [id],
+            );
+          }
+        } finally {
+          SqliteService.setDbForTest(database);
+          paused.release.complete();
+          await pending;
+        }
+        await pumpEventQueue();
+        expect(
+          await statusOf(id),
+          manual ? IMBoyMessageStatus.sending : IMBoyMessageStatus.sent,
+        );
+        if (manual) expect(retry.getRetryInfo(id), isNotNull);
+      });
+    }
+
+    test('文本首次派发未写入即断线，快速重连只补发一次', () async {
+      const id = 'quick-reconnect-text';
+      await _insertMsg(id, status: IMBoyMessageStatus.sending);
+      final sent = await const ChatNetworkService().sendWithRetry(id, {
+        'id': id,
+        'type': 'C2C',
+        'msg_type': 'text',
+      });
+      expect(sent, isTrue);
+      await pumpEventQueue();
+      final first = sendRequests.single;
+      expect(first.messageId, id);
+      await retry.retryFailedMessages(socketRestored: true);
+      await pumpEventQueue();
+      expect(sendRequests, hasLength(1));
+      first.onDisconnectedBeforeWrite!();
+      await retry.retryFailedMessages(socketRestored: true);
+      await pumpEventQueue();
+      expect(sendRequests, hasLength(2));
+      first.onDisconnectedBeforeWrite!();
+      await retry.retryFailedMessages(socketRestored: true);
+      await pumpEventQueue();
+      expect(sendRequests, hasLength(2));
+    });
+
+    test('重连只提前派发明确未写入的附件，重复恢复不双发', () async {
+      const id = 'disconnected-file';
+      await _insertMsg(id, status: IMBoyMessageStatus.sending);
+      await retry.dispatchQueuedAttachment(id, 'C2C');
+      await pumpEventQueue();
+      expect(sendRequests.single.messageId, id);
+      await retry.retryFailedMessages(socketRestored: true);
+      await pumpEventQueue();
+      expect(sendRequests, hasLength(1));
+      sendRequests.single.onDisconnectedBeforeWrite!();
+      await retry.retryFailedMessages();
+      await pumpEventQueue();
+      expect(sendRequests, hasLength(1));
+      await retry.retryFailedMessages(socketRestored: true);
+      await pumpEventQueue();
+      expect(sendRequests, hasLength(2));
+      sendRequests.first.onDisconnectedBeforeWrite!();
+      await retry.retryFailedMessages(socketRestored: true);
+      await pumpEventQueue();
+      expect(sendRequests, hasLength(2));
+    });
+
+    test('首次派发刷新界面期间恢复连接也能补发', () async {
+      const id = 'reconnect-before-ui';
+      await _insertMsg(id, status: IMBoyMessageStatus.sending);
+      final entered = Completer<void>(), release = Completer<void>();
+      retry.beforeRetryUiPublishForTest = () async {
+        if (!entered.isCompleted) entered.complete();
+        await release.future;
+      };
+      final pending = retry.dispatchQueuedAttachment(id, 'C2C');
+      try {
+        await entered.future.timeout(const Duration(seconds: 3));
+        await pumpEventQueue();
+        sendRequests.single.onDisconnectedBeforeWrite!();
+        await retry.retryFailedMessages(socketRestored: true);
+      } finally {
+        retry.beforeRetryUiPublishForTest = null;
+        release.complete();
+        await pending;
+      }
+      await retry.debugWaitForIdle();
+      await pumpEventQueue();
+      expect(sendRequests, hasLength(2));
+    });
+
+    test('拒收的附件不会被首次派发复活', () async {
+      const id = 'terminal-file';
+      await _insertMsg(id, status: IMBoyMessageStatus.error);
+      await retry.dispatchQueuedAttachment(id, 'C2C');
+      await pumpEventQueue();
+      expect(sendRequests, isEmpty);
+      expect(await statusOf(id), IMBoyMessageStatus.error);
+    });
+
     test('显式手动重试41后仍能进入正常自动重试', () async {
       const id = 'manual-retry-rejected';
       await _insertMsg(id, status: IMBoyMessageStatus.error);
@@ -439,6 +609,151 @@ void main() {
   });
 
   group('启动扫描的状态集', () {
+    test('ACK 仅推进待确认摘要，保留送达、已读和撤回', () async {
+      final subscription = container.listen(conversationProvider, (_, _) {});
+      addTearDown(subscription.close);
+      final notifier = container.read(conversationProvider.notifier);
+      final db = (await SqliteService.to.db)!;
+      for (final status in [
+        IMBoyMessageStatus.sending,
+        IMBoyMessageStatus.pendingRetry,
+        IMBoyMessageStatus.error,
+        IMBoyMessageStatus.outcomeUnknown,
+        IMBoyMessageStatus.delivered,
+        IMBoyMessageStatus.seen,
+        IMBoyMessageStatus.peerRevoked,
+        IMBoyMessageStatus.myRevoked,
+      ]) {
+        final id = 'ack-summary-$status';
+        await db.insert('conversation', {
+          'user_id': '1001',
+          'peer_id': '2002',
+          'type': 'C2C',
+          'last_msg_id': id,
+          'last_msg_status': status,
+        });
+        try {
+          final updated = await notifier.updateLastMsg(id, {
+            'last_msg_status': IMBoyMessageStatus.sent,
+          });
+          final row = (await db.query(
+            'conversation',
+            where: 'last_msg_id=?',
+            whereArgs: [id],
+          )).single;
+          final advanced = {
+            IMBoyMessageStatus.delivered,
+            IMBoyMessageStatus.seen,
+            IMBoyMessageStatus.peerRevoked,
+            IMBoyMessageStatus.myRevoked,
+          }.contains(status);
+          if (advanced) {
+            expect(updated, isEmpty);
+          } else {
+            expect(updated.single.lastMsgStatus, IMBoyMessageStatus.sent);
+          }
+          expect(
+            row['last_msg_status'],
+            advanced ? status : IMBoyMessageStatus.sent,
+            reason: 'previous status $status',
+          );
+          if (status == IMBoyMessageStatus.sending) {
+            final prompt = await notifier.updateLastMsg(id, {
+              'payload': {'sys_prompt': 'retry'},
+              'last_msg_status': IMBoyMessageStatus.sent,
+            });
+            expect(prompt.single.payload?['sys_prompt'], 'retry');
+          }
+        } finally {
+          await db.delete(
+            'conversation',
+            where: 'last_msg_id=?',
+            whereArgs: [id],
+          );
+        }
+      }
+    });
+
+    for (final readFirst in [false, true]) {
+      test(
+        readFirst ? 'C2C ACK 发布前已读不得退回已发送' : 'C2C ACK 正常发布一次并同步摘要',
+        () async {
+          final expected = readFirst
+              ? IMBoyMessageStatus.seen
+              : IMBoyMessageStatus.sent;
+          final id = 'direct-read-during-ack-$readFirst';
+          await _insertMsg(id, status: IMBoyMessageStatus.sending);
+          final db = (await SqliteService.to.db)!;
+          await db.insert('message_send_attempt', {
+            'user_id': '1001',
+            'anchor': id,
+            'token': 'attempt',
+          });
+          await db.insert('conversation', {
+            'user_id': '1001',
+            'peer_id': '2002',
+            'type': 'C2C',
+            'last_msg_id': id,
+            'last_msg_status': IMBoyMessageStatus.sending,
+          });
+          final observed = <MessageStatus?>[];
+          final sub = AppEventBus.on<DataWrapperEvent<dynamic>>().listen((
+            event,
+          ) {
+            if (event.data is List) {
+              for (final item in event.data as List) {
+                if (item is Message && item.id == id) observed.add(item.status);
+              }
+            }
+          });
+          var reached = false;
+          MessageService.to.beforeAckUiPublishForTest = () async {
+            reached = true;
+            if (!readFirst) return;
+            await db.update(
+              'msg_c2c',
+              {'status': IMBoyMessageStatus.seen},
+              where: 'id=?',
+              whereArgs: [id],
+            );
+            await db.update(
+              'conversation',
+              {'last_msg_status': IMBoyMessageStatus.seen},
+              where: 'last_msg_id=?',
+              whereArgs: [id],
+            );
+          };
+          try {
+            await MessageService.to.processMessage('C2C_SERVER_ACK', {
+              'id': id,
+              'type': 'C2C_SERVER_ACK',
+            });
+            await Future<void>.delayed(Duration.zero);
+            expect(
+              observed,
+              readFirst ? <MessageStatus>[] : [MessageStatus.sent],
+            );
+            expect(reached, isTrue);
+            expect(await statusOf(id), expected);
+            final rows = await db.query(
+              'conversation',
+              where: 'last_msg_id=?',
+              whereArgs: [id],
+            );
+            expect(rows.single['last_msg_status'], expected);
+          } finally {
+            MessageService.to.beforeAckUiPublishForTest = null;
+            await sub.cancel();
+            await db.delete(
+              'conversation',
+              where: 'last_msg_id=?',
+              whereArgs: [id],
+            );
+          }
+        },
+      );
+    }
+
     test('同账号新登录代次不接收旧 ACK 界面事件', () async {
       const id = 'c2g-ack-same-user-new-generation';
       final repo = MessageRepo(tableName: MessageRepo.c2gTable);

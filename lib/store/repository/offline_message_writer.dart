@@ -84,6 +84,7 @@ class OfflineMessageWriter {
   Future<List<String>?> write(
     List<Map<String, dynamic>> messages, {
     Future<void> Function(Map<String, dynamic>)? onS2CMessage,
+    bool trustedC2cOffline = false,
     bool trustedArchive = false,
     GroupArchiveScope? groupArchive,
     void Function()? requireGroupOfflineCurrent,
@@ -496,7 +497,19 @@ class OfflineMessageWriter {
           } else if (projection != null) {
             payload = projection.replacement(payload);
           }
-          final status = revokeStatus ?? IMBoyMessageStatus.delivered;
+          // Only server projections may attest a read, never a message body.
+          final archiveRead =
+              type == 'C2C' &&
+              msgData['c2c_read'] == true &&
+              ((trustedArchive &&
+                      msgData['chat_type'] == 'c2c' &&
+                      (isAuthor || toId == currentUid)) ||
+                  (trustedC2cOffline && !isAuthor && toId == currentUid));
+          final status =
+              revokeStatus ??
+              (archiveRead
+                  ? IMBoyMessageStatus.seen
+                  : IMBoyMessageStatus.delivered);
 
           Map<String, dynamic> insertData = {
             MessageColumns.id: msgId,

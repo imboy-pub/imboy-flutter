@@ -613,8 +613,11 @@ class ChannelService {
         if (remote != null) await repo.saveChannel(remote, txn: txn);
         final existing = await repo.getChannel(channelId, txn: txn);
         if (existing == null) throw StateError('channel is not cached');
-        await _messageRepo.saveMessage(message!, txn: txn);
-        await _outboxRepo.remove(message!.id, txn: txn);
+        await _messageRepo.savePublication(message!, txn);
+        if ((await _outboxRepo.current(message!.id, txn))?.publication ==
+            true) {
+          await _outboxRepo.remove(message!.id, txn: txn);
+        }
         await _publishOutboxRepo.remove(requestId, txn: txn);
         if (recoveryUserId != null) {
           await AttachmentUploadTaskRepo().recordChannelRecoverySubmission(
@@ -632,6 +635,7 @@ class ChannelService {
           if (!isCurrent()) throw StateError('stale publish session');
           await _outboxRepo.enqueue(
             message!,
+            publication: true,
             error: error.toString(),
             txn: txn,
           );
@@ -853,7 +857,16 @@ class ChannelService {
               if (await repo.getChannel(channelId, txn: txn) == null) {
                 throw StateError('channel $channelId is not cached');
               }
-              await _messageRepo.saveMessage(message, txn: txn);
+              final entry = await _outboxRepo.current(message.id, txn);
+              if (entry == null ||
+                  entry.message.channelId != message.channelId) {
+                return;
+              }
+              if (entry.publication) {
+                await _messageRepo.savePublication(entry.message, txn);
+              } else {
+                await _messageRepo.saveMessage(entry.message, txn: txn);
+              }
               await _outboxRepo.remove(message.id, txn: txn);
               if (!isCurrent()) throw StateError('stale message session');
             });

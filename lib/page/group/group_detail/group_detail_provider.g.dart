@@ -45,7 +45,7 @@ final class GroupDetailNotifierProvider
 }
 
 String _$groupDetailNotifierHash() =>
-    r'63e1af5b33cde3264d12415fa4888d892bb69904';
+    r'eff8e383b85fc6dddd27fcb0f07f1b45d7e4e3e4';
 
 /// 群组详情 Notifier
 

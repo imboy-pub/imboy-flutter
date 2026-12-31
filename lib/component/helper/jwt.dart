@@ -2,35 +2,18 @@ import 'package:imboy/component/helper/datetime.dart';
 import 'package:jose/jose.dart';
 
 bool tokenExpired(String? token) {
-  // 空值快速失败
-  if (token == null || token.isEmpty) {
-    return true;
-  }
+  final deadline = tokenRefreshDeadline(token);
+  return deadline == null || DateTimeHelper.second() >= deadline;
+}
 
+/// Only schedules a normal refresh. The server authenticates every handshake.
+int? tokenRefreshDeadline(String? token) {
+  if (token == null || token.isEmpty) return null;
   try {
-    // 使用标准解析方法
-    final jwt = JsonWebToken.unverified(token);
-
-    // 获取claims时处理可能的null值
-    final claims = jwt.claims;
-    // 类型安全的exp解析
-    final exp = _parseExp(claims['exp']);
-
-    // 边界值处理
-    if (exp == null || exp <= 0) {
-      return true;
-    }
-
-    final current = DateTimeHelper.second();
-    const buffer = 3; // 建议 3-5 秒（考虑网络波动）
-    // 修正后的核心逻辑
-    final expired = current >= (exp - buffer);
-
-    return expired;
-  } on JoseException {
-    return true;
-  } catch (e) {
-    return true;
+    final exp = _parseExp(JsonWebToken.unverified(token).claims['exp']);
+    return exp == null || exp <= 0 ? null : exp - 3;
+  } catch (_) {
+    return null;
   }
 }
 

@@ -57,14 +57,15 @@ Future<bool> _processMessageInBackground(
     // 与 _receiveMessage 中同款修复：C2G from 为 number、C2C 为 string，须归一化比较
     final isFromCurrentUser =
         parseModelString(data['from']) == UserRepoLocal.to.currentUid;
+    final replayRead = isReadPersonalReplay(data, UserRepoLocal.to.currentUid);
     final unreadIncrement = computeConversationUnreadIncrement(
       isFromCurrentUser: isFromCurrentUser,
-      isUserInChat: isUserInChat,
+      isUserInChat: isUserInChat || replayRead,
     );
     // C7-β: 计算 @ 未读增量（与 unread 同短路条件 + mentionIds 判定）
     final mentionIncrement = computeMentionUnreadIncrement(
       isFromCurrentUser: isFromCurrentUser,
-      isUserInChat: isUserInChat,
+      isUserInChat: isUserInChat || replayRead,
       mentionIds: extractMentionIdsFromPayload(payload),
       currentUid: UserRepoLocal.to.currentUid,
     );
@@ -98,7 +99,9 @@ Future<bool> _processMessageInBackground(
       isAuthor: tempMsg.isAuthor,
       topicId: parseModelInt(data['topic_id'], defaultValue: tempMsg.topicId),
       conversationUk3: conv.uk3,
-      status: IMBoyMessageStatus.delivered,
+      status: replayRead
+          ? IMBoyMessageStatus.seen
+          : IMBoyMessageStatus.delivered,
       msgType: msgContentType, // WebSocket API v2.0: 从顶层读取消息内容类型
       e2ee: tempMsg.e2ee,
       senderDid: tempMsg.senderDid,
@@ -345,7 +348,8 @@ Future<bool> _processMessageInBackground(
             ),
           )
         : savedConv.isMuted > 0;
-    if (!isFromCurrentUser &&
+    if (!replayRead &&
+        !isFromCurrentUser &&
         !isUserInChat &&
         !shouldSuppressNotification(
           isMuted: dndSuppressed ? 1 : 0,

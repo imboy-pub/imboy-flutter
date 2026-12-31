@@ -857,6 +857,8 @@ class _Translations$chat$fr_FR extends Translations$chat$zh_CN {
 	@override String voiceDurationSeconds({required Object seconds}) => '${seconds} s';
 	@override String get bundleInvalidOrEmpty => 'Historique invalide ou vide';
 	@override String bundleForwardedBy({required Object name}) => 'Transféré par ${name}';
+	@override String get retrySubmitted => 'Nouvel envoi demandé. En attente de confirmation.';
+	@override String get retryAwaitingConfirmation => 'Envoi non confirmé pour le moment. Ne renvoyez pas le message.';
 	@override String get chatStatusOutcomeUnknown => 'Tentative refusée ; résultat de livraison non confirmé';
 	@override String get e2eeMsgBeforeDevice => 'Ce message a été envoyé avant l\'ajout de cet appareil et ne peut pas y être affiché';
 	@override String get e2eeMsgBeforeDeviceTapHint => 'Ce message a été chiffré sans cet appareil (p. ex. historique antérieur au changement d\'appareil) et ne peut pas être déchiffré ici ; les nouveaux messages envoyés et reçus sur cet appareil ne sont pas affectés';
@@ -4917,6 +4919,8 @@ extension on TranslationsFrFr {
 			'chat.voiceDurationSeconds' => ({required Object seconds}) => '${seconds} s',
 			'chat.bundleInvalidOrEmpty' => 'Historique invalide ou vide',
 			'chat.bundleForwardedBy' => ({required Object name}) => 'Transféré par ${name}',
+			'chat.retrySubmitted' => 'Nouvel envoi demandé. En attente de confirmation.',
+			'chat.retryAwaitingConfirmation' => 'Envoi non confirmé pour le moment. Ne renvoyez pas le message.',
 			'chat.chatStatusOutcomeUnknown' => 'Tentative refusée ; résultat de livraison non confirmé',
 			'chat.e2eeMsgBeforeDevice' => 'Ce message a été envoyé avant l\'ajout de cet appareil et ne peut pas y être affiché',
 			'chat.e2eeMsgBeforeDeviceTapHint' => 'Ce message a été chiffré sans cet appareil (p. ex. historique antérieur au changement d\'appareil) et ne peut pas être déchiffré ici ; les nouveaux messages envoyés et reçus sur cet appareil ne sont pas affectés',
@@ -5207,10 +5211,10 @@ extension on TranslationsFrFr {
 			'common.timeJustNow' => 'À l\'instant',
 			'common.timeMinutesAgo' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('fr'))(n, one: 'Il y a ${n} minute', other: 'Il y a ${n} minutes', ), 
 			'common.tipConnectDesc' => 'Pas de réseau',
-			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
-			'common.tipDeleteContact' => ({required Object param}) => 'Supprimer le contact "${param}" et supprimer simultanément l\'historique de conversation avec ce contact.',
 			_ => null,
 		} ?? switch (path) {
+			'common.tipConnectDescWithParen' => ({required Object param}) => '(${param})',
+			'common.tipDeleteContact' => ({required Object param}) => 'Supprimer le contact "${param}" et supprimer simultanément l\'historique de conversation avec ce contact.',
 			'common.tipDeviceSpace' => ({required Object param1, required Object param2}) => 'Occupe ${param1}% de l\'espace de stockage de l\'appareil (${param2}).',
 			'common.tipDraft' => 'Brouillon',
 			'common.tipFailed' => 'Opération échouée !',
@@ -5721,10 +5725,10 @@ extension on TranslationsFrFr {
 			'common.imageLoadFailed' => 'Échec du chargement',
 			'common.loadFailedWithError' => ({required Object error}) => 'Échec : ${error}',
 			'common.webAudioNotSupported' => 'Messages vocaux non supportés sur Web',
-			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'Échec : ${error}',
-			'common.redPacket' => 'Enveloppe rouge',
 			_ => null,
 		} ?? switch (path) {
+			'common.e2eeKeyRecreationFailed' => ({required Object error}) => 'Échec : ${error}',
+			'common.redPacket' => 'Enveloppe rouge',
 			'common.transfer' => 'Transfert',
 			'common.withdraw' => 'Retrait',
 			'common.redPacketSend' => 'Envoyer une enveloppe',
@@ -6235,10 +6239,10 @@ extension on TranslationsFrFr {
 			'error.networkTroubleshootingStep3' => '3. Si toujours impossible de se connecter au réseau, vérifiez si le Wi-Fi du téléphone a accès à Internet ou contactez l\'opérateur réseau.',
 			'error.suggestCheckNetwork' => 'Il est suggéré de vérifier les paramètres réseau.',
 			'error.e2eeErrTimeout' => 'Délai de chiffrement dépassé. Vérifiez le réseau et réessayez.',
-			'error.e2eeErrNetwork' => 'Erreur réseau, échec du chiffrement, message non envoyé',
-			'error.e2eeErrPolicyNotReady' => 'La stratégie de chiffrement de bout en bout n\'est pas encore prête, veuillez réessayer plus tard',
 			_ => null,
 		} ?? switch (path) {
+			'error.e2eeErrNetwork' => 'Erreur réseau, échec du chiffrement, message non envoyé',
+			'error.e2eeErrPolicyNotReady' => 'La stratégie de chiffrement de bout en bout n\'est pas encore prête, veuillez réessayer plus tard',
 			'error.liveRoomTitleRequired' => 'Titre requis',
 			'group.enterSameGroup' => 'Entrer dans le même groupe que les amis à proximité',
 			'group.enterTheGroup' => 'Rejoindre ce groupe',
@@ -6749,10 +6753,10 @@ extension on TranslationsFrFr {
 			'organization.invitations.createInvitation' => 'Créer une invitation',
 			'organization.invitations.empty' => 'Aucune invitation',
 			'organization.invitations.emptyRecord' => 'Aucun enregistrement d\'invitation',
-			'organization.invitations.orgLine' => ({required Object orgId}) => 'Organisation ${orgId}',
-			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Invitation ${invitationId}',
 			_ => null,
 		} ?? switch (path) {
+			'organization.invitations.orgLine' => ({required Object orgId}) => 'Organisation ${orgId}',
+			'organization.invitations.invitationLine' => ({required Object invitationId}) => 'Invitation ${invitationId}',
 			'organization.invitations.targetLine' => ({required Object targetUserId, required Object subtitle}) => 'Cible ${targetUserId} · ${subtitle}',
 			'organization.invitations.acceptNotice' => 'Touchez une invitation pour l\'accepter directement — aucun jeton requis ;\naprès acceptation, l\'appartenance fait foi côté serveur.',
 			'organization.invitations.revokeAction' => 'Révoquer',
@@ -7263,10 +7267,10 @@ extension on TranslationsFrFr {
 			'talkRecord.exportRegenerate' => 'Régénérer',
 			'talkRecord.exportRemaining' => ({required Object minutes}) => 'Environ ${minutes} minutes restantes',
 			'talkRecord.exportTitle' => 'Exporter le texte',
-			'talkRecord.fieldTitleLabel' => 'Titre',
-			'talkRecord.fieldTitlePlaceholder' => 'Facultatif, pour retrouver facilement plus tard',
 			_ => null,
 		} ?? switch (path) {
+			'talkRecord.fieldTitleLabel' => 'Titre',
+			'talkRecord.fieldTitlePlaceholder' => 'Facultatif, pour retrouver facilement plus tard',
 			'talkRecord.filterAll' => 'Toutes',
 			'talkRecord.filterOwned' => 'Créées par moi',
 			'talkRecord.filterShared' => 'Partagées avec moi',

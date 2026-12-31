@@ -16,6 +16,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:io';
+
 import 'package:test/test.dart';
 
 import 'api_test_client.dart';
@@ -51,7 +53,10 @@ void main() {
       password: ApiTestConfig.testPassword,
     );
     loggedIn = resp['code'] == 0;
-    if (loggedIn) {
+    final fixtureGid = Platform.environment['TEST_GROUP_ID'] ?? '';
+    if (loggedIn && RegExp(r'^[1-9][0-9]*$').hasMatch(fixtureGid)) {
+      sampleGid = fixtureGid;
+    } else if (loggedIn) {
       final page = await client.get(
         '/api/v1/group/page',
         queryParameters: {'page': 1, 'size': 10, 'attr': 'join'},
@@ -131,7 +136,7 @@ void main() {
         '/api/v1/e2ee/group_member_keys',
         queryParameters: {'gid': sampleGid},
       );
-      if (resp['code'] != 0) return markTestSkipped('group_member_keys 非成功');
+      ApiAssert.success(resp, context: 'e2ee/group_member_keys');
       final payload = resp['payload'];
       expect(
         payload,
@@ -153,14 +158,20 @@ void main() {
   group('密钥状态', () {
     test('3.1 查询本设备密钥注册状态 — 可达', () async {
       if (!loggedIn) return markTestSkipped('未登录');
-      final resp = await client.get('/api/v1/e2ee/key/status');
+      final resp = await client.get(
+        '/api/v1/e2ee/key/status',
+        queryParameters: {'device_id': client.authenticatedHeaders['did']},
+      );
       expect(resp, containsPair('code', isA<int>()));
     });
 
     test('3.2 成功时 payload 含 has_valid_key', () async {
       if (!loggedIn) return markTestSkipped('未登录');
-      final resp = await client.get('/api/v1/e2ee/key/status');
-      if (resp['code'] != 0) return markTestSkipped('key/status 非成功');
+      final resp = await client.get(
+        '/api/v1/e2ee/key/status',
+        queryParameters: {'device_id': client.authenticatedHeaders['did']},
+      );
+      ApiAssert.success(resp, context: 'e2ee/key/status');
       final payload = resp['payload'];
       expect(
         payload,

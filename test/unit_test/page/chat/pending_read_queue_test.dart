@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:imboy/service/event_bus.dart' show AppEventBus;
+import 'package:imboy/service/websocket_events.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:imboy/component/http/http_client.dart';
 import 'package:imboy/service/message_retry.dart';
@@ -34,8 +36,8 @@ class _Voice extends VoicePlaybackService {
 
 class _DeferredApi extends WorkspaceApi {
   final calls = <List<String>>[];
-  final entered = List.generate(5, (_) => Completer<void>());
-  final gates = List.generate(5, (_) => Completer<void>());
+  final entered = List.generate(7, (_) => Completer<void>());
+  final gates = List.generate(7, (_) => Completer<void>());
 
   @override
   Future<void> markGroupRead(
@@ -83,7 +85,7 @@ void main() {
       'user_id': 995011,
       'peer_id': 995301,
       'type': 'C2G',
-      'unread_num': 4,
+      'unread_num': 5,
       'last_time': 1790931169467,
     });
     final uk3 = ConversationUk3Generator.generateSmart(
@@ -91,7 +93,7 @@ void main() {
       currentUserId: '995011',
       peerId: '995301',
     );
-    for (var index = 1; index <= 4; index++) {
+    for (var index = 1; index <= 5; index++) {
       await db.insert('msg_c2g', {
         'id': '${1000 + index}',
         'msg_type': 'text',
@@ -107,6 +109,30 @@ void main() {
       });
     }
     final api = _DeferredApi();
+    await db.insert('conversation', {
+      'user_id': 995011,
+      'peer_id': 995012,
+      'type': 'C2C',
+      'unread_num': 1,
+      'last_time': 1790931169473,
+    });
+    await db.insert('msg_c2c', {
+      'id': '1006',
+      'msg_type': 'text',
+      'from_id': 995012,
+      'to_id': 995011,
+      'conversation_uk3': ConversationUk3Generator.generateSmart(
+        type: 'C2C',
+        currentUserId: '995011',
+        peerId: '995012',
+      ),
+      'payload': '{}',
+      'created_at': 1790931169473,
+      'status': 20,
+      'is_author': 0,
+      'type': 'C2C',
+      'action': '',
+    });
     final container = ProviderContainer(
       overrides: [
         workspaceApiProvider.overrideWithValue(api),
@@ -125,6 +151,7 @@ void main() {
     });
     await _checkInFlightEnqueue(notifier, api);
     await _checkFailedRetry(notifier, api);
+    await _checkNewReadDuringFailedFlush(notifier, api);
     await _checkCleanupInFlight(notifier, api);
   });
 }
@@ -195,7 +222,7 @@ Future<void> _checkCleanupInFlight(
   _DeferredApi api,
 ) async {
   expect(await notifier.markAsRead('C2G', '995301', ['1004']), isTrue);
-  await api.entered[4].future.timeout(const Duration(seconds: 3));
+  await api.entered[6].future.timeout(const Duration(seconds: 3));
   final owner = AccountLocalTaskOwner.capture();
   final cleanup = AccountLocalTaskRegistry.instance.beginCleanup(owner);
   var stopped = false;
@@ -209,7 +236,7 @@ Future<void> _checkCleanupInFlight(
     });
     expect(stopped, isFalse);
     await StorageService.to.remove(Keys.currentUid);
-    api.gates[4].complete();
+    api.gates[6].complete();
     await joined.timeout(const Duration(seconds: 3));
     await PendingChatActions.instance.removeAccount(owner.uid);
     await notifier.enqueueReactionAction({
@@ -225,7 +252,7 @@ Future<void> _checkCleanupInFlight(
       isEmpty,
     );
   } finally {
-    if (!api.gates[4].isCompleted) api.gates[4].complete();
+    if (!api.gates[6].isCompleted) api.gates[6].complete();
     await cleanup.stopped;
     cleanup.release();
   }
@@ -252,4 +279,38 @@ String get _fakeJwt {
   const claims = '{"exp":9999999999}';
   String b64(String s) => base64Url.encode(utf8.encode(s)).replaceAll('=', '');
   return '${b64(header)}.${b64(claims)}.test-signature';
+}
+
+Future<void> _checkNewReadDuringFailedFlush(
+  ChatNotifier notifier,
+  _DeferredApi api,
+) async {
+  expect(await notifier.markAsRead('C2G', '995301', ['1005']), isTrue);
+  await api.entered[4].future.timeout(const Duration(seconds: 3));
+  final sent = AppEventBus.on<WebSocketMessageSendRequestEvent>().firstWhere(
+    (event) => jsonDecode(event.message)['action'] == 'message_read',
+  );
+  expect(await notifier.markAsRead('C2C', '995012', ['1006']), isTrue);
+  await Future<void>.delayed(const Duration(milliseconds: 400));
+  api.gates[4].completeError(
+    const WorkspaceApiException(503, 'synthetic retry with fresh read'),
+  );
+  api.gates[5].complete();
+  // A new direct read must not inherit the group request's five-second backoff.
+  final event = await sent.timeout(const Duration(seconds: 3));
+  final frame = jsonDecode(event.message);
+  expect(frame['type'], 'C2C');
+  expect(frame['payload']['msg_ids'], ['1006']);
+  expect(api.calls.skip(4), [
+    ['1005'],
+    ['1005'],
+  ]);
+  await PendingChatActions.instance.settleC2cRead(
+    '995011',
+    frame['id'] as String,
+    isCurrent: () => true,
+  );
+  await _waitForQueue(
+    (items) => items.length == 1 && items.single['id'] == 'foreign',
+  );
 }

@@ -1038,6 +1038,7 @@ class MessageRepo implements MessageRepository {
   Future<List<String>?> batchInsertOfflineMessages(
     List<Map<String, dynamic>> messages, {
     Future<void> Function(Map<String, dynamic>)? onS2CMessage,
+    bool trustedC2cOffline = false,
     bool trustedArchive = false,
     GroupArchiveScope? groupArchive,
     void Function()? requireGroupOfflineCurrent,
@@ -1103,6 +1104,7 @@ class MessageRepo implements MessageRepository {
     ).write(
       messages,
       onS2CMessage: onS2CMessage,
+      trustedC2cOffline: trustedC2cOffline,
       trustedArchive: trustedArchive,
       groupArchive: groupArchive,
       requireGroupOfflineCurrent: requireGroupOfflineCurrent,

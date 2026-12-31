@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -43,6 +44,31 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'startup inventory construction does not select a fallback environment',
+    () async {
+      final previous = currentEnv;
+      final printer = debugPrint;
+      SharedPreferences.setMockInitialValues({});
+      await StorageService.init();
+      final warnings = <String>[];
+      try {
+        currentEnv = '';
+        debugPrint = (message, {wrapWidth}) {
+          if (message != null && message.contains('当前环境无效')) {
+            warnings.add(message);
+          }
+        };
+        AccountLocalDataService();
+        expect(currentEnv, isEmpty);
+        expect(warnings, isEmpty);
+      } finally {
+        currentEnv = previous;
+        debugPrint = printer;
+      }
+    },
+  );
+
+  test(
     'cleanup drains held key initialization before reading or deleting data',
     () async {
       const uid = 'initializing-account';
@@ -72,6 +98,10 @@ void main() {
         final arguments = Map<String, dynamic>.from(call.arguments as Map);
         final key = arguments['key'] as String;
         switch (call.method) {
+          case 'delete':
+            expect(key, selectedKey);
+            secure.remove(key);
+            return null;
           case 'read':
             return secure[key];
           case 'write':
@@ -119,9 +149,6 @@ void main() {
             secureReads++;
             expect(releaseKeyWrite.isCompleted, isTrue);
             return Map.of(secure);
-          },
-          deleteSecure: (key) async {
-            secure.remove(key);
           },
           deleteDatabase: (owner, environment) async {
             expect(owner, uid);

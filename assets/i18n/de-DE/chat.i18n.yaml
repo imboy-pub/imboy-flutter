@@ -276,6 +276,8 @@ fileWithNameSize(name,size): "$name ($size)"
 voiceDurationSeconds(seconds): "$seconds s"
 bundleInvalidOrEmpty: Ungültiger oder leerer Chatverlauf
 bundleForwardedBy(name): "Weitergeleitet von $name"
+retrySubmitted: Erneuter Versand angefordert. Bestätigung steht aus.
+retryAwaitingConfirmation: Der Versand ist noch nicht bestätigt. Bitte nicht erneut senden.
 chatStatusOutcomeUnknown: Dieser Versuch wurde abgelehnt; Zustellung unbestätigt
 
 # ---- DSN-06 gap fill (machine-candidate 2026-11-16) ----

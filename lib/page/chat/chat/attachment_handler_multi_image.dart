@@ -106,6 +106,8 @@ Map<String, dynamic> attachmentIntentFor(
     ...handler._businessIntent(id),
     'message_template': handler._safeMessageJson(template),
     'attachment_kind': kind,
+    // Preserve the original registration purpose across upload recovery.
+    if (kind == 'image') 'direct_image_message': true,
     'expected_objects': expectedObjects ?? (kind == 'video' ? 2 : 1),
     ...intentExtra,
   };

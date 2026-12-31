@@ -23,6 +23,28 @@ void main() {
     init.deviceId = originalDeviceId;
   });
 
+  for (final status in ['start', 'stop']) {
+    test('C2C 输入状态 $status 不产生持久化回执或重试', () async {
+      final id = 'typing-$status';
+      final requests = <WebSocketMessageSendRequestEvent>[];
+      final subscription = AppEventBus.on<WebSocketMessageSendRequestEvent>()
+          .where((event) => event.messageId == id)
+          .listen(requests.add);
+      addTearDown(subscription.cancel);
+      await MessageService.to.processMessage('C2C', {
+        'id': id,
+        'type': 'C2C',
+        'from': '123',
+        'action': 'message_input',
+        'msg_type': 'custom',
+        'payload': {'status': status},
+      });
+      await pumpEventQueue();
+      expect(requests, isEmpty);
+      expect(AckManager.to.pendingAckList, isNot(contains(id)));
+    });
+  }
+
   test('action 处理成功后才发送 transport ACK', () async {
     const messageId = 'action-success-001';
     final ackFuture = AppEventBus.on<WebSocketMessageSendRequestEvent>()

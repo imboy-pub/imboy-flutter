@@ -16,7 +16,8 @@ library;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_chat_core/flutter_chat_core.dart' show TextMessage;
+import 'package:flutter_chat_core/flutter_chat_core.dart'
+    show MessageStatus, TextMessage;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -194,6 +195,7 @@ void main() {
                   // 对端作者的消息（isSentByMe=false）
                   message: TextMessage(
                     id: 'msg-peer',
+                    status: MessageStatus.sent,
                     authorId: '200',
                     text: 'from peer',
                   ),
@@ -227,6 +229,7 @@ void main() {
     testWidgets('过期消息无「编辑」，窗口内消息有「编辑」（对照组）', (tester) async {
       final expired = TextMessage(
         id: 'msg-edit-expired',
+        status: MessageStatus.sent,
         authorId: _meUid,
         text: 'expired draft',
         createdAt: DateTime.now().subtract(const Duration(minutes: 16)),
@@ -268,6 +271,7 @@ void main() {
       final conversation = _conversation();
       final expired = TextMessage(
         id: 'msg-revoke-expired',
+        status: MessageStatus.sent,
         authorId: _meUid,
         text: 'too old to revoke',
         createdAt: DateTime.now().subtract(const Duration(minutes: 3)),

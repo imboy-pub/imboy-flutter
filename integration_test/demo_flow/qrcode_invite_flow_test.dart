@@ -201,14 +201,21 @@ void main() {
       markTestSkipped('测试账号无已加入群，无法做幂等群码回读');
       return;
     }
-    // 客户端契约（group_qrcode_page）：expiredAt 为毫秒时间戳。
-    final exp = '${DateTime.now().millisecondsSinceEpoch + 600000}';
+    final issued = await clientA.post(
+      '/api/v1/group/qrcode_token',
+      data: {'gid': myGid},
+    );
+    ApiAssert.success(issued, context: 'group/qrcode_token');
+    final invite = issued['payload'] as Map;
+    expect(invite['gid'].toString(), myGid);
+    expect(invite['token'], isNotEmpty);
+    expect(invite['exp'], isPositive);
     final resp = await clientA.get(
       '/api/v1/group/qrcode',
       queryParameters: {
         'id': myGid,
-        'exp': exp,
-        'tk': tkFor(exp),
+        'exp': invite['exp'],
+        'tk': invite['token'],
         's': 'app_qrcode',
       },
     );

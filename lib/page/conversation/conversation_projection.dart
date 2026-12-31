@@ -23,6 +23,7 @@ extension ConversationProjection on ConversationNotifier {
     final uid = session.currentUid;
     final generation = session.sessionGeneration;
     final revision = ConversationRepo.visibilityRevision;
+    final previousRevision = _conversationKeyRevisions[obj.uk3];
     final current = await ConversationRepo().findByPeerId(obj.type, obj.peerId);
     if (current == null ||
         current.isShow != 1 ||
@@ -32,6 +33,7 @@ extension ConversationProjection on ConversationNotifier {
     }
     final title = await computeTitle(current);
     if (_isCurrentSession(uid, generation) &&
+        _conversationKeyRevisions[obj.uk3] == previousRevision &&
         ConversationRepo.canApplyVisibilityProjection(
           revision,
           uid,
@@ -39,7 +41,7 @@ extension ConversationProjection on ConversationNotifier {
           current.peerId,
         )) {
       current.title = title;
-      replaceConversation(current);
+      applyConversationSnapshot(current);
     }
   }
 

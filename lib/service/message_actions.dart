@@ -930,14 +930,31 @@ class MessageActions {
           txn: txn,
         );
         checkSession();
-        if (conversation == null || conversation.lastMsgId != current.id) {
-          return null;
-        }
+        if (conversation == null) return null;
+        final latest = conversation.lastMsgId == current.id;
+        final watermark = conversation.payload?['last_read_auto_id'];
+        final wasUnread =
+            current.type == 'C2C' &&
+            current.isAuthor == 0 &&
+            (current.status ?? IMBoyMessageStatus.seen) <
+                IMBoyMessageStatus.seen &&
+            current.autoId > (int.tryParse('$watermark') ?? 0) &&
+            conversation.unreadNum > 0;
+        if (!latest && !wasUnread) return null;
         final conversationRows = await conversations.updateById(
           conversation.id,
           {
-            ConversationRepo.lastMsgStatus: revokeStatus,
-            ConversationRepo.payload: json.encode(newPayload),
+            if (wasUnread)
+              ConversationRepo.unreadNum: conversation.unreadNum - 1,
+            if (latest) ...{
+              ConversationRepo.lastMsgStatus: revokeStatus,
+              ConversationRepo.payload: {
+                ...ConversationRepo.retainedSettingsPayload(
+                  conversation.payload,
+                ),
+                ...newPayload,
+              },
+            },
           },
           txn: txn,
         );

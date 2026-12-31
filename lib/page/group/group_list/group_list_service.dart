@@ -9,6 +9,7 @@ import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/store/api/list_cursor_client.dart' show CursorPage;
 import 'package:imboy/page/group/group_detail/group_detail_service.dart';
 import 'package:imboy/service/sqlite.dart';
+import 'package:imboy/service/group_peer_leave.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 import 'package:imboy/store/model/contact_model.dart';
 import 'package:imboy/store/model/group_member_model.dart';
@@ -650,27 +651,19 @@ class GroupListService {
     required String userId,
   }) async {
     try {
-      GroupRepo gRepo = GroupRepo();
-      GroupModel? g = await gRepo.findById(groupId);
-      iPrint("memberLeave gid=$groupId exists=${g != null}");
-
-      if (userId == UserRepoLocal.to.currentUid) {
+      final account = AccountPreferences.capture();
+      if (userId == account.owner.uid) {
         // G-02：self 退群复用 GroupDetailService.cleanData 的既有清理
         // 语义（会话+消息事务清理、成员/群行删除、refresh_conversations
         // 广播）——此前只删成员/群两行，会话与消息残留仍可发送。
         await GroupDetailService().cleanData(groupId);
       } else {
-        int res = await GroupMemberRepo().delete(groupId, userId);
-        iPrint("memberLeave $res;");
-        // FL-G01：本地无群行（新装/已解散清理/未同步）时跳过计数回写——
-        // 此前 g! 在离线批次事务内抛 Null check error，卡死整批消息 ACK。
-        // G-13.4：计数下限 0，不得减成负数（成员行删除本身已生效）。
-        if (g != null) {
-          int nextCount = g.memberCount - 1;
-          await gRepo.save(groupId, {
-            GroupRepo.memberCount: nextCount > 0 ? nextCount : 0,
-          });
-        }
+        await GroupPeerLeave.removeConfirmed(
+          gid: groupId,
+          members: [userId],
+          isCurrent: () => account.isCurrent,
+        );
+        if (!account.isCurrent) return;
       }
     } on Object catch (e, s) {
       // G-13.2：Exception 与 Error 一并接住，保证离线批次 ACK 不被毒丸。

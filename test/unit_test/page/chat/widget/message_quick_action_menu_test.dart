@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_chat_core/flutter_chat_core.dart' show TextMessage;
+import 'package:flutter_chat_core/flutter_chat_core.dart'
+    show ImageMessage, MessageStatus, TextMessage;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:imboy/component/extension/imboy_cache_manager.dart';
@@ -9,6 +10,7 @@ import 'package:imboy/config/env.dart';
 import 'package:imboy/i18n/strings.g.dart';
 import 'package:imboy/page/chat/widget/message_quick_action_menu.dart';
 import 'package:imboy/service/storage.dart';
+import 'package:imboy/store/model/message_model.dart' show IMBoyMessageStatus;
 
 /// MessageQuickActionMenu 静态 BottomSheet 菜单契约测试
 ///
@@ -18,7 +20,7 @@ import 'package:imboy/service/storage.dart';
 ///   - showRetryMenu：重试 + 删除 ListTile + icon 颜色
 ///   - showRetryMenu：tap 触发 onRetry/onDelete 回调
 ///   - showQuickActionMenu：TextMessage → "复制" 渲染；通用项（转发/收藏/回复/删除）
-///   - showQuickActionMenu：撤回项条件渲染（authorId == currentUid + 2 分钟内）
+///   - showQuickActionMenu：撤回项条件渲染（本人已确认发送 + 2 分钟内）
 const _currentUid = 'tsid_uid_001';
 
 Future<void> _pumpHostAndShow(
@@ -57,6 +59,7 @@ TextMessage _textMsg({String authorId = _currentUid, DateTime? createdAt}) {
     id: 'msg_1',
     authorId: authorId,
     text: 'hello',
+    status: MessageStatus.sent,
     createdAt: createdAt ?? DateTime.now(),
   );
 }
@@ -153,6 +156,53 @@ void main() {
       expect(find.text('回复'), findsOneWidget);
       expect(find.text('删除'), findsOneWidget);
     });
+
+    for (final (status, unknown, validTime, allowed) in [
+      (MessageStatus.error, false, true, false),
+      (MessageStatus.error, true, true, false),
+      (MessageStatus.sending, false, true, false),
+      (null, false, true, false),
+      (MessageStatus.sent, false, false, false),
+      (MessageStatus.delivered, false, true, true),
+      (MessageStatus.seen, false, true, true),
+    ]) {
+      testWidgets('图片 $status 结果未知=$unknown 时间有效=$validTime 撤回=$allowed', (
+        tester,
+      ) async {
+        final image = ImageMessage(
+          id: 'image',
+          authorId: _currentUid,
+          source: 'local.png',
+          size: 10,
+          createdAt: validTime ? DateTime.now() : null,
+          status: status,
+          metadata: {
+            if (unknown)
+              IMBoyMessageStatus.localStatusMetadataKey:
+                  IMBoyMessageStatus.outcomeUnknown,
+          },
+        );
+        await _pumpHostAndShow(tester, (ctx) {
+          MessageQuickActionMenu.showQuickActionMenu(
+            context: ctx,
+            message: image,
+            onReply: () {},
+            onSaveFile: (_, _) async {},
+            onCopy: () {},
+            onForward: () {},
+            onCollect: () {},
+            onRevoke: () => fail('unexpected revoke'),
+            onDelete: () {},
+          );
+        });
+        expect(
+          find.text(t.chat.revoke),
+          allowed ? findsOneWidget : findsNothing,
+        );
+        expect(find.text(t.common.buttonDelete), findsOneWidget);
+        expect(find.text(t.common.deleteForEveryone), findsNothing);
+      });
+    }
 
     testWidgets('authorId == currentUid + 刚发送 → 显示 "撤回"', (tester) async {
       await _pumpHostAndShow(tester, (ctx) {

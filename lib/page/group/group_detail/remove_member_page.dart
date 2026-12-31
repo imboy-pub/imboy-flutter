@@ -196,13 +196,18 @@ class RemoveMemberPageState extends ConsumerState<RemoveMemberPage> {
                 ? null
                 : () async {
                     AppLoading.show(status: t.common.loading);
-                    int memberCount = state.selects.length;
-                    iPrint("selects $memberCount");
-                    bool res = await ref
-                        .read(removeMemberProvider.notifier)
-                        .removeMembers(widget.groupId);
-                    AppLoading.dismiss();
-                    if (res && context.mounted) {
+                    var res = false;
+                    try {
+                      res = await ref
+                          .read(removeMemberProvider.notifier)
+                          .removeMembers(widget.groupId);
+                    } on Object catch (error) {
+                      iPrint('Remove members failed: ${error.runtimeType}');
+                    } finally {
+                      AppLoading.dismiss();
+                    }
+                    if (!context.mounted) return;
+                    if (res) {
                       context.pop(state.selects);
                     } else {
                       AppLoading.showError(t.common.tipFailed);

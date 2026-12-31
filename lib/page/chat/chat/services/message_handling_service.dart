@@ -9,6 +9,7 @@ import 'package:imboy/store/model/model_parse_utils.dart';
 import 'package:imboy/component/ui/app_loading.dart';
 import 'package:imboy/component/helper/func.dart' show iPrint;
 import 'package:imboy/service/app_logger.dart';
+import 'package:imboy/service/message_retry.dart' show ManualRetryResult;
 import 'package:imboy/service/message_type_constants.dart';
 import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/modules/messaging/public.dart';
@@ -104,32 +105,23 @@ class MessageHandlingService {
 
   // ===== 消息重试相关方法 =====
 
-  /// 消息重试回调
-  /// 注意：这个方法需要调用者传入重试函数
-  Future<void> onMessageRetry({
-    required String messageId,
-    required String chatType,
-    required Future<bool> Function(String messageId, String chatType) retryFn,
-  }) async {
-    try {
-      AppLogger.debug('开始重试消息: $messageId');
+  static String retryFeedback(ManualRetryResult result) => switch (result) {
+    ManualRetryResult.submitted => t.chat.retrySubmitted,
+    ManualRetryResult.confirmed => t.chat.chatStatusSent,
+    ManualRetryResult.unconfirmed => t.chat.retryAwaitingConfirmation,
+    ManualRetryResult.failed => t.common.sendFailed,
+  };
 
-      // 显示加载状态
-      AppLoading.show(status: t.common.retryingSend);
-
-      final success = await retryFn(messageId, chatType);
-
-      AppLoading.dismiss();
-
-      if (success) {
-        AppLoading.showSuccess(t.common.retrySuccess);
-      } else {
-        AppLoading.showError(t.common.retryFailedPleaseCheckNetwork);
-      }
-    } catch (e) {
-      AppLoading.dismiss();
-      AppLoading.showError('${t.common.retryAbnormal}: $e');
-      AppLogger.error('消息重试异常: $e');
+  static void showRetryFeedback(ManualRetryResult result) {
+    final feedback = retryFeedback(result);
+    switch (result) {
+      case ManualRetryResult.submitted:
+      case ManualRetryResult.unconfirmed:
+        AppLoading.showInfo(feedback);
+      case ManualRetryResult.confirmed:
+        AppLoading.showSuccess(feedback);
+      case ManualRetryResult.failed:
+        AppLoading.showError(feedback);
     }
   }
 
@@ -195,132 +187,6 @@ class MessageHandlingService {
       await sendFn(msg2);
     } catch (e) {
       iPrint('发送删除消息通知失败: $e');
-    }
-  }
-
-  /// 删除消息(所有人)
-  /// 注意：这个方法需要调用者传入删除和发送函数
-  Future<void> deleteMessageForEveryone(
-    BuildContext context,
-    ConversationModel conversation,
-    Message msg, {
-    required Future<bool> Function(ConversationModel, Message) deleteFn,
-    required Future<bool> Function(Map<String, dynamic>) sendFn,
-  }) async {
-    try {
-      AppLoading.show(status: t.chat.deletingMessage);
-
-      // 发送删除通知
-      final msg2 = {
-        'id': Xid().toString(),
-        'from': msg.authorId,
-        'to': msg.metadata?['peer_id'],
-        'type': 'S2C',
-        'payload': {
-          'old_msg_id': msg.id,
-          'to': msg.metadata?['peer_id'],
-          'msg_type': '${conversation.type}_DEL_EVERYONE',
-        },
-        'created_at': DateTimeHelper.millisecond(),
-      };
-
-      bool sendResult = await sendFn(msg2);
-      iPrint(
-        'deleteMessageForEveryone - 发送删除通知结果: $sendResult, 消息ID: ${msg.id}',
-      );
-
-      if (sendResult) {
-        // 从本地删除消息
-        bool res = await deleteFn(conversation, msg);
-        iPrint('deleteMessageForEveryone - 数据库删除结果: $res, 消息ID: ${msg.id}');
-
-        if (res) {
-          iPrint('deleteMessageForEveryone - 删除完成: ${msg.id}');
-          AppLoading.showSuccess(t.common.deleteSuccess);
-        } else {
-          AppLoading.showError(
-            t.common.localDeleteFailed + t.chat.pleaseTryAgainLater,
-          );
-        }
-      } else {
-        // 即使发送失败，也询问用户是否仅删除本地消息
-        if (context.mounted) {
-          _showDeleteLocalOnlyDialog(context, conversation, msg, deleteFn);
-        } else {
-          AppLoading.showError(t.common.deleteFailedPleaseCheckNetwork);
-        }
-      }
-    } catch (e, stack) {
-      iPrint('删除消息异常: $e\n$stack');
-      AppLoading.showError(t.common.deleteOperationAbnormal);
-    } finally {
-      AppLoading.dismiss();
-    }
-  }
-
-  /// 显示仅删除本地消息的对话框
-  void _showDeleteLocalOnlyDialog(
-    BuildContext context,
-    ConversationModel conversation,
-    Message msg,
-    Future<bool> Function(ConversationModel, Message) deleteFn,
-  ) {
-    showCupertinoDialog<void>(
-      context: context,
-      builder: (BuildContext context) {
-        return CupertinoAlertDialog(
-          title: Text(t.common.chatDeleteFailed),
-          content: Text(t.common.chatNetworkErrorDeleteLocal),
-          actions: <Widget>[
-            CupertinoButton(
-              child: Text(t.common.buttonCancel),
-              onPressed: () {
-                Navigator.of(context).pop();
-              },
-            ),
-            CupertinoButton(
-              child: Text(t.common.chatDeleteLocalOnly),
-              onPressed: () async {
-                Navigator.of(context).pop();
-                await _deleteLocalMessageOnly(
-                  context,
-                  conversation,
-                  msg,
-                  deleteFn,
-                );
-              },
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  /// 仅删除本地消息
-  Future<void> _deleteLocalMessageOnly(
-    BuildContext context,
-    ConversationModel conversation,
-    Message msg,
-    Future<bool> Function(ConversationModel, Message) deleteFn,
-  ) async {
-    try {
-      AppLoading.show(status: t.chat.deletingLocalMessage);
-
-      // 从本地删除消息
-      bool res = await deleteFn(conversation, msg);
-      iPrint('_deleteLocalMessageOnly - 数据库删除结果: $res, 消息ID: ${msg.id}');
-
-      if (res) {
-        iPrint('_deleteLocalMessageOnly - 删除完成: ${msg.id}');
-        AppLoading.showSuccess(t.common.localDeleteSuccess);
-      } else {
-        AppLoading.showError(t.common.localDeleteFailed);
-      }
-    } catch (e, stack) {
-      iPrint('仅删除本地消息异常: $e\n$stack');
-      AppLoading.showError(t.common.deleteOperationAbnormal);
-    } finally {
-      AppLoading.dismiss();
     }
   }
 

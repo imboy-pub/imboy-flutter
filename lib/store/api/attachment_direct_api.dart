@@ -10,6 +10,7 @@ import 'package:imboy/store/api/attachment_api.dart' show AttachmentApi;
 import 'package:flutter/foundation.dart';
 
 import 'package:imboy/component/http/http_client.dart';
+import 'package:imboy/component/upload/attachment_digest.dart';
 import 'package:imboy/component/http/http_response.dart';
 import 'package:imboy/store/api/attachment_api.dart';
 

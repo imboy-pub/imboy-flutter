@@ -271,11 +271,11 @@ void main() {
   });
 
   group('fetchSubscription', () {
-    testWidgets('GET subscription?tenant_id=0 解析当前订阅', (tester) async {
+    testWidgets('GET subscription?billing_group_id=0 解析当前订阅', (tester) async {
       await pumpApp(tester);
       final adapter = _RecordingAdapter(
         200,
-        '{"code":0,"msg":"success.","payload":{"id":9001,"tenant_id":0,'
+        '{"code":0,"msg":"success.","payload":{"id":9001,"billing_group_id":0,'
         '"owner_uid":118,"plan_id":101,"status":1,'
         '"current_period_start":1755600000000,'
         '"current_period_end":1758192000000,"auto_renew":true}}',
@@ -290,7 +290,7 @@ void main() {
         adapter,
         method: 'GET',
         path: '/api/v1/billing/subscription',
-        query: {'tenant_id': 0},
+        query: {'billing_group_id': 0},
       );
       expect(sub, isNotNull);
       expect(sub!.id, 9001);
