@@ -8,6 +8,7 @@
 ///  5. golden_missing_font_is_visual_blocked_only
 library;
 
+import 'dart:async' show Completer;
 import 'dart:convert' show jsonDecode;
 import 'dart:io' show Directory, File, IOOverrides;
 import 'dart:typed_data' show ByteData, Uint8List;
@@ -29,6 +30,82 @@ class _MissingIconFontFile implements File {
 }
 
 void main() {
+  test(
+    'golden registration reuses only identical successful family identity',
+    () async {
+      final cache = GoldenFontRegistrationCache();
+      final loads = <String>[];
+      Future<void> register(String family, String identity) => cache.register(
+        family: family,
+        identity: identity,
+        load: () async => loads.add('$family:$identity'),
+      );
+      await register('family-a', 'source:sha-a');
+      await register('family-a', 'source:sha-a');
+      await register('family-b', 'source:sha-a');
+      await register('family-a', 'source:sha-b');
+      await register('family-a', 'source:sha-b');
+      await register('family-a', 'source:sha-a');
+      expect(loads, [
+        'family-a:source:sha-a',
+        'family-b:source:sha-a',
+        'family-a:source:sha-b',
+        'family-a:source:sha-a',
+      ]);
+    },
+  );
+
+  test('golden registration serializes in-flight family variations', () async {
+    final cache = GoldenFontRegistrationCache();
+    final block = Completer<void>();
+    final loads = <String>[];
+    final first = cache.register(
+      family: 'family',
+      identity: 'sha-a',
+      load: () async {
+        loads.add('a-start');
+        await block.future;
+        loads.add('a-done');
+      },
+    );
+    final repeated = cache.register(
+      family: 'family',
+      identity: 'sha-a',
+      load: () async => loads.add('duplicate-a'),
+    );
+    final replacement = cache.register(
+      family: 'family',
+      identity: 'sha-b',
+      load: () async => loads.add('b'),
+    );
+    expect(loads, ['a-start']);
+    block.complete();
+    await Future.wait([first, repeated, replacement]);
+    expect(loads, ['a-start', 'a-done', 'b']);
+  });
+
+  test('failed golden registration is not cached and can be retried', () async {
+    final cache = GoldenFontRegistrationCache();
+    var loads = 0;
+    Future<void> register(String identity, {bool fail = false}) =>
+        cache.register(
+          family: 'family',
+          identity: identity,
+          load: () async {
+            loads++;
+            if (fail) throw StateError('synthetic load failure');
+          },
+        );
+    await register('sha-a');
+    await expectLater(register('sha-b', fail: true), throwsStateError);
+    await register('sha-b');
+    await register('sha-b');
+    expect(loads, 3);
+    // The successful original identity is not still current after replacement.
+    await register('sha-a');
+    expect(loads, 4);
+  });
+
   testWidgets('golden_component_styles_render_cjk_without_style_drift', (
     tester,
   ) async {

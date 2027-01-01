@@ -236,14 +236,78 @@ ByteData _goldenFontBytes(GoldenFontResolution resolution) {
   return resolution.fontBytes!;
 }
 
+/// Test-isolate cache for engine registrations. A FontLoader instance only
+/// prevents re-loading itself; creating another loader for the same family
+/// repeatedly registers the same native font bytes again.
+///
+/// Only the currently successful identity for a family is reusable. A
+/// different source/digest is registered, including when switching A → B → A.
+/// Failed or partially completed registrations never certify an identity.
+class GoldenFontRegistrationCache {
+  final Map<String, String> _registered = {};
+  final Map<String, Future<void>> _inFlight = {};
+
+  Future<void> register({
+    required String family,
+    required String identity,
+    required Future<void> Function() load,
+  }) async {
+    while (true) {
+      final pending = _inFlight[family];
+      if (pending != null) {
+        await pending;
+        continue;
+      }
+      if (_registered[family] == identity) return;
+      // A failed replacement cannot certify either the old or new identity.
+      _registered.remove(family);
+      final registration = Future<void>.sync(load).then((_) {
+        _registered[family] = identity;
+      });
+      _inFlight[family] = registration;
+      try {
+        await registration;
+      } finally {
+        if (identical(_inFlight[family], registration)) {
+          _inFlight.remove(family);
+        }
+      }
+      return;
+    }
+  }
+}
+
+// Flutter test suites own independent test isolates. The engine registration
+// persists across cases in a suite; reuse only the actual same family+bytes.
+final _goldenFontRegistrations = GoldenFontRegistrationCache();
+
+String _fontRegistrationIdentity(String source, ByteData bytes) =>
+    '$source:${sha256.convert(bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes))}';
+
+Future<void> _registerGoldenFamily(
+  String family,
+  String identity,
+  ByteData bytes,
+) => _goldenFontRegistrations.register(
+  family: family,
+  identity: identity,
+  load: () async {
+    final loader = FontLoader(family);
+    loader.addFont(Future<ByteData>.value(bytes));
+    await loader.load();
+  },
+);
+
 /// 注册已校验的真实文本字体；组件字体合同不依赖 SDK 图标或像素基线。
 /// Register real text bytes for both the font contract and complete goldens.
 Future<void> loadGoldenTextFonts(GoldenFontResolution resolution) async {
   final ByteData bytes = _goldenFontBytes(resolution);
+  final identity = _fontRegistrationIdentity(
+    resolution.asset?.path ?? 'injected-golden-font',
+    bytes,
+  );
   for (final String family in kGoldenFontApplyFamilies) {
-    final FontLoader loader = FontLoader(family);
-    loader.addFont(Future<ByteData>.value(bytes));
-    await loader.load();
+    await _registerGoldenFamily(family, identity, bytes);
   }
 }
 
@@ -269,11 +333,14 @@ Future<void> loadGoldenIconFonts(List<(String, String)> assets) async {
   _checkGoldenIconFonts(assets);
   for (final (String path, String family) in assets) {
     final File f = File(path);
-    final FontLoader loader = FontLoader(family);
-    loader.addFont(
-      Future<ByteData>.value(ByteData.sublistView(f.readAsBytesSync())),
+    // Read the current file for each call; a changed SDK font cannot reuse
+    // the earlier registration merely because its path stayed the same.
+    final bytes = ByteData.sublistView(f.readAsBytesSync());
+    await _registerGoldenFamily(
+      family,
+      _fontRegistrationIdentity(path, bytes),
+      bytes,
     );
-    await loader.load();
   }
 }
 
