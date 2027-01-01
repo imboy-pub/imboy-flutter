@@ -88,7 +88,14 @@ class OrganizationDirectMessageService {
 
   Future<List<MessageModel>> localMessages(String conversationUk3) async {
     final repo = MessageRepo(tableName: MessageRepo.c2cTable);
-    return repo.pageForConversation(conversationUk3, 0, 200);
+    // Locally delivered attachment authority needs the persisted server sequence.
+    // Generic chat pagination retains its existing projection.
+    return repo.pageForConversation(
+      conversationUk3,
+      0,
+      200,
+      includeConversationSequence: true,
+    );
   }
 
   /// A server-delivered plaintext local row can open through the same scoped

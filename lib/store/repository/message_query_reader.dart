@@ -32,8 +32,9 @@ class MessageQueryReader {
   Future<List<MessageModel>> pageForConversation(
     String uk3,
     int nextAutoId,
-    int size,
-  ) async {
+    int size, {
+    bool includeConversationSequence = false,
+  }) async {
     String where;
     List<dynamic> args;
     int offset;
@@ -56,9 +57,14 @@ class MessageQueryReader {
       offset = 0;
     }
 
+    final columns = _readColumns;
+    if (includeConversationSequence &&
+        !columns.contains(MessageColumns.convSeq)) {
+      columns.add(MessageColumns.convSeq);
+    }
     List<Map<String, dynamic>> maps = await db.query(
       tableName,
-      columns: _readColumns,
+      columns: columns,
       where: where,
       whereArgs: args,
       orderBy: "${MessageColumns.autoId} ${nextAutoId > 0 ? 'DESC' : 'ASC'}",

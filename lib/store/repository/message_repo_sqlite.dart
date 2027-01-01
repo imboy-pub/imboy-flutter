@@ -669,8 +669,14 @@ class MessageRepo implements MessageRepository {
   Future<List<MessageModel>> pageForConversation(
     String uk3,
     int nextAutoId,
-    int size,
-  ) => _reader.pageForConversation(uk3, nextAutoId, size);
+    int size, {
+    bool includeConversationSequence = false,
+  }) => _reader.pageForConversation(
+    uk3,
+    nextAutoId,
+    size,
+    includeConversationSequence: includeConversationSequence,
+  );
 
   Future<List<MessageModel>> pageContextForConversation(
     String uk3,
