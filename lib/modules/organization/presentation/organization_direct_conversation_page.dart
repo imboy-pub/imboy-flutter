@@ -63,7 +63,8 @@ class OrganizationDirectConversationPage extends ConsumerStatefulWidget {
 
 class _OrganizationDirectConversationPageState
     extends ConsumerState<OrganizationDirectConversationPage> {
-  final _service = const OrganizationDirectMessageService();
+  OrganizationDirectMessageService get _service =>
+      ref.read(organizationDirectMessageServiceProvider);
   final _cache = const OrganizationDirectConversationCache();
   final _input = TextEditingController();
   final _search = TextEditingController();
@@ -72,10 +73,12 @@ class _OrganizationDirectConversationPageState
 
   List<OrganizationDirectHistoryMessage> _history = const [];
   List<MessageModel> _local = const [];
+  AuthSessionScope? _localSession;
   final Map<String, String> _localText = {};
   final Map<String, DecodedOrganizationDirectMessage> _decoded = {};
   int _nextSeq = 0;
   bool _hasMore = false;
+  bool _attachmentAccessDenied = false;
   bool _loading = false;
   bool _loadingMore = false;
   bool _sending = false;
@@ -118,6 +121,7 @@ class _OrganizationDirectConversationPageState
         if (event.dataType == 'OrganizationDirectSaved') {
           final data = event.data;
           if (data is Map &&
+              '${data['organization_id']}' == widget.organizationId &&
               '${data['conversation_id']}' == widget.conversationId) {
             unawaited(_onLocalSaved());
           }
@@ -275,6 +279,7 @@ class _OrganizationDirectConversationPageState
         _history = merged.values.toList()..sort(_compareHistory);
         _nextSeq = page.nextSeq;
         _hasMore = page.hasMore;
+        _attachmentAccessDenied = false;
         _loading = false;
       });
       await _persistCache();
@@ -286,6 +291,7 @@ class _OrganizationDirectConversationPageState
         _loading = false;
         _error = e.isForbidden || e.isUnauthorized ? '' : e.message;
         if (e.isForbidden || e.isUnauthorized) {
+          _attachmentAccessDenied = true;
           _history = const [];
           _decoded.clear();
         }
@@ -373,9 +379,15 @@ class _OrganizationDirectConversationPageState
 
   Future<void> _loadLocal() async {
     try {
+      final session = authSessionReader.current;
       final rows = await _service.localMessages(_uk3);
-      if (!mounted) return;
+      if (!mounted ||
+          (session.uid.isNotEmpty && !authSessionReader.isCurrent(session)) ||
+          (session.uid.isEmpty && authSessionReader.current != session)) {
+        return;
+      }
       setState(() {
+        _localSession = session;
         _local = rows;
         _localText
           ..clear()
@@ -440,7 +452,7 @@ class _OrganizationDirectConversationPageState
     await _loadLocal();
   }
 
-  Future<void> _pickAttachment() async {
+  Future<void> _pickAttachment({bool image = false}) async {
     final peer = widget.peerUserId.isNotEmpty
         ? widget.peerUserId
         : await _resolvePeer();
@@ -459,7 +471,11 @@ class _OrganizationDirectConversationPageState
       type: 'C2C',
       onMessageCreated: _onAttachmentMessage,
     );
-    await handler.handleFileSelection(context);
+    if (image) {
+      await handler.handleImageFileSelection(context);
+    } else {
+      await handler.handleFileSelection(context);
+    }
     await _loadLocal();
   }
 
@@ -705,7 +721,8 @@ class _OrganizationDirectConversationPageState
     OrganizationDirectHistoryMessage row,
     DecodedOrganizationDirectMessage? decoded,
   ) {
-    if ((row.msgType != 'file' && row.msgType != 'image') ||
+    if (_attachmentAccessDenied ||
+        (row.msgType != 'file' && row.msgType != 'image') ||
         decoded == null ||
         decoded.failed) {
       return null;
@@ -715,6 +732,7 @@ class _OrganizationDirectConversationPageState
     final key = payload['uri'];
     if (key is! String || !AssetsService.isObjectKey(key)) return null;
     return () {
+      if (!mounted || _attachmentAccessDenied) return;
       if (payload.containsKey('attachment_descriptor')) {
         final descriptor = payload['attachment_descriptor'];
         if (descriptor is! Map ||
@@ -736,6 +754,45 @@ class _OrganizationDirectConversationPageState
       unawaited(
         confirmOpenFile(context, key, fileName: decoded.text, revalidate: true),
       );
+    };
+  }
+
+  VoidCallback? _localAttachmentAction(MessageModel row) {
+    final session = authSessionReader.current;
+    OrganizationDirectHistoryMessage? project(MessageModel candidate) =>
+        OrganizationDirectMessageService.localPlainAttachmentHistory(
+          candidate,
+          uid: session.uid,
+          organizationId: widget.organizationId,
+          conversationId: widget.conversationId,
+        );
+    if (_attachmentAccessDenied ||
+        _localSession != session ||
+        !authSessionReader.isCurrent(session) ||
+        project(row) == null) {
+      return null;
+    }
+    return () {
+      if (!mounted ||
+          _attachmentAccessDenied ||
+          _localSession != session ||
+          !authSessionReader.isCurrent(session)) {
+        return;
+      }
+      // Recheck the current local row, not an older bubble's cached payload.
+      for (final current in _local) {
+        if (current.id != row.id) continue;
+        final projected = project(current);
+        if (projected == null) return;
+        _attachmentAction(
+          projected,
+          DecodedOrganizationDirectMessage(
+            text: OrganizationDirectMessageService.extractText(current.payload),
+            attachmentPayload: current.payload,
+          ),
+        )?.call();
+        return;
+      }
     };
   }
 
@@ -769,6 +826,7 @@ class _OrganizationDirectConversationPageState
           text: _localText[row.id] ?? '',
           failed: row.status == IMBoyMessageStatus.error,
           pending: row,
+          openAttachment: _localAttachmentAction(row),
         ),
       );
     }
@@ -846,6 +904,7 @@ class _OrganizationDirectConversationPageState
     input: _input,
     sending: _sending,
     onAttach: () => unawaited(_pickAttachment()),
+    onImage: () => unawaited(_pickAttachment(image: true)),
     onSend: () => unawaited(_send()),
   );
 }

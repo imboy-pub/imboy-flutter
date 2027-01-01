@@ -14,6 +14,7 @@ import 'package:imboy/app_core/feature_flags/app_manifest_service.dart';
 import 'package:imboy/component/helper/datetime.dart';
 import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
 import 'package:imboy/page/chat/chat/services/chat_network_service.dart';
+import 'package:imboy/service/assets.dart';
 import 'package:imboy/service/e2ee_service.dart';
 import 'package:imboy/service/message_retry.dart';
 import 'package:imboy/store/model/message_model.dart';
@@ -88,6 +89,55 @@ class OrganizationDirectMessageService {
   Future<List<MessageModel>> localMessages(String conversationUk3) async {
     final repo = MessageRepo(tableName: MessageRepo.c2cTable);
     return repo.pageForConversation(conversationUk3, 0, 200);
+  }
+
+  /// A server-delivered plaintext local row can open through the same scoped
+  /// attachment grant path as history. Never promote pending, foreign or
+  /// undecrypted rows to attachment authority.
+  static OrganizationDirectHistoryMessage? localPlainAttachmentHistory(
+    MessageModel row, {
+    required String uid,
+    required String organizationId,
+    required String conversationId,
+  }) {
+    final payload = row.payload;
+    final sequence = row.convSeq;
+    if (uid.isEmpty ||
+        organizationId.isEmpty ||
+        conversationId.isEmpty ||
+        row.conversationUk3 !=
+            organizationDirectUk3(organizationId, conversationId) ||
+        row.type != 'C2C' ||
+        row.isAuthor != 0 ||
+        row.toId != uid ||
+        row.fromId.isEmpty ||
+        row.fromId == '0' ||
+        row.fromId == uid ||
+        row.id.isEmpty ||
+        sequence == null ||
+        sequence <= 0 ||
+        (row.status != IMBoyMessageStatus.delivered &&
+            row.status != IMBoyMessageStatus.seen) ||
+        (row.msgType != 'file' && row.msgType != 'image') ||
+        (row.action != null && row.action!.isNotEmpty) ||
+        (row.e2ee?.isNotEmpty ?? false) ||
+        payload is! Map ||
+        payload['_e2ee_failed'] == true) {
+      return null;
+    }
+    final key = payload['uri'];
+    if (key is! String || !AssetsService.isObjectKey(key)) return null;
+    return OrganizationDirectHistoryMessage(
+      msgId: row.id,
+      conversationId: conversationId,
+      from: row.fromId,
+      to: row.toId,
+      msgType: row.msgType!,
+      payload: payload,
+      createdAt: row.createdAt,
+      convSeq: sequence,
+      senderDid: row.senderDid,
+    );
   }
 
   Future<List<MessageModel>> pendingMessages(String conversationUk3) async {

@@ -11,12 +11,14 @@ class OrganizationDirectComposer extends StatelessWidget {
     required this.input,
     required this.sending,
     required this.onAttach,
+    required this.onImage,
     required this.onSend,
   });
 
   final TextEditingController input;
   final bool sending;
   final VoidCallback onAttach;
+  final VoidCallback onImage;
   final VoidCallback onSend;
 
   @override
@@ -32,6 +34,12 @@ class OrganizationDirectComposer extends StatelessWidget {
               tooltip: context.t.attachmentManager.title,
               icon: const Icon(CupertinoIcons.paperclip),
               onPressed: sending ? null : onAttach,
+            ),
+            IconButton(
+              key: const ValueKey('org-direct-image'),
+              tooltip: context.t.chat.image,
+              icon: const Icon(CupertinoIcons.photo),
+              onPressed: sending ? null : onImage,
             ),
             Expanded(
               child: TextField(

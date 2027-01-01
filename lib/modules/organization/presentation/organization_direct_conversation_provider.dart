@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:imboy/modules/organization/domain/organization_direct_conversation.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_api.dart';
 import 'package:imboy/modules/organization/infrastructure/organization_direct_conversation_cache.dart';
+import 'package:imboy/modules/organization/infrastructure/organization_direct_message_service.dart';
 import 'package:imboy/store/repository/user_repo_provider.dart';
 import 'package:imboy/store/repository/user_repo_local.dart';
 
@@ -22,6 +23,11 @@ final organizationDirectConversationApiProvider =
 final organizationDirectConversationCacheProvider =
     Provider<OrganizationDirectConversationCache>(
       (ref) => const OrganizationDirectConversationCache(),
+    );
+
+final organizationDirectMessageServiceProvider =
+    Provider<OrganizationDirectMessageService>(
+      (ref) => const OrganizationDirectMessageService(),
     );
 
 typedef OrganizationDirectListScope = ({String uid, String organizationId});
