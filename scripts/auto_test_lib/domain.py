@@ -1,6 +1,6 @@
 """Step 9: 领域 capability 矩阵、隔离夹具合同与零交互 preflight 决策快照。
 
-- generate_domain_matrix：从 ../imboy/config/product-feature-manifest.json 的
+- generate_domain_matrix：从选定 Backend 根目录 config/product-feature-manifest.json 的
   selected_features + 计划 Step 9 必须覆盖 capability 集，生成
   test/auto_test/domain_coverage.json（只存声明性要求，不存运行 verdict）。
   app/backend targets 只收录生成当刻真实存在的文件（机器优先，宁缺标 BLOCKED）。
@@ -15,6 +15,7 @@ from __future__ import annotations
 import datetime as _dt
 import fnmatch
 import json
+import os
 import re
 import subprocess
 import sys
@@ -31,7 +32,7 @@ DOMAIN_SCHEMA_VERSION = 1
 FIXTURES_SCHEMA_VERSION = 1
 DOMAIN_PATH = ('test', 'auto_test', 'domain_coverage.json')
 FIXTURES_PATH = ('test', 'auto_test', 'fixtures_contract.json')
-MANIFEST_REL = '../imboy/config/product-feature-manifest.json'
+MANIFEST_REL = 'config/product-feature-manifest.json'
 RUN_ID = 'hardening-20260918T151153Z'
 LEVEL_RANK = {'D': 0, 'C': 1, 'B': 2, 'A': 3}
 
@@ -623,8 +624,25 @@ A_LEVEL_PREFIXES = ('e2ee.c2c_olm', 'e2ee.c2g_megolm_roomkey', 'e2ee.multi_devic
                     'group.e2ee', 'ws.', 'channel.', 'moment.', 'project.')
 
 
+def _backend_root(root: Path) -> Path:
+    """Use the same explicitly selected Backend as the execution framework.
+
+    Unset keeps the ordinary sibling checkout. An explicit invalid path
+    must not silently fall back to another Backend.
+    """
+    override = os.environ.get('IMBOY_BACKEND_ROOT')
+    if override is None:
+        return (Path(root).resolve().parent / 'imboy').resolve()
+    if not override.strip():
+        raise ValueError('IMBOY_BACKEND_ROOT must name a Backend checkout')
+    backend = Path(override).resolve()
+    if not (backend / MANIFEST_REL).is_file():
+        raise FileNotFoundError(backend / MANIFEST_REL)
+    return backend
+
+
 def load_selected_features(root: Path) -> list[str]:
-    manifest = json.loads((root / MANIFEST_REL).read_text(encoding='utf-8'))
+    manifest = json.loads((_backend_root(root) / MANIFEST_REL).read_text(encoding='utf-8'))
     return list(manifest['selected_features'])
 
 
@@ -644,7 +662,7 @@ def _match(existing: list[str], globs: list[str]) -> list[str]:
 
 
 def _backend_targets(root: Path, globs: list[str]) -> list[str]:
-    backend_root = Path(root).resolve().parent / 'imboy'
+    backend_root = _backend_root(root)
     existing = sorted(p.relative_to(backend_root).as_posix() for p in (backend_root / 'test').rglob('*.erl'))
     matched = _match(existing, globs)
     for special in globs:
@@ -746,7 +764,7 @@ def validate_domain(root: Path, matrix: dict) -> list[str]:
             if cap not in {c['capability_id'] for c in matrix.get('capabilities', [])}:
                 errors.append(f'feature_mapping 指向不存在 capability: {feature} -> {cap}')
 
-    backend_root = root.parent / 'imboy'
+    backend_root = _backend_root(root)
     ids = set()
     for cap in matrix.get('capabilities', []):
         cid = cap.get('capability_id', '?')
@@ -860,7 +878,7 @@ def _probe_http(url: str, timeout: float = 2.0) -> dict:
 def collect_preflight_snapshot(root: Path, run_root: Path) -> dict:
     """零交互只读探测：route drift / 后端 / D2 / 设备 -> capability/shard 影响映射。"""
     root = Path(root)
-    imboy = root.parent / 'imboy'
+    imboy = _backend_root(root)
 
     drift = _run(['python3', 'scripts/checks/features/generate_product_features.py',
                   '--check', '--require-profile', 'full-selected'], cwd=imboy)
@@ -903,7 +921,7 @@ def collect_preflight_snapshot(root: Path, run_root: Path) -> dict:
         'run_id': RUN_ID,
         'captured_at_utc': _dt.datetime.now(tz=_dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
         'route_drift': {
-            'command': drift['command'], 'exit_code': drift['exit_code'],
+            'command': drift['command'], 'source_root': str(imboy), 'exit_code': drift['exit_code'],
             'stale': drift_stale,
             'output_tail': (drift.get('stdout_tail') or []) + (drift.get('stderr_tail') or []),
             'impact': 'BLOCKED_PRODUCT_DRIFT: profile-dependent targets（generated_product_feature_routes 相关）',

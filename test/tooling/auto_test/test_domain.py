@@ -9,9 +9,11 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -20,6 +22,70 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from auto_test_lib import domain  # noqa: E402
 
 FIXTURES_DOC = json.loads((ROOT / 'test' / 'auto_test' / 'fixtures_contract.json').read_text(encoding='utf-8'))
+
+
+class BackendRootSelectionTest(unittest.TestCase):
+    def test_explicit_backend_applies_to_manifest_discovery_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            app = base / 'imboyapp'
+            sibling = base / 'imboy'
+            explicit = base / 'candidate'
+            app.mkdir()
+            for backend, feature in ((sibling, 'sibling_feature'),
+                                     (explicit, 'candidate_feature')):
+                (backend / 'config').mkdir(parents=True)
+                (backend / domain.MANIFEST_REL).write_text(
+                    json.dumps({'selected_features': [feature]}), encoding='utf-8')
+                (backend / 'test').mkdir()
+                (backend / 'test' / (feature + '.erl')).touch()
+                (backend / 'Makefile').write_text(feature + ':\n', encoding='utf-8')
+            globs = ['test/*.erl', 'make:sibling_feature', 'make:candidate_feature']
+            with patch.dict(os.environ):
+                os.environ.pop('IMBOY_BACKEND_ROOT', None)
+                self.assertEqual(domain.load_selected_features(app), ['sibling_feature'])
+                self.assertEqual(domain._backend_targets(app, globs),
+                                 ['make:sibling_feature', 'test/sibling_feature.erl'])
+            with patch.dict(os.environ, {'IMBOY_BACKEND_ROOT': str(explicit)}):
+                self.assertEqual(domain.load_selected_features(app), ['candidate_feature'])
+                self.assertEqual(domain._backend_targets(app, globs),
+                                 ['make:candidate_feature', 'test/candidate_feature.erl'])
+                matrix = {'capabilities': [
+                    {'capability_id': 'synthetic', 'backend_targets':
+                     ['test/candidate_feature.erl', 'test/sibling_feature.erl']}]}
+                errors = domain.validate_domain(app, matrix)
+                self.assertTrue(any('backend target 不存在' in e and
+                                    'test/sibling_feature.erl' in e for e in errors))
+                self.assertFalse(any('backend target 不存在' in e and
+                                     'test/candidate_feature.erl' in e for e in errors))
+            with patch.dict(os.environ, {'IMBOY_BACKEND_ROOT': ''}):
+                with self.assertRaises(ValueError):
+                    domain.load_selected_features(app)
+            with patch.dict(os.environ, {'IMBOY_BACKEND_ROOT': str(base / 'missing')}):
+                with self.assertRaises(FileNotFoundError):
+                    domain.load_selected_features(app)
+
+
+    def test_preflight_route_drift_uses_explicit_backend_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            app = base / 'imboyapp'
+            app.mkdir()
+            explicit = base / 'candidate'
+            (explicit / 'config').mkdir(parents=True)
+            (explicit / domain.MANIFEST_REL).write_text(
+                json.dumps({'selected_features': []}), encoding='utf-8')
+            def fake_run(cmd, cwd=None, timeout=120):
+                return {'command': ' '.join(cmd), 'exit_code': 0,
+                        'stdout_tail': [], 'stderr_tail': []}
+            with patch.dict(os.environ, {'IMBOY_BACKEND_ROOT': str(explicit)}), \
+                    patch.object(domain, '_run', side_effect=fake_run) as run, \
+                    patch.object(domain, '_probe_http', return_value={'reachable': False}), \
+                    patch.object(domain, 'generate_domain_matrix', return_value={'capabilities': []}):
+                snapshot = domain.collect_preflight_snapshot(app, base / 'output')
+            self.assertEqual(run.call_args_list[0].kwargs['cwd'], explicit.resolve())
+            self.assertEqual(snapshot['route_drift']['source_root'], str(explicit.resolve()))
+            self.assertFalse(snapshot['backend']['identity_verified'])
 
 
 class DomainGenerationTest(unittest.TestCase):
