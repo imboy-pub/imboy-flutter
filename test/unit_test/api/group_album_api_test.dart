@@ -74,7 +74,9 @@ void main() {
       queryParameters: {'page': 1, 'size': 50, 'attr': 'owner'},
     );
     ApiAssert.success(owned, context: 'group/page owner');
-    for (final row in _asList(owned['payload']).whereType<Map<String, dynamic>>()) {
+    for (final row in _asList(
+      owned['payload'],
+    ).whereType<Map<String, dynamic>>()) {
       if ((row['title'] ?? row['name']) == 'DEMO-FLOW-20260817-COLLAB') {
         sampleGid = _firstIdOf([row], ['group_id', 'gid', 'id']);
         break;

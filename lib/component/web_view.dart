@@ -316,8 +316,10 @@ class WebViewPage extends StatefulWidget {
 class WebViewPageState extends State<WebViewPage> {
   /// H5 桥（openChat 导航 / getLocation 取位动作由本 State 提供 context）。
   /// getAuthCode 的并发单飞（busy）由桥实例内部保证（每桥 = 每容器）。
-  late final bool _localOa = widget.oaAuthCodeHandler != null &&
-      widget.url == LocalOaFixture.url && LocalOaFixture.enabled;
+  late final bool _localOa =
+      widget.oaAuthCodeHandler != null &&
+      widget.url == LocalOaFixture.url &&
+      LocalOaFixture.enabled;
   bool _allowsBridge(String url) =>
       _localOa ? url == LocalOaFixture.url : isJsBridgeHost(url);
 

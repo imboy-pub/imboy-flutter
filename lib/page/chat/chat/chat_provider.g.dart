@@ -97,7 +97,7 @@ final class ChatNotifierProvider
   }
 }
 
-String _$chatNotifierHash() => r'9d2b9d617ca1f4406a67d8783e1c300311dda753';
+String _$chatNotifierHash() => r'5b973f20c5b72de674365b42cc7921c26748f388';
 
 /// 聊天 Provider（Riverpod Notifier 实现）
 
