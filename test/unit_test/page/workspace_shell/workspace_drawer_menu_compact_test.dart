@@ -28,7 +28,7 @@ void main() {
 
   for (final width in [320.0, 330.0, 340.0, 350.0, 360.0, 390.0]) {
     testWidgets('大字号创建企业入口不孤立末字 ($width)', (tester) async {
-      await prepareGoldenFonts(tester);
+      await prepareGoldenLayoutFonts(tester);
       await pumpDrawer(
         tester,
         combo: UxCombo(Size(width, 800), textScale: 2),
@@ -57,7 +57,7 @@ void main() {
   for (final width in [320.0, 360.0, 390.0]) {
     for (final scale in [1.5, 1.75, 1.8, 1.9, 1.99]) {
       testWidgets('缩放创建企业入口不孤立末字 ($width/$scale)', (tester) async {
-        await prepareGoldenFonts(tester);
+        await prepareGoldenLayoutFonts(tester);
         await pumpDrawer(
           tester,
           combo: UxCombo(Size(width, 800), textScale: scale),
@@ -88,7 +88,7 @@ void main() {
 
   for (final mode in ['bold', 'letter', 'word']) {
     testWidgets('创建企业布局遵循文字无障碍设置 ($mode)', (tester) async {
-      await prepareGoldenFonts(tester);
+      await prepareGoldenLayoutFonts(tester);
       await pumpDrawer(
         tester,
         combo: UxCombo(Size(320, 800), textScale: mode == 'bold' ? 1.9 : 1.5),
@@ -116,7 +116,7 @@ void main() {
   }
 
   testWidgets('创建企业布局按按钮实际继承样式测量', (tester) async {
-    await prepareGoldenFonts(tester);
+    await prepareGoldenLayoutFonts(tester);
     await pumpDrawer(
       tester,
       combo: const UxCombo(Size(320, 800)),
@@ -139,7 +139,7 @@ void main() {
   });
 
   testWidgets('非线性缩放的创建企业入口保留完整文案和操作', (tester) async {
-    await prepareGoldenFonts(tester);
+    await prepareGoldenLayoutFonts(tester);
     final (_, router, _) = await pumpDrawer(
       tester,
       combo: const UxCombo(Size(320, 800)),
@@ -184,7 +184,7 @@ void main() {
   testWidgets('大字号英文创建企业入口保留完整文案和操作', (tester) async {
     LocaleSettings.setLocaleSync(AppLocale.enUs);
     addTearDown(() => LocaleSettings.setLocaleSync(AppLocale.zhCn));
-    await prepareGoldenFonts(tester);
+    await prepareGoldenLayoutFonts(tester);
     final (_, router, _) = await pumpDrawer(
       tester,
       combo: const UxCombo(Size(320, 800), textScale: 2),

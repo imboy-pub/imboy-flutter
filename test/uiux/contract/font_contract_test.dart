@@ -9,7 +9,7 @@
 library;
 
 import 'dart:async' show Completer;
-import 'dart:convert' show jsonDecode;
+import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:io' show Directory, File, IOOverrides;
 import 'dart:typed_data' show ByteData, Uint8List;
 
@@ -209,11 +209,12 @@ void main() {
     final cupertino = File.fromUri(
       packageRoot('cupertino_icons').resolve('assets/CupertinoIcons.ttf'),
     ).path;
-    await loadGoldenIconFonts(<(String, String)>[
+    expect(resolveGoldenLayoutIconAssets(), <(String, String)>[
       (material, 'MaterialIcons'),
       (cupertino, 'packages/cupertino_icons/CupertinoIcons'),
       (cupertino, 'CupertinoIcons'),
     ]);
+    await loadGoldenLayoutFonts(resolveGoldenFont());
     final registeredFiles = <String, File>{
       kGoldenIconFontAssets[0].$1: File(material),
       kGoldenIconFontAssets[1].$1: File(cupertino),
@@ -248,6 +249,36 @@ void main() {
         ),
       );
     }
+  });
+
+  test('non-pixel icon paths follow a relocated SDK and package config', () {
+    final root = Directory.systemTemp.createTempSync('golden-layout-config-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final config = File.fromUri(
+      root.uri.resolve('.dart_tool/package_config.json'),
+    );
+    config.parent.createSync(recursive: true);
+    final sdkRoot = root.uri.resolve('relocated-sdk/');
+    final cupertinoRoot = root.uri.resolve('locked-cache/cupertino_icons/');
+    config.writeAsStringSync(
+      jsonEncode({
+        'packages': [
+          {'name': 'flutter', 'rootUri': '../relocated-sdk/packages/flutter/'},
+          {'name': 'cupertino_icons', 'rootUri': cupertinoRoot.toString()},
+        ],
+      }),
+    );
+    final material = sdkRoot
+        .resolve('bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf')
+        .toFilePath();
+    final cupertino = cupertinoRoot
+        .resolve('assets/CupertinoIcons.ttf')
+        .toFilePath();
+    expect(resolveGoldenLayoutIconAssets(packageConfig: config), [
+      (material, 'MaterialIcons'),
+      (cupertino, 'packages/cupertino_icons/CupertinoIcons'),
+      (cupertino, 'CupertinoIcons'),
+    ]);
   });
 
   test('golden_missing_icon_font_fails_before_any_engine_registration', () async {

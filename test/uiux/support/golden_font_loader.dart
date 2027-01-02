@@ -9,8 +9,8 @@
 /// [goldenEnvironmentHash] 完全一致的环境间比较（GOLDEN_ENV.md）。
 library;
 
-import 'dart:convert' show jsonEncode;
-import 'dart:io' show File, Platform;
+import 'dart:convert' show jsonDecode, jsonEncode;
+import 'dart:io' show Directory, File, Platform;
 import 'dart:typed_data' show ByteData, Uint8List;
 
 import 'package:crypto/crypto.dart' show sha256;
@@ -313,13 +313,54 @@ Future<void> loadGoldenTextFonts(GoldenFontResolution resolution) async {
 
 /// 把 [resolution] 的字体注册进测试绑定（真实可渲染）。
 /// 仅 status=ok 时调用；否则抛 StateError（调用方契约错误）。
-Future<void> loadGoldenFont(GoldenFontResolution resolution) async {
+Future<void> loadGoldenFont(GoldenFontResolution resolution) =>
+    _loadGoldenFonts(resolution, kGoldenIconFontAssets);
+
+Future<void> _loadGoldenFonts(
+  GoldenFontResolution resolution,
+  List<(String, String)> icons,
+) async {
   _goldenFontBytes(resolution);
   // 全部资源先检查，缺图标时不注册任何文本或图标字节。
-  _checkGoldenIconFonts(kGoldenIconFontAssets);
+  _checkGoldenIconFonts(icons);
   await loadGoldenTextFonts(resolution);
-  await loadGoldenIconFonts(kGoldenIconFontAssets);
+  await loadGoldenIconFonts(icons);
 }
+
+/// Non-pixel layout tests still use real glyphs, but the locked Flutter SDK
+/// and package may live under different absolute paths on CI. Resolve those
+/// exact inputs via the active package config, not a developer's home path.
+/// Pixel goldens continue using the registered absolute paths and manifest.
+List<(String, String)> resolveGoldenLayoutIconAssets({File? packageConfig}) {
+  final config =
+      (packageConfig ?? File('.dart_tool/package_config.json')).absolute;
+  final data = jsonDecode(config.readAsStringSync()) as Map<String, dynamic>;
+  final packages = (data['packages'] as List<dynamic>)
+      .cast<Map<String, dynamic>>();
+  Uri packageRoot(String name) {
+    final entry = packages.singleWhere((entry) => entry['name'] == name);
+    return Directory.fromUri(config.uri.resolve(entry['rootUri'] as String))
+        .uri;
+  }
+
+  final sdk = Directory.fromUri(packageRoot('flutter')).parent.parent;
+  final material = File.fromUri(
+    sdk.uri.resolve(
+      'bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+    ),
+  ).path;
+  final cupertino = File.fromUri(
+    packageRoot('cupertino_icons').resolve('assets/CupertinoIcons.ttf'),
+  ).path;
+  return [
+    (material, 'MaterialIcons'),
+    (cupertino, 'packages/cupertino_icons/CupertinoIcons'),
+    (cupertino, 'CupertinoIcons'),
+  ];
+}
+
+Future<void> loadGoldenLayoutFonts(GoldenFontResolution resolution) =>
+    _loadGoldenFonts(resolution, resolveGoldenLayoutIconAssets());
 
 void _checkGoldenIconFonts(List<(String, String)> assets) {
   for (final (String path, _) in assets) {
@@ -349,6 +390,16 @@ Future<GoldenFontResolution> prepareGoldenFonts(WidgetTester tester) async {
   final font = resolveGoldenFont();
   expect(font.status, GoldenFontStatus.ok, reason: font.reason);
   await tester.runAsync(() => loadGoldenFont(font));
+  return font;
+}
+
+/// 非像素布局：与金图共用已登记文本及真实图标字体，不要求本机绝对 SDK 路径。
+Future<GoldenFontResolution> prepareGoldenLayoutFonts(
+  WidgetTester tester,
+) async {
+  final font = resolveGoldenFont();
+  expect(font.status, GoldenFontStatus.ok, reason: font.reason);
+  await tester.runAsync(() => loadGoldenLayoutFonts(font));
   return font;
 }
 

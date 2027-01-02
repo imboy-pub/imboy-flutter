@@ -409,6 +409,11 @@ python3 scripts/auto_test.py execution-coverage \
 登记并核对本地字体 SHA-256；缺文件或不匹配报告 ENV_MISSING。Linux 为 PLATFORM_NA，
 不删除 macOS 义务。登记格式变化要求同步审查适配器，禁止分发、下载替代系统字体或添加 skip。
 
+抽屉非像素布局用例同样使用已校验文本字体，但从当前 `.dart_tool/package_config.json`
+定位已锁定 Flutter SDK 与 cupertino_icons 图标资产，以适应 CI 的不同安装路径；缺文件仍阻断。
+Pixel goldens retain the registered absolute icon paths and manifest checks. Non-pixel drawer layout
+resolves real icon fonts from the active SDK and locked package, with missing assets still blocking.
+
 原框架、SQLite、E2EE 脚本保留；框架/SQLite 的 `--checks-only` 复用其静态合同，测试由
 计划执行一次。Moment/E2EE/component/性能断言不再因多个 CI 步骤重复执行相同实例。
 错误码/protobuf 契约保留；`regen_protobuf.sh --check` 在临时目录生成后比较，不覆盖工作区。
